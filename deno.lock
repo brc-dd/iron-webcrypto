@@ -4,7 +4,7 @@
     "jsr:@std/assert@^1.0.19": "1.0.19",
     "jsr:@std/internal@^1.0.12": "1.0.14",
     "npm:cross-bdd@0.2": "0.2.0",
-    "npm:uint8array-extras@^1.5.0": "1.5.0"
+    "npm:uint8array-extras@^1.6.0": "1.6.0"
   },
   "jsr": {
     "@std/assert@1.0.19": {
@@ -21,15 +21,15 @@
     "cross-bdd@0.2.0": {
       "integrity": "sha512-7rcKebgnLVAf/rAExIQeFHGMb0jBWJbqZYN33A1zF2pnP+1kK57uWv2vMj9juAYNgweSSWf9heTjJ1J5L+/MRA=="
     },
-    "uint8array-extras@1.5.0": {
-      "integrity": "sha512-rvKSBiC5zqCCiDZ9kAOszZcDvdAHwwIKJG33Ykj43OKcWsnmcBRL09YTU4nOeHZ8Y2a7l1MgTd08SBe9A8Qj6A=="
+    "uint8array-extras@1.6.0": {
+      "integrity": "sha512-8iAasVS4wUx0gPLjH8Xtz2PeDzTSiy8QiLGu2DT3X5GU+egFEQhpnbtkehbAwjvDcxIERmCYcysiODFmE3Ud0Q=="
     }
   },
   "workspace": {
     "dependencies": [
       "jsr:@std/assert@^1.0.19",
       "npm:cross-bdd@0.2",
-      "npm:uint8array-extras@^1.5.0"
+      "npm:uint8array-extras@^1.6.0"
     ]
   }
 }
