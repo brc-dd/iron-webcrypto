@@ -2,7 +2,8 @@
 * text=auto eol=lf
 
 # Force source/config as text so binary heuristics never misclassify them.
-*.ts text
 *.js text
 *.json text
 *.md text
+*.ts text
+*.yaml text

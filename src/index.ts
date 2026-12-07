@@ -1,202 +1,236 @@
-import { generateKeys } from './keys.ts'
-import type { EncryptionAlgorithm, Key, Password, password, SealOptions } from './types.ts'
-import { b64ToU8, dec, enc, jsonParse, losslessJsonStringify, u8ToB64 } from './utils.ts'
-
-export type * from './types.ts'
-export { algorithms } from './keys.ts'
-
-type Mutable<T> = { -readonly [K in keyof T]: T[K] }
-
-type TupleOf<L extends number, T, R extends unknown[] = []> = //
-  R['length'] extends L ? R : TupleOf<L, T, [T, ...R]>
-
 /**
- * The default encryption and integrity settings.
- */
-export const defaults: SealOptions = /* @__PURE__ */ Object.freeze({
-  encryption: /* @__PURE__ */ Object.freeze({
-    algorithm: 'aes-256-cbc',
-    saltBits: 256,
-    iterations: 1,
-    minPasswordLength: 32,
-  }),
-
-  integrity: /* @__PURE__ */ Object.freeze({
-    algorithm: 'sha256',
-    saltBits: 256,
-    iterations: 1,
-    minPasswordLength: 32,
-  }),
-
-  ttl: 0,
-  timestampSkewSec: 60,
-  localtimeOffsetMsec: 0,
-})
-
-/**
- * Clones the options object.
- * @param options The options to clone.
- * @returns A mutable copy of the options.
+ * Seals a value into a compact, URL-safe ticket that is encrypted and authenticated under a secret key, and unseals
+ * it again.
  *
- * @internal
- */
-export function clone(options: SealOptions): Mutable<SealOptions> & {
-  encryption: Mutable<SealOptions['encryption']>
-  integrity: Mutable<SealOptions['integrity']>
-} {
-  return { ...options, encryption: { ...options.encryption }, integrity: { ...options.integrity } }
-}
-
-/**
- * MAC normalization format version.
- * Prevents comparison of MAC values generated with different normalized string formats.
- */
-export const macFormatVersion = '2'
-
-/**
- * MAC normalization prefix.
- */
-export const macPrefix = 'Fe26.2' // `Fe26.${macFormatVersion}`
-
-/**
- * Normalizes a password parameter.
- * @param password The password to normalize.
- * @returns The normalized password object.
- */
-function normalizePassword(password: password.Hash[string] | undefined): password.Specific {
-  const normalized = typeof password === 'string' || password instanceof Uint8Array
-    ? { encryption: password, integrity: password }
-    : password && typeof password === 'object'
-    ? 'secret' in password
-      ? { id: password.id, encryption: password.secret, integrity: password.secret }
-      : { id: password.id, encryption: password.encryption, integrity: password.integrity }
-    : undefined
-
-  if (
-    !normalized ||
-    !normalized.encryption || normalized.encryption.length === 0 ||
-    !normalized.integrity || normalized.integrity.length === 0
-  ) throw new Error('Empty password')
-
-  return normalized
-}
-
-function passwordFromHash(password: Password | password.Hash, passwordId: string): password.Hash[string] | undefined {
-  if (typeof password === 'string' || password instanceof Uint8Array) return password
-  if (typeof password !== 'object' || password === null) return undefined
-
-  const passwordIdKey = passwordId || 'default'
-  const pass = password[passwordIdKey]
-  if (!pass) throw new Error(`Cannot find password: ${passwordIdKey}`)
-  return pass
-}
-
-function getEncryptParams(
-  algorithm: EncryptionAlgorithm,
-  key: Key<EncryptionAlgorithm>,
-  data: Uint8Array | string,
-): [AesCbcParams | AesCtrParams, CryptoKey, Uint8Array<ArrayBuffer>] {
-  return [
-    algorithm === 'aes-128-ctr' ? { name: 'AES-CTR', counter: key.iv, length: 128 } : { name: 'AES-CBC', iv: key.iv },
-    key.key,
-    typeof data === 'string' ? enc.encode(data) : data.slice(),
-  ]
-}
-
-/**
- * Serializes, encrypts, and signs an object into an iron protocol string.
- * @param object The object to seal.
- * @param password The password to use for sealing.
- * @param options The sealing options.
- * @returns The sealed string.
- */
-export async function seal(object: unknown, password: password.Hash[string], options: SealOptions): Promise<string> {
-  const now = Date.now() + (options.localtimeOffsetMsec || 0)
-
-  const { id = '', encryption, integrity } = normalizePassword(password)
-  if (id && !/^\w+$/.test(id)) throw new Error('Invalid password id')
-
-  const dataString = (options.encode || losslessJsonStringify)(object)
-  const [encKey, intKey] = await generateKeys(encryption, integrity, options.encryption, options.integrity)
-  const encrypted = await crypto.subtle.encrypt(...getEncryptParams(options.encryption.algorithm, encKey, dataString))
-
-  const expiration = options.ttl ? now + options.ttl : ''
-  const macBaseString = `${macPrefix}*${id}*${encKey.salt}*${u8ToB64(encKey.iv)}*${u8ToB64(encrypted)}*${expiration}`
-  const signed = await crypto.subtle.sign('HMAC', intKey.key, enc.encode(macBaseString))
-
-  return `${macBaseString}*${intKey.salt}*${u8ToB64(signed)}`
-}
-
-/**
- * Splits an iron protocol string into its eight `*`-separated components, throwing if the
- * count is wrong.
- * @param sealed The sealed string.
- * @returns The eight components: prefix, passwordId, encryptionSalt, iv, ciphertext, expiration, hmacSalt, hmacDigest.
+ * @example
+ * ```ts
+ * import { createSealer } from 'iron-webcrypto'
  *
- * @internal
+ * const sealer = await createSealer(
+ *   { secret: crypto.getRandomValues(new Uint8Array(32)), kdf: 'hkdf-sha256' },
+ *   { algorithm: 'aes-256-gcm', ttl: 60 * 60 * 1000 },
+ * )
+ *
+ * const ticket = await sealer.seal({ user: 42 })
+ * const value = await sealer.unseal(ticket) // { user: 42 }
+ * ```
+ *
+ * @module
  */
-export function splitTicket(sealed: string): TupleOf<8, string> {
-  const parts = sealed.split('*')
-  if (parts.length !== 8) throw new Error('Incorrect number of sealed components')
-  return parts as TupleOf<8, string>
+
+import { concatUint8Arrays } from 'uint8array-extras'
+import { type Algorithm, resolveSuite, type Suite } from './algorithms.ts'
+import { type Codec, json } from './codec.ts'
+import { type Bytes, decodeBase64url, encodeBase64url, encodeUtf8, toBytes } from './encoding.ts'
+import { IronError } from './errors.ts'
+import { deriveKeyMaterial, importKeys, type Key, type MasterKey } from './keys.ts'
+
+export type { Aead, Algorithm, Cipher, Hash, Mac } from './algorithms.ts'
+export { type Codec, json } from './codec.ts'
+export { IronError, type IronErrorCode } from './errors.ts'
+export type { Argon2Options, Key, KeyKdf, Pbkdf2Options } from './keys.ts'
+
+/** Context that a ticket is bound to: one part, or a list of parts. Text is taken as UTF-8. */
+export type Aad = string | Uint8Array | readonly (string | Uint8Array)[]
+
+/** The settings of a sealer. Only `algorithm` is required. */
+export interface SealerOptions {
+  /** The first algorithm seals. Every algorithm listed is accepted when unsealing. */
+  algorithm: Algorithm | readonly [Algorithm, ...Algorithm[]]
+  /**
+   * The lifetime of a ticket in milliseconds. With 0, a ticket never expires.
+   * @default 0
+   */
+  ttl?: number | undefined
+  /** Context that every ticket of this sealer is bound to. It is authenticated, and it is not stored in the ticket. */
+  aad?: Aad | undefined
+  /**
+   * How long past its expiration a ticket is still accepted, in milliseconds.
+   * @default 60_000
+   */
+  clockTolerance?: number | undefined
+  /**
+   * Turns a value into the bytes that are sealed, and back.
+   * @default json
+   */
+  codec?: Codec | undefined
+  /**
+   * The clock, in milliseconds since the Unix epoch.
+   * @default Date.now
+   */
+  now?: (() => number) | undefined
 }
 
+/** What one call to `seal` can set. */
+export interface SealOptions {
+  /** The lifetime of this ticket, in place of the sealer's. */
+  ttl?: number | undefined
+  /** Context for this ticket, which follows the sealer's. */
+  aad?: Aad | undefined
+}
+
+/** What one call to `unseal` can set. */
+export interface UnsealOptions {
+  /** The context that this ticket was sealed with, which follows the sealer's. */
+  aad?: Aad | undefined
+}
+
+/** Seals values into tickets and unseals them, with the keys and the settings it was created with. */
+export interface Sealer {
+  /** Seals a value with the first key and the first algorithm. */
+  seal(value: unknown, options?: SealOptions): Promise<string>
+  /** Unseals a ticket with the key and the algorithm that it names. Rejects with an {@link IronError}. */
+  unseal(ticket: string, options?: UnsealOptions): Promise<unknown>
+  /** Whether a ticket was sealed with anything but the first key and the first algorithm, and is due for a new one. */
+  needsReseal(ticket: string): boolean
+}
+
+// Fe26.3*<key id>*<algorithm code>*<expiration>*<nonce>*<body>
+const TICKET = /^Fe26\.3\*[\w-]{0,32}\*[^*]*\*(?:[1-9]\d{0,15})?\*[\w-]{32}\*[\w-]+$/
+
+type Fields = [prefix: string, keyId: string, code: string, expiration: string, nonce: string, body: string]
+
+const NONCE_LENGTH = 24
+
 /**
- * Verifies, decrypts, and reconstructs an object from an iron protocol string.
- * @param sealed The sealed string.
- * @param password The password to use for unsealing.
- * @param options The unsealing options.
- * @returns The unsealed object.
+ * Creates a sealer. The first key and the first algorithm seal, and a ticket is unsealed with the key and the
+ * algorithm that it names, which is how keys and algorithms are rotated.
+ *
+ * Rejects with an {@link IronError}: `OPTIONS` for a key or an option that is invalid, and `UNSUPPORTED` when this
+ * runtime cannot run a KDF or an algorithm, which is found out here by running each of them once.
  */
-export async function unseal(
-  sealed: string,
-  password: Password | password.Hash,
-  options: SealOptions,
-): Promise<unknown> {
-  const now = Date.now() + (options.localtimeOffsetMsec || 0)
+export async function createSealer(keys: Key | readonly [Key, ...Key[]], options: SealerOptions): Promise<Sealer> {
+  const suites = [options.algorithm].flat().map(resolveSuite)
+  const [sealingSuite] = suites
+  if (!sealingSuite) throw new IronError('OPTIONS', 'At least one algorithm is required')
 
-  const [prefix, passwordId, encryptionSalt, ivB64, encryptedB64, expiration, hmacSalt, hmacDigestB64] = //
-    splitTicket(sealed)
+  const ttl = duration(options.ttl ?? 0, 'ttl')
+  const clockTolerance = duration(options.clockTolerance ?? 60_000, 'clockTolerance')
+  const aad = toParts(options.aad)
+  const { codec = json, now = Date.now } = options
 
-  if (prefix !== macPrefix) throw new Error('Wrong mac prefix')
+  const masterKeys = await importKeys(keys)
+  const [sealingKey] = masterKeys
+  if (!sealingKey) throw new IronError('OPTIONS', 'At least one key is required')
 
-  if (expiration) {
-    if (!/^[1-9]\d*$/.test(expiration)) throw new Error('Invalid expiration')
-    const exp = Number.parseInt(expiration, 10)
-    if (exp <= now - options.timestampSkewSec * 1000) throw new Error('Expired seal')
+  await selfTest(masterKeys, suites)
+
+  return {
+    async seal(value, call = {}) {
+      const lifetime = duration(call.ttl ?? ttl, 'ttl')
+      const parts = [...aad, ...toParts(call.aad)]
+      const payload = encodePayload(codec, value)
+
+      let expiration = ''
+      if (lifetime > 0) {
+        const time = now() + lifetime
+        if (!Number.isSafeInteger(time)) throw new IronError('OPTIONS', 'now() + ttl is not a time in milliseconds')
+        expiration = String(time)
+      }
+      const nonce = encodeBase64url(crypto.getRandomValues(new Uint8Array(NONCE_LENGTH)))
+      const header = `Fe26.3*${sealingKey.id}*${sealingSuite.code}*${expiration}*${nonce}`
+
+      const body = await encrypt(sealingKey, sealingSuite, header, payload, parts)
+      return `${header}*${encodeBase64url(body)}`
+    },
+
+    async unseal(ticket, call = {}) {
+      const parts = [...aad, ...toParts(call.aad)]
+
+      if (!TICKET.test(ticket)) throw new IronError('MALFORMED', 'This is not an Fe26.3 ticket')
+      const [, keyId, code, expiration, , body] = ticket.split('*') as Fields
+      const header = ticket.slice(0, ticket.lastIndexOf('*'))
+
+      const suite = suites.find((candidate) => candidate.code === code)
+      if (!suite) throw new IronError('ALGORITHM', 'The ticket names an algorithm that is not accepted')
+      const key = masterKeys.find((candidate) => candidate.id === keyId)
+      if (!key) throw new IronError('UNKNOWN_KEY', 'The ticket names a key that is not listed')
+
+      let payload: Bytes
+      try {
+        payload = await decrypt(key, suite, header, decodeBase64url(body), parts)
+      } catch {
+        throw new IronError('INTEGRITY', 'The ticket failed authentication')
+      }
+
+      // Written so that a clock that does not return a number expires the ticket.
+      if (expiration !== '' && !(Number(expiration) > now() - clockTolerance)) {
+        throw new IronError('EXPIRED', 'The ticket has expired')
+      }
+
+      try {
+        return await codec.decode(payload)
+      } catch (cause) {
+        throw new IronError('DECODE', 'The codec could not decode the payload', { cause })
+      }
+    },
+
+    needsReseal(ticket) {
+      return !ticket.startsWith(`Fe26.3*${sealingKey.id}*${sealingSuite.code}*`)
+    },
   }
+}
 
-  const pass = normalizePassword(passwordFromHash(password, passwordId))
+async function encrypt(key: MasterKey, suite: Suite, header: string, payload: Bytes, parts: Bytes[]): Promise<Bytes> {
+  const keyMaterial = await deriveKeyMaterial(key, header, suite.keyMaterialLength)
+  return await suite.encrypt(keyMaterial, payload, associatedData(header, parts)).finally(() => keyMaterial.fill(0))
+}
 
-  // Decode base64 inputs synchronously up-front so any malformed input fails fast
-  // before we kick off the (parallel) crypto work below.
-  const iv = b64ToU8(ivB64)
-  const encrypted = b64ToU8(encryptedB64)
-  const hmacDigest = b64ToU8(hmacDigestB64)
+async function decrypt(key: MasterKey, suite: Suite, header: string, body: Bytes, parts: Bytes[]): Promise<Bytes> {
+  const keyMaterial = await deriveKeyMaterial(key, header, suite.keyMaterialLength)
+  return await suite.decrypt(keyMaterial, body, associatedData(header, parts)).finally(() => keyMaterial.fill(0))
+}
 
-  const [encKey, intKey] = await generateKeys(
-    pass.encryption,
-    pass.integrity,
-    options.encryption,
-    options.integrity,
-    encryptionSalt,
-    iv,
-    hmacSalt,
-  )
+/**
+ * The header, a zero byte, and each `aad` part behind its length as a 32-bit integer. The lengths keep
+ * `['a', 'bc']` and `['ab', 'c']` apart.
+ */
+function associatedData(header: string, parts: Bytes[]): Bytes {
+  const chunks: (Uint8Array | ArrayBuffer)[] = [encodeUtf8(header), new Uint8Array(1)]
+  for (const part of parts) {
+    const length = new DataView(new ArrayBuffer(4))
+    length.setUint32(0, part.length)
+    chunks.push(length.buffer, part)
+  }
+  return concatUint8Arrays(chunks)
+}
 
-  const macBaseString = `${macPrefix}*${passwordId}*${encryptionSalt}*${ivB64}*${encryptedB64}*${expiration}`
+/** Runs every algorithm once with every key, so that one this runtime lacks fails now and not on a ticket. */
+async function selfTest(keys: MasterKey[], suites: Suite[]): Promise<void> {
+  for (const key of keys) {
+    for (const suite of suites) {
+      try {
+        const body = await encrypt(key, suite, 'Fe26.3', new Uint8Array(), [])
+        await decrypt(key, suite, 'Fe26.3', body, [])
+      } catch (cause) {
+        const message = `This runtime cannot run ${suite.algorithm} with the key "${key.id}"`
+        throw new IronError('UNSUPPORTED', message, { cause })
+      }
+    }
+  }
+}
 
-  // Run HMAC verification and AES decryption in parallel. We still surface the
-  // 'Bad hmac value' error first when verification fails — decryption errors
-  // are only revealed when the MAC is valid, preserving the original semantics.
-  const verifyPromise = crypto.subtle.verify('HMAC', intKey.key, hmacDigest, enc.encode(macBaseString))
-  const decryptPromise = crypto.subtle.decrypt(
-    ...getEncryptParams(options.encryption.algorithm, encKey, encrypted),
-  ).catch((err: unknown) => err instanceof Error ? err : new Error(String(err)))
+function encodePayload(codec: Codec, value: unknown): Bytes {
+  try {
+    const payload = codec.encode(value)
+    if (!(payload instanceof Uint8Array)) throw new TypeError('The codec did not return a Uint8Array')
+    return new Uint8Array(payload)
+  } catch (cause) {
+    throw new IronError('ENCODE', 'The codec could not encode the value', { cause })
+  }
+}
 
-  const [verify, decryptedOrErr] = await Promise.all([verifyPromise, decryptPromise])
-  if (!verify) throw new Error('Bad hmac value')
-  if (decryptedOrErr instanceof Error) throw decryptedOrErr
+function toParts(aad: Aad | undefined): Bytes[] {
+  const parts = aad === undefined ? [] : [aad].flat().map((part) => toBytes(part, 'aad'))
+  if (parts.some((part) => part.length >= 2 ** 32)) {
+    throw new IronError('OPTIONS', 'An aad part must be shorter than 2^32 bytes')
+  }
+  return parts
+}
 
-  return (options.decode || jsonParse)(dec.decode(decryptedOrErr))
+function duration(value: number, name: string): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new IronError('OPTIONS', `${name} must be a non-negative integer of milliseconds`)
+  }
+  return value
 }
