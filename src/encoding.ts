@@ -5,9 +5,15 @@ import { IronError } from './errors.ts'
 export type Bytes = Uint8Array<ArrayBuffer>
 
 const encoder = /* @__PURE__ */ new TextEncoder()
+const decoder = /* @__PURE__ */ new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 export function encodeUtf8(text: string): Bytes {
   return encoder.encode(text)
+}
+
+/** Throws for bytes that are not valid UTF-8. A leading byte-order mark stays in the text, as the character it is. */
+export function decodeUtf8(bytes: Uint8Array): string {
+  return decoder.decode(bytes)
 }
 
 /** Unpadded base64url. */

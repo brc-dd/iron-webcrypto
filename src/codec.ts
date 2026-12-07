@@ -1,4 +1,4 @@
-import { encodeUtf8 } from './encoding.ts'
+import { decodeUtf8, encodeUtf8 } from './encoding.ts'
 
 /** Turns a value into the bytes that are sealed, and back. */
 export interface Codec {
@@ -8,8 +8,6 @@ export interface Codec {
   decode(payload: Uint8Array<ArrayBuffer>): unknown
 }
 
-const decoder = /* @__PURE__ */ new TextDecoder('utf-8', { fatal: true })
-
 /**
  * The default codec. It refuses a value that JSON cannot represent exactly, such as `NaN`, a `Date`, a `Map` or an
  * `undefined` in an array, where `JSON.stringify` would change it without a word. A property whose value is
@@ -17,12 +15,16 @@ const decoder = /* @__PURE__ */ new TextDecoder('utf-8', { fatal: true })
  */
 export const json: Codec = {
   encode(value) {
-    if (!isJson(value)) throw new TypeError('The value is not JSON serializable')
-    return encodeUtf8(JSON.stringify(value))
+    return encodeUtf8(stringifyStrict(value))
   },
   decode(payload) {
-    return JSON.parse(decoder.decode(payload))
+    return JSON.parse(decodeUtf8(payload))
   },
+}
+
+export function stringifyStrict(value: unknown): string {
+  if (!isJson(value)) throw new TypeError('The value is not JSON serializable')
+  return JSON.stringify(value)
 }
 
 function isJson(value: unknown, seen = new WeakSet<object>()): boolean {
