@@ -20,7 +20,7 @@
     "./legacy": "./src/legacy.ts"
   },
   "tasks": {
-    "run": "deno -A jsr:@brc-dd/run@0.2.0 -- -A",
+    "run": "deno -A --no-lock jsr:@brc-dd/run@0.2.1 -- -A",
     "format": "deno fmt",
     "format:fail": "deno fmt --check",
     "lint": "deno lint --fix",
@@ -35,7 +35,7 @@
     "update": "deno task run !/update.ts"
   },
   "imports": {
-    "!/": "https://raw.githubusercontent.com/globalbrain/hado/v0.22.10/scripts/",
+    "!/": "https://raw.githubusercontent.com/globalbrain/hado/v0.23.0/scripts/",
     "@std/assert": "jsr:@std/assert@^1.0.19",
     "cross-bdd": "npm:cross-bdd@^0.2.0",
     "uint8array-extras": "npm:uint8array-extras@^1.6.0"
