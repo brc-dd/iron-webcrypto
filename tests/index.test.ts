@@ -1,242 +1,229 @@
-// deno-lint-ignore-file ban-ts-comment
-
+import { assertEquals, assertInstanceOf, assertMatch, assertNotEquals } from '@std/assert'
 import { describe, it } from 'cross-bdd'
-import * as Iron from 'iron-webcrypto'
-import { randomBits } from '../src/keys.ts'
-import { assertEquals, assertRejects } from './assert.ts'
+import { createSealer, type IronErrorCode, type Key, type SealerOptions, type SealOptions } from 'iron-webcrypto'
+import { assertCode, KEY, VALUE } from './helpers.ts'
 
-describe('Iron', () => {
-  const obj = { a: 1, b: 2, c: [3, 4, 5], d: { e: 'f' } }
-  const password = 'some_not_random_password_that_is_also_long_enough'
+const NOW = 1_800_000_000_000
+const K1: Key = { id: 'k1', ...KEY }
+const K2: Key = { id: 'k2', secret: 'another secret, for another key', kdf: 'hkdf-sha256' }
 
-  const ivPart = 3
-  const ciphertextPart = 4
-  const expirationPart = 5
-  const hmacDigestPart = 7
+const sealer = await createSealer(K1, { algorithm: 'aes-256-gcm', ttl: 1000, now: () => NOW })
+const ticket = await sealer.seal(VALUE)
 
-  it('turns object into a ticket then parses the ticket successfully', async () => {
-    const sealed = await Iron.seal(obj, password, Iron.defaults)
-    const unsealed = await Iron.unseal(sealed, { default: password }, Iron.defaults)
-    assertEquals(unsealed, obj)
+// A sealer after a rotation: it seals with a new key and a new algorithm, and still lists the earlier ones.
+const rotated = await createSealer([K2, K1], { algorithm: ['aes-256-cbc+hmac-sha256', 'aes-256-gcm'], now: () => NOW })
+const rotatedTicket = await rotated.seal(VALUE)
+
+const late = await createSealer(K1, { algorithm: 'aes-256-gcm', now: () => NOW * 2 })
+
+/** `ticket` with one of its six fields replaced. */
+function withField(index: number, replace: (field: string) => string): string {
+  return ticket.split('*').map((field, i) => i === index ? replace(field) : field).join('*')
+}
+
+describe('createSealer', () => {
+  const invalid: Record<string, object> = {
+    'no algorithm': { algorithm: undefined },
+    'an empty list of algorithms': { algorithm: [] },
+    'an unknown algorithm': { algorithm: 'aes-256-gmc' },
+    'a cipher without a MAC': { algorithm: 'aes-256-cbc' },
+    'a negative ttl': { ttl: -1 },
+    'a ttl that is not a whole number': { ttl: 1.5 },
+    'a ttl given as text': { ttl: '3600' },
+    'a clockTolerance that is not a number': { clockTolerance: NaN },
+    'an aad that is neither text nor bytes': { aad: 5 },
+  }
+  for (const [label, options] of Object.entries(invalid)) {
+    it(`rejects ${label} with OPTIONS`, async () => {
+      await assertCode(createSealer(KEY, { algorithm: 'aes-256-gcm', ...options } as SealerOptions), 'OPTIONS')
+    })
+  }
+})
+
+describe('seal', () => {
+  it('returns a ticket with the key id, the algorithm code, the expiration, a nonce and a body', () => {
+    assertMatch(ticket, /^Fe26\.3\*k1\*A256GCM\*1800000001000\*[\w-]{32}\*[\w-]+$/)
   })
 
-  it('seals and unseals an object with expiration', async () => {
-    const options = Iron.clone(Iron.defaults)
-    options.ttl = 200
-    const sealed = await Iron.seal(obj, password, options)
-    const unsealed = await Iron.unseal(sealed, { default: password }, Iron.defaults)
-    assertEquals(unsealed, obj)
+  it('seals with the first key and the first algorithm', () => {
+    assertMatch(rotatedTicket, /^Fe26\.3\*k2\*A256CBC\.HS256\*\*[\w-]{32}\*[\w-]+$/)
   })
 
-  it('seals and unseals an object with expiration and time offset', async () => {
-    const options = Iron.clone(Iron.defaults)
-    options.ttl = 200
-    options.localtimeOffsetMsec = -100_000
-    const sealed = await Iron.seal(obj, password, options)
-    const options2 = Iron.clone(Iron.defaults)
-    options2.localtimeOffsetMsec = -100_000
-    const unsealed = await Iron.unseal(sealed, { default: password }, options2)
-    assertEquals(unsealed, obj)
+  it('draws a new nonce for every ticket', async () => {
+    assertNotEquals((await sealer.seal(VALUE)).split('*')[4], ticket.split('*')[4])
   })
 
-  it('seals and unseals an object with expiration but no time offset', async () => {
-    const options = Iron.clone(Iron.defaults)
-    options.ttl = 200
-    // @ts-expect-error
-    delete options.localtimeOffsetMsec
-    const sealed = await Iron.seal(obj, password, options)
-    const options2 = Iron.clone(Iron.defaults)
-    // @ts-expect-error
-    delete options2.localtimeOffsetMsec
-    const unsealed = await Iron.unseal(sealed, { default: password }, options2)
-    assertEquals(unsealed, obj)
+  it('takes the ttl of a call in place of the ttl of the sealer', async () => {
+    assertEquals((await sealer.seal(VALUE, { ttl: 5000 })).split('*')[3], '1800000005000')
   })
 
-  it('turns object into a ticket then parses the ticket successfully (password buffer)', async () => {
-    const key = randomBits(256)
-    const sealed = await Iron.seal(obj, key, Iron.defaults)
-    const unsealed = await Iron.unseal(sealed, key, Iron.defaults)
-    assertEquals(unsealed, obj)
+  it('writes no expiration for a ttl of 0', async () => {
+    assertEquals((await sealer.seal(VALUE, { ttl: 0 })).split('*')[3], '')
   })
 
-  it('turns object into a ticket then parses the ticket successfully (password buffer in object)', async () => {
-    const key = randomBits(256)
-    const sealed = await Iron.seal(obj, key, Iron.defaults)
-    const unsealed = await Iron.unseal(sealed, { default: key }, Iron.defaults)
-    assertEquals(unsealed, obj)
+  const invalid: Record<string, object> = {
+    'a negative ttl': { ttl: -1 },
+    'a ttl that takes the expiration past the largest safe integer': { ttl: Number.MAX_SAFE_INTEGER },
+    'an aad that is neither text nor bytes': { aad: 5 },
+  }
+  for (const [label, options] of Object.entries(invalid)) {
+    it(`rejects ${label} with OPTIONS`, async () => {
+      await assertCode(sealer.seal(VALUE, options as SealOptions), 'OPTIONS')
+    })
+  }
+
+  it('rejects a clock that does not return whole milliseconds with OPTIONS', async () => {
+    const broken = await createSealer(KEY, { algorithm: 'aes-256-gcm', ttl: 1000, now: () => NOW + 0.5 })
+    await assertCode(broken.seal(VALUE), 'OPTIONS')
+  })
+})
+
+describe('unseal', () => {
+  it('returns the value that was sealed', async () => {
+    assertEquals(await sealer.unseal(ticket), VALUE)
   })
 
-  it('fails to turn object into a ticket (password buffer too short)', async () => {
-    const key = randomBits(128)
-    await assertRejects(Iron.seal(obj, key, Iron.defaults), 'Key buffer (password) too small')
+  it('unseals a ticket of a later key and a later algorithm', async () => {
+    assertEquals(await rotated.unseal(ticket), VALUE)
   })
 
-  it('fails to turn object into a ticket (failed to stringify object)', async () => {
-    const cyclic: unknown[] = []
-    cyclic[0] = cyclic
-    const key = randomBits(128)
-    await assertRejects(Iron.seal(cyclic, key, Iron.defaults), 'Data is not JSON serializable')
+  it('accepts a ticket for 60 seconds past its expiration, and rejects it from then on with EXPIRED', async () => {
+    let now = NOW + 1000 + 59_999
+    const reader = await createSealer(K1, { algorithm: 'aes-256-gcm', now: () => now })
+    assertEquals(await reader.unseal(ticket), VALUE)
+    now += 1
+    await assertCode(reader.unseal(ticket), 'EXPIRED')
   })
 
-  it('turns object into a ticket then parses the ticket successfully (password object)', async () => {
-    const sealed = await Iron.seal(obj, { id: '1', secret: password }, Iron.defaults)
-    const unsealed = await Iron.unseal(sealed, { '1': password }, Iron.defaults)
-    assertEquals(unsealed, obj)
+  it('accepts a ticket for as long past its expiration as clockTolerance says', async () => {
+    let now = NOW + 1000 - 1
+    const reader = await createSealer(K1, { algorithm: 'aes-256-gcm', clockTolerance: 0, now: () => now })
+    assertEquals(await reader.unseal(ticket), VALUE)
+    now += 1
+    await assertCode(reader.unseal(ticket), 'EXPIRED')
   })
 
-  it('handles separate password buffers (password object)', async () => {
-    const key = { id: '1', encryption: randomBits(256), integrity: randomBits(256) }
-    const sealed = await Iron.seal(obj, key, Iron.defaults)
-    const unsealed = await Iron.unseal(sealed, { '1': key }, Iron.defaults)
-    assertEquals(unsealed, obj)
+  it('accepts a ticket without an expiration at any time', async () => {
+    assertEquals(await late.unseal(await sealer.seal(VALUE, { ttl: 0 })), VALUE)
   })
 
-  it('handles a common password buffer (password object)', async () => {
-    const key = { id: '1', secret: randomBits(256) }
-    const sealed = await Iron.seal(obj, key, Iron.defaults)
-    const unsealed = await Iron.unseal(sealed, { '1': key }, Iron.defaults)
-    assertEquals(unsealed, obj)
+  const malformed: Record<string, string> = {
+    'an empty text': '',
+    'another prefix': ticket.replace('Fe26.3', 'Fe26.2'),
+    'a seventh field': `${ticket}*x`,
+    'five fields': ticket.slice(0, ticket.lastIndexOf('*')),
+    'a key id with a character outside its grammar': withField(1, () => 'k!'),
+    'a key id of 33 characters': withField(1, () => 'k'.repeat(33)),
+    'an expiration with a leading zero': withField(3, (expiration) => `0${expiration}`),
+    'an expiration that is not digits': withField(3, () => '1e3'),
+    'a nonce of 31 characters': withField(4, (nonce) => nonce.slice(1)),
+    'an empty body': withField(5, () => ''),
+    'padding on the body': `${ticket}=`,
+    'a space in the body': withField(5, (body) => `${body.slice(0, 4)} ${body.slice(4)}`),
+    'a line feed after the ticket': `${ticket}\n`,
+    'a space before the ticket': ` ${ticket}`,
+  }
+  for (const [label, text] of Object.entries(malformed)) {
+    it(`rejects ${label} with MALFORMED`, async () => {
+      await assertCode(sealer.unseal(text), 'MALFORMED')
+    })
+  }
+
+  // Every one of these names a key and an algorithm that `rotated` lists, so only authentication can refuse it.
+  const altered: Record<string, string> = {
+    'another first character in the body': withField(5, (body) => `${body[0] === 'A' ? 'B' : 'A'}${body.slice(1)}`),
+    'the body of another ticket': withField(5, () => rotatedTicket.split('*')[5]!),
+    'a body cut short': withField(5, (body) => body.slice(0, -4)),
+    'a body of a length that base64url cannot have': withField(5, (body) => body.slice(0, 5)),
+    'another first character in the nonce': withField(4, (nonce) => `${nonce[0] === 'A' ? 'B' : 'A'}${nonce.slice(1)}`),
+    'the expiration raised by 1': withField(3, () => '1800000001001'),
+    'the expiration removed': withField(3, () => ''),
+    'the code of another listed algorithm': withField(2, () => 'A256CBC.HS256'),
+    'the id of another listed key': withField(1, () => 'k2'),
+  }
+  for (const [label, text] of Object.entries(altered)) {
+    it(`rejects a ticket with ${label} with INTEGRITY`, async () => {
+      await assertCode(rotated.unseal(text), 'INTEGRITY')
+    })
+  }
+
+  it('reports an altered ticket that has also expired as INTEGRITY, and the genuine one as EXPIRED', async () => {
+    await assertCode(late.unseal(withField(5, (body) => `${body[0] === 'A' ? 'B' : 'A'}${body.slice(1)}`)), 'INTEGRITY')
+    await assertCode(late.unseal(ticket), 'EXPIRED')
   })
+})
 
-  it('fails to parse a sealed object when password not found', async () => {
-    const sealed = await Iron.seal(obj, { id: '1', secret: password }, Iron.defaults)
-    await assertRejects(Iron.unseal(sealed, { '2': password }, Iron.defaults), 'Cannot find password: 1')
+describe('needsReseal', () => {
+  const tickets: Record<string, [text: string, expected: boolean]> = {
+    'a ticket of the first key and the first algorithm': [rotatedTicket, false],
+    'a ticket of a later key and a later algorithm': [ticket, true],
+    'a ticket of the first key and a later algorithm': [rotatedTicket.replace('A256CBC.HS256', 'A256GCM'), true],
+    'a ticket of a later key and the first algorithm': [rotatedTicket.replace('*k2*', '*k1*'), true],
+    'an Fe26.2 ticket': ['Fe26.2**salt*iv*ciphertext**salt*hmac', true],
+  }
+  for (const [label, [text, expected]] of Object.entries(tickets)) {
+    it(`is ${expected} for ${label}`, () => {
+      assertEquals(rotated.needsReseal(text), expected)
+    })
+  }
+})
+
+describe('aad', () => {
+  const given: Record<string, [aad: SealOptions['aad'], accepted: boolean]> = {
+    'the same parts': [['a', 'bc'], true],
+    'the same parts as bytes': [[new Uint8Array([0x61]), new Uint8Array([0x62, 0x63])], true],
+    'no parts': [undefined, false],
+    'the same text split elsewhere': [['ab', 'c'], false],
+    'the same text as one part': ['abc', false],
+    'one more part, which is empty': [['a', 'bc', ''], false],
+    'the parts in another order': [['bc', 'a'], false],
+  }
+  for (const [label, [aad, accepted]] of Object.entries(given)) {
+    it(`${accepted ? 'unseals' : 'rejects with INTEGRITY'} a ticket sealed with two parts when given ${label}`, async () => {
+      const bound = await sealer.seal(VALUE, { aad: ['a', 'bc'] })
+      if (accepted) assertEquals(await sealer.unseal(bound, { aad }), VALUE)
+      else await assertCode(sealer.unseal(bound, { aad }), 'INTEGRITY')
+    })
+  }
+
+  it('reads the parts of the sealer and the parts of the call as one list', async () => {
+    const session = await createSealer(K1, { algorithm: 'aes-256-gcm', aad: 'session' })
+    const plain = await createSealer(K1, { algorithm: 'aes-256-gcm' })
+    const bound = await session.seal(VALUE, { aad: 'user-42' })
+    assertEquals(await plain.unseal(bound, { aad: ['session', 'user-42'] }), VALUE)
+    await assertCode(plain.unseal(bound, { aad: 'user-42' }), 'INTEGRITY')
   })
+})
 
-  describe('seal()', () => {
-    it('returns an error when password is missing', async () => {
-      // @ts-expect-error
-      await assertRejects(Iron.seal('data', null, Iron.defaults), 'Empty password')
-    })
+const pbkdf2Key = await crypto.subtle.importKey('raw', new Uint8Array(32), 'PBKDF2', false, ['deriveBits'])
+const undecodable = await createSealer(K1, {
+  algorithm: 'aes-256-gcm',
+  codec: { encode: () => new Uint8Array(1), decode: () => JSON.parse('not JSON') },
+})
 
-    it('returns an error when password is too short', async () => {
-      await assertRejects(
-        Iron.seal('data', 'password', Iron.defaults),
-        'Password string too short (min 32 characters required)',
-      )
+describe('IronError', () => {
+  const failures: Record<IronErrorCode, [reason: string, run: () => Promise<unknown>]> = {
+    OPTIONS: ['an option that is invalid', () => createSealer(KEY, { algorithm: 'nope' as 'aes-256-gcm' })],
+    UNSUPPORTED: [
+      'a CryptoKey that the KDF of its key cannot use',
+      () => createSealer({ secret: pbkdf2Key, kdf: 'hkdf-sha256' }, { algorithm: 'aes-256-gcm' }),
+    ],
+    ENCODE: ['a value that the codec refuses', () => sealer.seal(undefined)],
+    MALFORMED: ['a text that is not a ticket', () => sealer.unseal('not a ticket')],
+    ALGORITHM: ['a ticket of an algorithm that is not listed', () => sealer.unseal(withField(2, () => 'C20P'))],
+    UNKNOWN_KEY: ['a ticket of a key that is not listed', () => sealer.unseal(withField(1, () => 'k9'))],
+    INTEGRITY: ['a ticket of another secret', async () => {
+      const other = await createSealer({ ...K2, id: 'k1' }, { algorithm: 'aes-256-gcm', now: () => NOW })
+      return await other.unseal(ticket)
+    }],
+    EXPIRED: ['a ticket past its expiration', () => late.unseal(ticket)],
+    DECODE: ['a payload that the codec cannot decode', async () => undecodable.unseal(await undecodable.seal(VALUE))],
+  }
+  for (const [code, [reason, run]] of Object.entries(failures)) {
+    it(`has the code ${code} for ${reason}`, async () => {
+      const error = await assertCode(run(), code as IronErrorCode)
+      assertInstanceOf(error, Error)
+      assertEquals(error.name, 'IronError')
     })
-
-    it('returns an error when integrity options are missing', async () => {
-      const options = Iron.clone(Iron.defaults)
-      // @ts-expect-error
-      options.integrity = {}
-      await assertRejects(Iron.seal('data', password, options), 'Unknown algorithm: undefined')
-    })
-
-    it('returns an error when no salt and no salt bits are provided', async () => {
-      const options = Iron.clone(Iron.defaults)
-      options.encryption.saltBits = undefined
-      await assertRejects(Iron.seal('data', password, options), 'Missing salt and saltBits options')
-    })
-
-    it('returns an error when invalid salt bits are provided', async () => {
-      const options = Iron.clone(Iron.defaults)
-      options.encryption.saltBits = 999_999_999_999_999
-      await assertRejects(Iron.seal('data', password, options), [
-        'Invalid typed array length', // node
-        'Array buffer allocation failed', // deno
-        'length too large', // bun (older versions)
-        'Out of memory', // bun
-      ])
-    })
-
-    it('returns an error when password.id is invalid', async () => {
-      await assertRejects(Iron.seal('data', { id: 'asd$', secret: 'asd' }, Iron.defaults), 'Invalid password id')
-    })
-  })
-
-  describe('unseal()', () => {
-    it('unseals a ticket', async () => {
-      const ticket =
-        'Fe26.2**0cdd607945dd1dffb7da0b0bf5f1a7daa6218cbae14cac51dcbd91fb077aeb5b*aOZLCKLhCt0D5IU1qLTtYw*g0ilNDlQ3TsdFUqJCqAm9iL7Wa60H7eYcHL_5oP136TOJREkS3BzheDC1dlxz5oJ**05b8943049af490e913bbc3a2485bee2aaf7b823f4c41d0ff0b7c168371a3772*R8yscVdTBRMdsoVbdDiFmUL8zb-c3PQLGJn4Y8C-AqI'
-      const unsealed = await Iron.unseal(ticket, password, Iron.defaults)
-      assertEquals(unsealed, obj)
-    })
-
-    it('unseals a aes-128-ctr ticket', async () => {
-      const ticket =
-        'Fe26.2**63c87cc87254b834dbb13cc62abc8713d1da035a9b38f54e5d5795135e217167*TpIsHHn-7txnl14Or7-D6A*HFGMGpcTRPUBSTQobuo27KOZ76MhVWgOsjA5SkFoy3vyqaHuixbd**3c8c403569a744a39c58adfb81e654f6860cb01f145488313e1895276e719f52*d5J1jY3WxP61klQza6q7zTqiYpjWPwocqHmjtDcSeq0'
-      const options = Iron.clone(Iron.defaults)
-      options.encryption.algorithm = 'aes-128-ctr'
-      const unsealed = await Iron.unseal(ticket, password, options)
-      assertEquals(unsealed, obj)
-    })
-
-    it('returns an error when number of sealed components is wrong', async () => {
-      const ticket =
-        'x*Fe26.2**a6dc6339e5ea5dfe7a135631cf3b7dcf47ea38246369d45767c928ea81781694*D3DLEoi-Hn3c972TPpZXqw*mCBhmhHhRKk9KtBjwu3h-1lx1MHKkgloQPKRkQZxpnDwYnFkb3RqdVTQRcuhGf4M**ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5*HfWzyJlz_UP9odmXvUaVK1TtdDuOCaezr-TAg2GjBCU'
-      await assertRejects(Iron.unseal(ticket, password, Iron.defaults), 'Incorrect number of sealed components')
-    })
-
-    it('returns an error when password is missing', async () => {
-      const ticket =
-        'Fe26.2**a6dc6339e5ea5dfe7a135631cf3b7dcf47ea38246369d45767c928ea81781694*D3DLEoi-Hn3c972TPpZXqw*mCBhmhHhRKk9KtBjwu3h-1lx1MHKkgloQPKRkQZxpnDwYnFkb3RqdVTQRcuhGf4M**ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5*HfWzyJlz_UP9odmXvUaVK1TtdDuOCaezr-TAg2GjBCU'
-      // @ts-expect-error
-      await assertRejects(Iron.unseal(ticket, null, Iron.defaults), 'Empty password')
-    })
-
-    it('returns an error when mac prefix is wrong', async () => {
-      const ticket =
-        'Fe27.2**a6dc6339e5ea5dfe7a135631cf3b7dcf47ea38246369d45767c928ea81781694*D3DLEoi-Hn3c972TPpZXqw*mCBhmhHhRKk9KtBjwu3h-1lx1MHKkgloQPKRkQZxpnDwYnFkb3RqdVTQRcuhGf4M**ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5*HfWzyJlz_UP9odmXvUaVK1TtdDuOCaezr-TAg2GjBCU'
-      await assertRejects(Iron.unseal(ticket, password, Iron.defaults), 'Wrong mac prefix')
-    })
-
-    it('returns an error when integrity check fails', async () => {
-      const ticket =
-        'Fe26.2**b3ad22402ccc60fa4d527f7d1c9ff2e37e9b2e5723e9e2ffba39a489e9849609*QKCeXLs6Rp7f4LL56V7hBg*OvZEoAq_nGOpA1zae-fAtl7VNCNdhZhCqo-hWFCBeWuTTpSupJ7LxQqzSQBRAcgw**72018a21d3fac5c1608a0f9e461de0fcf17b2befe97855978c17a793faa01db1*Qj53DFE3GZd5yigt-mVl9lnp0VUoSjh5a5jgDmod1EZ'
-      await assertRejects(Iron.unseal(ticket, password, Iron.defaults), 'Bad hmac value')
-    })
-
-    it('returns an error when ciphertext base64 decoding fails', async () => {
-      const parts = Iron.splitTicket(await Iron.seal(obj, password, Iron.defaults))
-      parts[ciphertextPart] += '??'
-      await assertRejects(Iron.unseal(parts.join('*'), password, Iron.defaults), [
-        'Invalid character', // node
-        'Found a character that cannot be part of a valid base64 string.', // deno
-        'Uint8Array.fromBase64 requires a valid base64 string', // bun
-      ])
-    })
-
-    it('returns an error when iv base64 decoding fails', async () => {
-      const parts = Iron.splitTicket(await Iron.seal(obj, password, Iron.defaults))
-      parts[ivPart] += '??'
-      await assertRejects(Iron.unseal(parts.join('*'), password, Iron.defaults), [
-        'Invalid character', // node
-        'Found a character that cannot be part of a valid base64 string.', // deno
-        'Uint8Array.fromBase64 requires a valid base64 string', // bun
-      ])
-    })
-
-    it('returns an error when hmac digest base64 decoding fails', async () => {
-      const parts = Iron.splitTicket(await Iron.seal(obj, password, Iron.defaults))
-      parts[hmacDigestPart] += '??'
-      await assertRejects(Iron.unseal(parts.join('*'), password, Iron.defaults), [
-        'Invalid character', // node
-        'Found a character that cannot be part of a valid base64 string.', // deno
-        'Uint8Array.fromBase64 requires a valid base64 string', // bun
-      ])
-    })
-
-    it('returns an error when decrypted JSON is malformed', async () => {
-      const options = Iron.clone(Iron.defaults)
-      options.encode = () => '{asdasd'
-      const ticket = await Iron.seal({}, password, options)
-      await assertRejects(Iron.unseal(ticket, password, Iron.defaults), 'Failed parsing sealed object JSON')
-    })
-
-    it('returns an error when expired', async () => {
-      const options = Iron.clone(Iron.defaults)
-      options.ttl = 1
-      const ticket = await Iron.seal(obj, password, options)
-      const options2 = Iron.clone(Iron.defaults)
-      options2.localtimeOffsetMsec = 70_000 // beyond ttl + timestampSkewSec
-      await assertRejects(Iron.unseal(ticket, password, options2), 'Expired seal')
-    })
-
-    it('returns an error when expiration NaN', async () => {
-      const parts = Iron.splitTicket(await Iron.seal(obj, password, Iron.defaults))
-      parts[expirationPart] = 'a' // regex check rejects this before hmac verify
-      await assertRejects(Iron.unseal(parts.join('*'), password, Iron.defaults), 'Invalid expiration')
-    })
-  })
+  }
 })
