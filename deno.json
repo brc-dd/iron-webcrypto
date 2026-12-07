@@ -26,6 +26,7 @@
     "lint": "deno lint --fix",
     "lint:fail": "deno lint",
     "test": "deno test --shuffle tests",
+    "test:watch": "deno test --watch",
     "type": "deno check src/**/*.ts tests/**/*.ts",
     "check:only": "deno task format:fail && deno task lint:fail && deno task type",
     "check": "deno task check:only && deno task test",
