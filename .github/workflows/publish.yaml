@@ -1,0 +1,31 @@
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  publish:
+    if: github.repository == 'brc-dd/iron-webcrypto'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: lewagon/wait-on-check-action@v1.9.1
+        with:
+          ref: ${{ github.ref }}
+          check-regexp: 'test / .*'
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      - uses: denoland/setup-deno@v2.0.5
+      - run: |
+          deno task build
+          cd dist
+          npm publish
+          deno install
+          deno publish
