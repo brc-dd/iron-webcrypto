@@ -1,0 +1,323 @@
+[
+  {
+    "name": "a text password and the defaults",
+    "sealedBy": "@hapi/iron 7.0.1",
+    "password": "some_not_random_password_that_is_also_long_enough",
+    "ticket": "Fe26.2**2063f5ffce53fd0077b237c7faca2a3ab02f656fd95848ca22016488adbd119d*fEPUHFZTKLwHhHrFTM5rMg*khIBsH1ZcLlCJS8a7xJP_4bg1LXTcNlkR6746tLx00y77itWtL6-OLMM3vY34SCI**3327526e2f4fb5e33a73abb0af7fa07e54f4da3d5e7e619ade44ded17d772894*RGJgWUIh7OSIBohKWEL3Ui_IapBky69_teEsgWA3o-o",
+    "value": {
+      "a": 1,
+      "b": 2,
+      "c": [
+        3,
+        4,
+        5
+      ],
+      "d": {
+        "e": "f"
+      }
+    }
+  },
+  {
+    "name": "aes-128-ctr",
+    "sealedBy": "@hapi/iron 7.0.1",
+    "password": "some_not_random_password_that_is_also_long_enough",
+    "options": {
+      "encryption": {
+        "algorithm": "aes-128-ctr"
+      }
+    },
+    "ticket": "Fe26.2**0d507d6b9c98061a8b92ed0fce056640e5ab515418c904519b3629e2e70ab964*_3coXivuf9mh4mgWPzifjQ*7aksG15FvlxQ4oMgNk5JBNcNVgLk9rWgL9VXY3-XDv87NMCUJ-UT**09c173df041b974854b216352d9c2e56747a0a6e1fa6e0c831cf9c545e3ac6f2*lqxWR_2kJKF8ewYYe9oCFsGMW18d3PPVnraJeM3CeHI",
+    "value": {
+      "a": 1,
+      "b": 2,
+      "c": [
+        3,
+        4,
+        5
+      ],
+      "d": {
+        "e": "f"
+      }
+    }
+  },
+  {
+    "name": "an id, a ttl and two iterations",
+    "sealedBy": "@hapi/iron 7.0.1",
+    "password": {
+      "k1": "some_not_random_password_that_is_also_long_enough"
+    },
+    "options": {
+      "encryption": {
+        "iterations": 2
+      },
+      "integrity": {
+        "iterations": 2
+      }
+    },
+    "now": 1796637126968,
+    "ticket": "Fe26.2*k1*4b71678a3b90746c9051324d9e5f5873a37985b467b003cca427f7e024685852*C1kVL8_TOPTKXZ4NceGkmA*lgGxilDolI5lAsHsIb_PbwZMOF5EmOulqKa13tpjXEcbfV9zkr_DK0vbgyUK5lUJ*1796640726968*581cdb7137d1411a3f4d6bde8f647dcafc3100cffaf8cd37d34ea473c9a66f46*R4UdlBMLIRAP7CNEQPce7Kw8tMEJguKck-VW2cw0d_0",
+    "value": {
+      "a": 1,
+      "b": 2,
+      "c": [
+        3,
+        4,
+        5
+      ],
+      "d": {
+        "e": "f"
+      }
+    }
+  },
+  {
+    "name": "one key buffer",
+    "sealedBy": "@hapi/iron 7.0.1",
+    "password": {
+      "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    },
+    "ticket": "Fe26.2***1ZUiwehX6BUsEuWnFmBeow*5vzHbvrlwmeuaGLM8O-AyAaXDAHN5EPeR2nLcfZ5-gFFv7WfbjXrl-xoh0lsZ9OX***L1s_wTv3d6kL8cMOd2W3aQWJenc_cBtO_5Hq1xqdNKE",
+    "value": {
+      "a": 1,
+      "b": 2,
+      "c": [
+        3,
+        4,
+        5
+      ],
+      "d": {
+        "e": "f"
+      }
+    }
+  },
+  {
+    "name": "a key buffer for each step under an id, with aes-128-ctr",
+    "sealedBy": "@hapi/iron 7.0.1",
+    "password": {
+      "k2": {
+        "encryption": {
+          "hex": "404142434445464748494a4b4c4d4e4f"
+        },
+        "integrity": {
+          "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+        }
+      }
+    },
+    "options": {
+      "encryption": {
+        "algorithm": "aes-128-ctr"
+      }
+    },
+    "ticket": "Fe26.2*k2**wQ3n23wUFyR3o04AQNhZow*apeA-0uZ_SZL4RU7VTcKIQYMUYKINfKqGqXPt1q6KzFly_aKWPmx***v_itCiJyjVKrrhEYDl4C2TdEFFUCfnDr7tZZXBOfr5A",
+    "value": {
+      "a": 1,
+      "b": 2,
+      "c": [
+        3,
+        4,
+        5
+      ],
+      "d": {
+        "e": "f"
+      }
+    }
+  },
+  {
+    "name": "a text password for encryption and a key buffer for integrity",
+    "sealedBy": "@hapi/iron 7.0.1",
+    "password": {
+      "default": {
+        "encryption": "some_not_random_password_that_is_also_long_enough",
+        "integrity": {
+          "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+        }
+      }
+    },
+    "ticket": "Fe26.2**66431d25ffa8f7509bce3bc60317dedac1bbea987611332859f1e0d6034e7eae*KSiOLRR_h6nQP7rFKg30jA*O_vfoK2NK4LcOqK1zjSyCnvGfQznJnFMeN9ddsdleYLoYDUfzFc0OrGjwniA8wE_***t5U4h0okrZsrPJg_JULTuUpUohRgoDKtomWYBE0bWjM",
+    "value": {
+      "a": 1,
+      "b": 2,
+      "c": [
+        3,
+        4,
+        5
+      ],
+      "d": {
+        "e": "f"
+      }
+    }
+  },
+  {
+    "name": "an integrity key buffer of 64 bytes",
+    "sealedBy": "@hapi/iron 7.0.1",
+    "password": {
+      "default": {
+        "encryption": {
+          "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+        },
+        "integrity": {
+          "hex": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+        }
+      }
+    },
+    "ticket": "Fe26.2***kqNhoNupK64nTym8I66stA*PmF2XNbOW5B9v-nUIquR5FGraC9HDTYiEAXyGjlOEqn5Kt6HFF9TCvC3VXUOJWO9***NrzKk_YGmv1X1KkbohkBs0BDlZlzxLdjq9IlWzHKRPg",
+    "value": {
+      "a": 1,
+      "b": 2,
+      "c": [
+        3,
+        4,
+        5
+      ],
+      "d": {
+        "e": "f"
+      }
+    }
+  },
+  {
+    "name": "a text password and the defaults",
+    "sealedBy": "iron-webcrypto 2.0.0",
+    "password": "some_not_random_password_that_is_also_long_enough",
+    "ticket": "Fe26.2**ff71073a65f47b54a66c299b1fa919dc40d714412cd6c6674d7df434d0c7f63f*62w-a_fCNETG8rcybg2TdA*RIKFu1Yx6hUZx_rsg2CiEXOzZNtEfNaU3yw2-nY3LAl9D10eKSFiX-QaznvuaWnm**807aa41d619c8380be3fb0c562c1aa2a936c133c18f6f9bf10484ec2fcfddb4f*Lv82kNejvxU3QryQxeQCby-ikrGNWrtN8kfQ9wUZAUQ",
+    "value": {
+      "a": 1,
+      "b": 2,
+      "c": [
+        3,
+        4,
+        5
+      ],
+      "d": {
+        "e": "f"
+      }
+    }
+  },
+  {
+    "name": "aes-128-ctr",
+    "sealedBy": "iron-webcrypto 2.0.0",
+    "password": "some_not_random_password_that_is_also_long_enough",
+    "options": {
+      "encryption": {
+        "algorithm": "aes-128-ctr"
+      }
+    },
+    "ticket": "Fe26.2**e81d3aae741ffff0e3b04e1f1ed901b8cc93077ee4a665965c9e1e8c939f0514*tysbg2FiRMy515tfVWef4g*M8IDPbvlTWiZXLsOZzbgf8n5C_cAVWApU5oMLrhop6_c32oXeBwD**c465f17439516107cf126e3472dcd0c8fc9f838145be0e9c06c9cd6fee455188*2LuxkG0Z-MZDbLqtIonk9wrTxr7xKZ50SvQfJOqySPc",
+    "value": {
+      "a": 1,
+      "b": 2,
+      "c": [
+        3,
+        4,
+        5
+      ],
+      "d": {
+        "e": "f"
+      }
+    }
+  },
+  {
+    "name": "an id, a ttl and two iterations",
+    "sealedBy": "iron-webcrypto 2.0.0",
+    "password": {
+      "k1": "some_not_random_password_that_is_also_long_enough"
+    },
+    "options": {
+      "encryption": {
+        "iterations": 2
+      },
+      "integrity": {
+        "iterations": 2
+      }
+    },
+    "now": 1796637126975,
+    "ticket": "Fe26.2*k1*b35c2a5e4bafe13f788ab001f1ae2a73922cc99c0bbc6f7884919bb0aa70700c*50EVJ6IiG5Klw9s2LI1HcA*5kIHWDfB5mxEoq0E4qVpugtPhggexN_X6Q4fAzo9U748AmFhwYDSBWqJIvQZYojJ*1796640726975*31f509eaa3aa32949086489852efa546253101b1e708969c79ecdb488edaf307*WLaxqc1n4QiN5DJ05GOgvOWz3iqodKqovlSHmECcsr8",
+    "value": {
+      "a": 1,
+      "b": 2,
+      "c": [
+        3,
+        4,
+        5
+      ],
+      "d": {
+        "e": "f"
+      }
+    }
+  },
+  {
+    "name": "one key buffer",
+    "sealedBy": "iron-webcrypto 2.0.0",
+    "password": {
+      "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    },
+    "ticket": "Fe26.2***vLfrUInfeUJPm0FUa10q0Q*gx2N6dQIkLJqW0qznGODO0puaEFpid_32rRWfqE4G7Ht2NNCiuuDdpElxfvjWj_o***lQbakpOXGpeV_kr9ste_n_dNMaoXth1Yqt1WyWnr2ww",
+    "value": {
+      "a": 1,
+      "b": 2,
+      "c": [
+        3,
+        4,
+        5
+      ],
+      "d": {
+        "e": "f"
+      }
+    }
+  },
+  {
+    "name": "a key buffer for each step under an id, with aes-128-ctr",
+    "sealedBy": "iron-webcrypto 2.0.0",
+    "password": {
+      "k2": {
+        "encryption": {
+          "hex": "404142434445464748494a4b4c4d4e4f"
+        },
+        "integrity": {
+          "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+        }
+      }
+    },
+    "options": {
+      "encryption": {
+        "algorithm": "aes-128-ctr"
+      }
+    },
+    "ticket": "Fe26.2*k2**VlHugA5tsj4COTKESyb9sg*wYATRzbLO-FdmNPY6QVUcsh_09Kxkgd96fLxn5JoyVwoCw_0eiIZ***O7OWZqNahjbBV4aC_GY2TriA_WkALpwns0aBvmDHePc",
+    "value": {
+      "a": 1,
+      "b": 2,
+      "c": [
+        3,
+        4,
+        5
+      ],
+      "d": {
+        "e": "f"
+      }
+    }
+  },
+  {
+    "name": "a text password for encryption and a key buffer for integrity",
+    "sealedBy": "iron-webcrypto 2.0.0",
+    "password": {
+      "default": {
+        "encryption": "some_not_random_password_that_is_also_long_enough",
+        "integrity": {
+          "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+        }
+      }
+    },
+    "ticket": "Fe26.2**f81f79dd368837bae54ea01ad9a331ba7298d6165d9659e5863bbbf58a9eeaa1*lsLWJBzDjPUuJSOgFl7Apg*pM6l5OunQ0JuKtTRV-0sCt14n3zyJeQzKM-_jMYnXODzZPAsgMeuFgOxbQPykEIC***YlnefdBgrwkgBYjxCmT2sBFI9neZCsJpWYP4d27QtI4",
+    "value": {
+      "a": 1,
+      "b": 2,
+      "c": [
+        3,
+        4,
+        5
+      ],
+      "d": {
+        "e": "f"
+      }
+    }
+  }
+]
