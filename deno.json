@@ -37,13 +37,7 @@
   "imports": {
     "!/": "https://raw.githubusercontent.com/globalbrain/hado/v0.23.0/scripts/",
     "@std/assert": "jsr:@std/assert@^1.0.19",
-    "cross-bdd": "npm:cross-bdd@^0.2.0",
-    "uint8array-extras": "npm:uint8array-extras@^1.6.0"
-  },
-  "build": {
-    "deps": [
-      "uint8array-extras"
-    ]
+    "cross-bdd": "npm:cross-bdd@^0.2.0"
   },
   "fmt": {
     "lineWidth": 120,
@@ -52,6 +46,8 @@
     "singleQuote": true
   },
   "compilerOptions": {
+    "erasableSyntaxOnly": true,
+    "exactOptionalPropertyTypes": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,
     "noUncheckedIndexedAccess": true,
