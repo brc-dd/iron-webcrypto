@@ -1,48 +1,55 @@
-import { concatUint8Arrays } from 'uint8array-extras'
-import { type Bytes, encodeUtf8 } from './encoding.ts'
-import { IronError } from './errors.ts'
+import { type Bytes, concat, encodeUtf8 } from './encoding.ts'
+import { argError, formatValue } from './validate.ts'
 
-/** A hash function, as it appears in the name of a MAC or of a KDF. */
+/** Hash algorithm name used in MAC and KDF identifiers. */
 export type Hash = 'sha1' | 'sha256' | 'sha384' | 'sha512' | 'sha3-256' | 'sha3-384' | 'sha3-512'
 
-/** An authenticated cipher. */
+/** Authenticated encryption with associated data (AEAD) algorithm. */
 export type Aead = `aes-${128 | 192 | 256}-${'gcm' | 'ocb'}` | 'chacha20-poly1305'
 
-/** A cipher without authentication, which is only used together with a {@link Mac}. */
+/** Unauthenticated cipher, paired with a {@link Mac} in encrypt-then-MAC mode. */
 export type Cipher = `aes-${128 | 192 | 256}-${'ctr' | 'cbc'}`
 
-/** A message authentication code. */
+/** Message authentication code algorithm. */
 export type Mac = `hmac-${Hash}` | 'kmac128' | 'kmac256'
 
-/**
- * What a ticket is sealed with: an AEAD, an AEAD with a key commitment check, or a cipher and a MAC in
- * encrypt-then-MAC order.
- */
-export type Algorithm = Aead | `${Aead}+commit` | `${Cipher}+${Mac}`
+/** Ticket encryption algorithm: an AEAD, or a cipher paired with a MAC (`cipher+mac`). */
+export type Algorithm = Aead | `${Cipher}+${Mac}`
 
-/** How an algorithm turns a payload into the body of a ticket and back, with the key material of that ticket. */
+/** Resolved cryptographic suite for encrypting and authenticating ticket payloads. */
 export interface Suite {
-  algorithm: string
-  /** What a ticket carries in place of the algorithm's name. */
-  code: string
-  keyMaterialLength: number
+  readonly algorithm: string
+  /** Compact algorithm identifier written into the ticket header. */
+  readonly code: string
+  readonly keyMaterialLength: number
   encrypt(keyMaterial: Bytes, payload: Bytes, associatedData: Bytes): Promise<Bytes>
-  /** Rejects when the body does not authenticate. */
-  decrypt(keyMaterial: Bytes, body: Bytes, associatedData: Bytes): Promise<Bytes>
+  /** Returns decrypted payload bytes, or `undefined` (or rejects) if authentication fails. */
+  decrypt(keyMaterial: Bytes, body: Bytes, associatedData: Bytes): Promise<Bytes | undefined>
 }
 
 interface CipherSpec {
-  code: string
-  name: string
-  keyLength: number
-  ivLength: number
+  readonly code: string
+  readonly name: string
+  readonly keyLength: number
+  readonly ivLength: number
 }
 
 interface MacSpec {
-  code: string
-  algorithm: { name: string; hash?: string; outputLength?: number; customization?: Bytes }
-  keyLength: number
-  tagLength: number
+  readonly code: string
+  readonly algorithm: { name: string; hash?: string; outputLength?: number; customization?: Bytes }
+  readonly keyLength: number
+  readonly tagLength: number
+}
+
+/** Maps public hash identifiers to their WebCrypto algorithm names. */
+export const HASHES: Record<Hash, string> = {
+  'sha1': 'SHA-1',
+  'sha256': 'SHA-256',
+  'sha384': 'SHA-384',
+  'sha512': 'SHA-512',
+  'sha3-256': 'SHA3-256',
+  'sha3-384': 'SHA3-384',
+  'sha3-512': 'SHA3-512',
 }
 
 const AEADS: Record<Aead, CipherSpec> = {
@@ -65,160 +72,162 @@ const CIPHERS: Record<Cipher, CipherSpec> = {
 }
 
 const KMAC_PARAMS = { outputLength: 256, customization: /* @__PURE__ */ encodeUtf8('Fe26.3') }
+const hmac = (code: string, hash: Hash, len: number): MacSpec => ({
+  code,
+  algorithm: { name: 'HMAC', hash: HASHES[hash] },
+  keyLength: len,
+  tagLength: len,
+})
+const kmac = (code: string, name: string, keyLength: number): MacSpec => ({
+  code,
+  algorithm: { name, ...KMAC_PARAMS },
+  keyLength,
+  tagLength: 32,
+})
 
 const MACS: Record<Mac, MacSpec> = {
-  'hmac-sha1': { code: 'HS1', algorithm: { name: 'HMAC', hash: 'SHA-1' }, keyLength: 20, tagLength: 20 },
-  'hmac-sha256': { code: 'HS256', algorithm: { name: 'HMAC', hash: 'SHA-256' }, keyLength: 32, tagLength: 32 },
-  'hmac-sha384': { code: 'HS384', algorithm: { name: 'HMAC', hash: 'SHA-384' }, keyLength: 48, tagLength: 48 },
-  'hmac-sha512': { code: 'HS512', algorithm: { name: 'HMAC', hash: 'SHA-512' }, keyLength: 64, tagLength: 64 },
-  'hmac-sha3-256': { code: 'HS3-256', algorithm: { name: 'HMAC', hash: 'SHA3-256' }, keyLength: 32, tagLength: 32 },
-  'hmac-sha3-384': { code: 'HS3-384', algorithm: { name: 'HMAC', hash: 'SHA3-384' }, keyLength: 48, tagLength: 48 },
-  'hmac-sha3-512': { code: 'HS3-512', algorithm: { name: 'HMAC', hash: 'SHA3-512' }, keyLength: 64, tagLength: 64 },
-  'kmac128': { code: 'K128', algorithm: { name: 'KMAC128', ...KMAC_PARAMS }, keyLength: 16, tagLength: 32 },
-  'kmac256': { code: 'K256', algorithm: { name: 'KMAC256', ...KMAC_PARAMS }, keyLength: 32, tagLength: 32 },
+  'hmac-sha1': /* @__PURE__ */ hmac('HS1', 'sha1', 20),
+  'hmac-sha256': /* @__PURE__ */ hmac('HS256', 'sha256', 32),
+  'hmac-sha384': /* @__PURE__ */ hmac('HS384', 'sha384', 48),
+  'hmac-sha512': /* @__PURE__ */ hmac('HS512', 'sha512', 64),
+  'hmac-sha3-256': /* @__PURE__ */ hmac('HS3-256', 'sha3-256', 32),
+  'hmac-sha3-384': /* @__PURE__ */ hmac('HS3-384', 'sha3-384', 48),
+  'hmac-sha3-512': /* @__PURE__ */ hmac('HS3-512', 'sha3-512', 64),
+  'kmac128': /* @__PURE__ */ kmac('K128', 'KMAC128', 16),
+  'kmac256': /* @__PURE__ */ kmac('K256', 'KMAC256', 32),
 }
 
+const CHECK_LENGTH = 32
+
+// Modern WebCrypto draft algorithms require 'raw-secret' key format instead of 'raw'.
+// https://wicg.github.io/webcrypto-modern-algos/#subtlecrypto-interface-keyformat
+const RAW_SECRET_ALGORITHMS = /* @__PURE__ */ new Set([
+  'AES-OCB',
+  'ChaCha20-Poly1305',
+  'KMAC128',
+  'KMAC256',
+  'Argon2d',
+  'Argon2i',
+  'Argon2id',
+])
+
+/** Resolves an algorithm name into an executable {@link Suite}, or throws `TypeError`/`RangeError`. */
 export function resolveSuite(algorithm: Algorithm): Suite {
-  for (const [name, cipher] of Object.entries(AEADS)) {
-    if (algorithm === name) return aead(name, cipher)
-    if (algorithm === `${name}+commit`) return committing(aead(name, cipher))
-  }
-  for (const [cipherName, cipher] of Object.entries(CIPHERS)) {
-    for (const [macName, mac] of Object.entries(MACS)) {
-      if (algorithm === `${cipherName}+${macName}`) return encryptThenMac(algorithm, cipher, mac)
+  if (typeof algorithm === 'string') {
+    if (Object.hasOwn(AEADS, algorithm)) return createAeadSuite(algorithm, AEADS[algorithm as Aead])
+    const plus = algorithm.indexOf('+')
+    if (plus !== -1) {
+      const cipherName = algorithm.slice(0, plus)
+      const macName = algorithm.slice(plus + 1)
+      if (Object.hasOwn(CIPHERS, cipherName) && Object.hasOwn(MACS, macName)) {
+        return createEtMSuite(algorithm, CIPHERS[cipherName as Cipher], MACS[macName as Mac])
+      }
     }
   }
-  throw new IronError('OPTIONS', `Unknown algorithm: ${algorithm}`)
+  throw argError(
+    typeof algorithm === 'string',
+    `algorithm must be the name of an algorithm, not ${formatValue(algorithm)}`,
+  )
 }
 
-function aead(algorithm: string, cipher: CipherSpec): Suite {
+/** Imports raw key bytes as a non-extractable single-usage `CryptoKey`. */
+export function importRawKey(algorithm: string | { name: string }, bytes: Bytes, usage: KeyUsage): Promise<CryptoKey> {
+  const name = typeof algorithm === 'string' ? algorithm : algorithm.name
+  return crypto.subtle.importKey(RAW_SECRET_ALGORITHMS.has(name) ? 'raw-secret' : 'raw', bytes, algorithm, false, [
+    usage,
+  ])
+}
+
+/** Builds WebCrypto cipher parameters for AES-CTR, AES-CBC, or 128-bit-tag AEAD ciphers. */
+export function cipherParams(
+  name: string,
+  iv: Bytes,
+  additionalData?: Bytes,
+): AesCtrParams | AesCbcParams | AesGcmParams {
+  if (name === 'AES-CTR') return { name, counter: iv, length: 128 }
+  if (name === 'AES-CBC') return { name, iv }
+  return additionalData ? { name, iv, additionalData, tagLength: 128 } : { name, iv, tagLength: 128 }
+}
+
+/** Constant-time byte-slice comparison for equal-length slices. */
+export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!
+  return diff === 0
+}
+
+/**
+ * AEAD suite with a 32-byte key-commitment prefix derived from ticket key material (RFC 9771 §4.3.3),
+ * preventing multi-key forgery against non-committing AEADs (AES-GCM, AES-OCB, ChaCha20-Poly1305).
+ */
+function createAeadSuite(algorithm: string, cipher: CipherSpec): Suite {
   return {
     algorithm,
     code: cipher.code,
-    keyMaterialLength: cipher.keyLength + cipher.ivLength,
-    encrypt(keyMaterial, payload, associatedData) {
-      const [key, iv] = split(keyMaterial, cipher.keyLength, cipher.ivLength)
-      return runCipher('encrypt', cipher, key, iv, payload, associatedData)
-    },
-    decrypt(keyMaterial, body, associatedData) {
-      const [key, iv] = split(keyMaterial, cipher.keyLength, cipher.ivLength)
-      return runCipher('decrypt', cipher, key, iv, body, associatedData)
-    },
-  }
-}
-
-const CHECK_LENGTH = 16
-
-/**
- * AES-GCM, AES-OCB and ChaCha20-Poly1305 do not commit to their key: one ciphertext can be built to authenticate
- * under many keys, so that a single forged ticket tests many guesses of a weak secret. The body therefore starts with
- * a check value from the ticket's key material, which only one key produces.
- * https://www.rfc-editor.org/rfc/rfc9771.html#section-4.3.3
- */
-function committing(inner: Suite): Suite {
-  return {
-    algorithm: `${inner.algorithm}+commit`,
-    code: `${inner.code}.KC`,
-    keyMaterialLength: inner.keyMaterialLength + CHECK_LENGTH,
+    keyMaterialLength: cipher.keyLength + cipher.ivLength + CHECK_LENGTH,
     async encrypt(keyMaterial, payload, associatedData) {
-      const [, check] = split(keyMaterial, inner.keyMaterialLength, CHECK_LENGTH)
-      return concatUint8Arrays([check, await inner.encrypt(keyMaterial, payload, associatedData)])
+      const [key, iv, check] = slice3(keyMaterial, cipher.keyLength, cipher.ivLength, CHECK_LENGTH)
+      return concat(check, await runCipher('encrypt', cipher.name, key, iv, payload, associatedData))
     },
     async decrypt(keyMaterial, body, associatedData) {
-      const [, check] = split(keyMaterial, inner.keyMaterialLength, CHECK_LENGTH)
-      if (!timingSafeEqual(body.subarray(0, CHECK_LENGTH), check)) throw new Error('The check value does not match')
-      return await inner.decrypt(keyMaterial, body.subarray(CHECK_LENGTH), associatedData)
+      const [key, iv, check] = slice3(keyMaterial, cipher.keyLength, cipher.ivLength, CHECK_LENGTH)
+      if (!timingSafeEqual(body.subarray(0, CHECK_LENGTH), check)) return undefined
+      return await runCipher('decrypt', cipher.name, key, iv, body.subarray(CHECK_LENGTH), associatedData)
     },
   }
 }
 
-function encryptThenMac(algorithm: string, cipher: CipherSpec, mac: MacSpec): Suite {
+/** Encrypt-then-MAC suite with RFC 7518 §5.2.2.1 AAD bit-length framing. */
+function createEtMSuite(algorithm: string, cipher: CipherSpec, mac: MacSpec): Suite {
   return {
     algorithm,
     code: `${cipher.code}.${mac.code}`,
     keyMaterialLength: cipher.keyLength + mac.keyLength + cipher.ivLength,
     async encrypt(keyMaterial, payload, associatedData) {
-      const [cipherKey, macKey, iv] = split(keyMaterial, cipher.keyLength, mac.keyLength, cipher.ivLength)
-      const ciphertext = await runCipher('encrypt', cipher, cipherKey, iv, payload)
-      const signingKey = await importKey(mac.algorithm, macKey, 'sign')
-      const tag = await crypto.subtle.sign(mac.algorithm, signingKey, macInput(associatedData, ciphertext))
-      return concatUint8Arrays([ciphertext, tag])
+      const [cipherKey, macKey, iv] = slice3(keyMaterial, cipher.keyLength, mac.keyLength, cipher.ivLength)
+      const ciphertext = await runCipher('encrypt', cipher.name, cipherKey, iv, payload)
+      const signKey = await importRawKey(mac.algorithm, macKey, 'sign')
+      const tag = await crypto.subtle.sign(mac.algorithm, signKey, buildMacInput(associatedData, ciphertext))
+      return concat(ciphertext, new Uint8Array(tag))
     },
     async decrypt(keyMaterial, body, associatedData) {
-      const [cipherKey, macKey, iv] = split(keyMaterial, cipher.keyLength, mac.keyLength, cipher.ivLength)
-      const ciphertext = body.subarray(0, -mac.tagLength)
-      const tag = body.subarray(-mac.tagLength)
-      const verifyingKey = await importKey(mac.algorithm, macKey, 'verify')
-      const authentic = await crypto.subtle.verify(
+      if (body.length < mac.tagLength) return undefined
+      const [cipherKey, macKey, iv] = slice3(keyMaterial, cipher.keyLength, mac.keyLength, cipher.ivLength)
+      const splitAt = body.length - mac.tagLength
+      const ciphertext = body.subarray(0, splitAt)
+      const verifyKey = await importRawKey(mac.algorithm, macKey, 'verify')
+      const valid = await crypto.subtle.verify(
         mac.algorithm,
-        verifyingKey,
-        tag,
-        macInput(associatedData, ciphertext),
+        verifyKey,
+        body.subarray(splitAt),
+        buildMacInput(associatedData, ciphertext),
       )
-      if (!authentic) throw new Error('The MAC does not match')
-      return await runCipher('decrypt', cipher, cipherKey, iv, ciphertext)
+      if (!valid) return undefined
+      return await runCipher('decrypt', cipher.name, cipherKey, iv, ciphertext)
     },
   }
 }
 
-/**
- * The MAC covers the associated data, the ciphertext, and the length of the associated data in bits as a 64-bit
- * integer, so that the place where one ends and the other begins is authenticated too.
- * https://www.rfc-editor.org/rfc/rfc7518.html#section-5.2.2.1
- */
-function macInput(associatedData: Bytes, ciphertext: Bytes): Bytes {
-  const length = new DataView(new ArrayBuffer(8))
-  length.setBigUint64(0, BigInt(associatedData.length) * 8n)
-  return concatUint8Arrays([associatedData, ciphertext, length.buffer])
+function slice3(bytes: Bytes, a: number, b: number, c: number): [Bytes, Bytes, Bytes] {
+  return [bytes.subarray(0, a), bytes.subarray(a, a + b), bytes.subarray(a + b, a + b + c)]
 }
 
-function split<Lengths extends number[]>(bytes: Bytes, ...lengths: Lengths): { [Index in keyof Lengths]: Bytes } {
-  const parts: Bytes[] = []
-  let start = 0
-  for (const length of lengths) {
-    parts.push(bytes.subarray(start, start + length))
-    start += length
-  }
-  return parts as { [Index in keyof Lengths]: Bytes }
+/** Frames `associatedData || ciphertext || uint64be(associatedData.length * 8)` per RFC 7518 §5.2.2.1. */
+function buildMacInput(associatedData: Bytes, ciphertext: Bytes): Bytes {
+  const out = concat(associatedData, ciphertext, new Uint8Array(8))
+  new DataView(out.buffer).setBigUint64(out.length - 8, BigInt(associatedData.length) * 8n)
+  return out
 }
 
 async function runCipher(
-  operation: 'encrypt' | 'decrypt',
-  cipher: CipherSpec,
+  op: 'encrypt' | 'decrypt',
+  name: string,
   key: Bytes,
   iv: Bytes,
   data: Bytes,
   additionalData?: Bytes,
 ): Promise<Bytes> {
-  const cryptoKey = await importKey(cipher.name, key, operation)
-  const result = await crypto.subtle[operation](cipherParams(cipher.name, iv, additionalData), cryptoKey, data)
-  return new Uint8Array(result)
-}
-
-function cipherParams(name: string, iv: Bytes, additionalData?: Bytes): AesCtrParams | AesCbcParams | AesGcmParams {
-  // The whole 16-byte block is the counter.
-  if (name === 'AES-CTR') return { name, counter: iv, length: 128 }
-  if (name === 'AES-CBC') return { name, iv }
-  return { name, iv, additionalData, tagLength: 128 }
-}
-
-/** Takes the same time wherever the first difference is, so that it does not show how much of a secret matched. */
-function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false
-  let difference = 0
-  for (let i = 0; i < a.length; i++) difference |= a[i]! ^ b[i]!
-  return difference === 0
-}
-
-const RAW_SECRET_ONLY = ['AES-OCB', 'ChaCha20-Poly1305', 'KMAC128', 'KMAC256', 'Argon2d', 'Argon2i', 'Argon2id']
-
-/**
- * Imports bytes as a key that cannot be exported and has one usage. The algorithms that the modern-algorithms draft
- * adds take their bytes only in the "raw-secret" format, which a runtime without that draft does not know.
- * https://wicg.github.io/webcrypto-modern-algos/#subtlecrypto-interface-keyformat
- */
-export function importKey(algorithm: string | { name: string }, bytes: Bytes, usage: KeyUsage): Promise<CryptoKey> {
-  const name = typeof algorithm === 'string' ? algorithm : algorithm.name
-  const format = RAW_SECRET_ONLY.includes(name) ? 'raw-secret' : 'raw'
-  return crypto.subtle.importKey(format, bytes, algorithm, false, [usage])
+  const cryptoKey = await importRawKey(name, key, op)
+  return new Uint8Array(await crypto.subtle[op](cipherParams(name, iv, additionalData), cryptoKey, data))
 }

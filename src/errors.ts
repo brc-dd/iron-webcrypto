@@ -1,28 +1,29 @@
 /**
- * What went wrong:
+ * Machine-readable failure reason for an {@link IronError}.
  *
- * - `OPTIONS`: a key or an option is invalid.
- * - `UNSUPPORTED`: this runtime cannot run a configured algorithm or KDF.
- * - `ENCODE`: the codec could not encode the value.
- * - `MALFORMED`: the text is not a ticket of the expected format.
- * - `ALGORITHM`: the ticket names an algorithm that the sealer does not accept.
- * - `UNKNOWN_KEY`: the ticket names a key that the sealer does not have.
- * - `INTEGRITY`: the ticket failed authentication. The key or the `aad` is wrong, or the ticket was altered.
- * - `EXPIRED`: the ticket is authentic and past its expiration.
- * - `DECODE`: the ticket is authentic and the codec could not decode its payload.
+ * - `MALFORMED`: input is not a valid ticket of the expected format, or exceeds `maxLength`.
+ * - `INTEGRITY`: authentication failed (wrong key, wrong `aad`, or tampered ticket).
+ * - `EXPIRED`: ticket is authentic but past its expiration window.
+ * - `UNRECOGNIZED`: ticket references a key or algorithm not configured on the sealer.
+ * - `DECODE`: ticket is authentic, but the codec failed to decode its payload.
+ * - `ENCODE`: codec failed to encode the value, or the sealed ticket exceeds `maxLength`.
+ * - `UNSUPPORTED`: runtime lacks WebCrypto or cannot run a configured primitive.
  */
 export type IronErrorCode =
-  | 'OPTIONS'
-  | 'UNSUPPORTED'
-  | 'ENCODE'
   | 'MALFORMED'
-  | 'ALGORITHM'
-  | 'UNKNOWN_KEY'
   | 'INTEGRITY'
   | 'EXPIRED'
+  | 'UNRECOGNIZED'
   | 'DECODE'
+  | 'ENCODE'
+  | 'UNSUPPORTED'
 
-/** The error a sealer rejects with. Match on `code`: the message is for people and may change. */
+/**
+ * Operational error thrown when sealing or unsealing fails due to ticket, payload, or runtime issues.
+ *
+ * Match programmatically on {@link code}; messages are intended for humans and may change.
+ * Invalid caller arguments throw `TypeError` or `RangeError` instead.
+ */
 export class IronError extends Error {
   override readonly name = 'IronError'
   readonly code: IronErrorCode
@@ -30,5 +31,12 @@ export class IronError extends Error {
   constructor(code: IronErrorCode, message: string, options?: ErrorOptions) {
     super(message, options)
     this.code = code
+  }
+}
+
+/** Ensures the WebCrypto API required for sealing and unsealing is available in this runtime. */
+export function assertWebCrypto(): void {
+  if (!globalThis.crypto?.subtle || !globalThis.crypto.getRandomValues || !globalThis.CryptoKey) {
+    throw new IronError('UNSUPPORTED', 'This runtime has no WebCrypto')
   }
 }

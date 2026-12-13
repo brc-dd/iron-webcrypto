@@ -1,6 +1,5 @@
 /**
- * Seals a value into a compact, URL-safe ticket that is encrypted and authenticated under a secret key, and unseals
- * it again.
+ * Seals values into compact, URL-safe, authenticated and encrypted `Fe26.3` tickets, and unseals them back.
  *
  * @example
  * ```ts
@@ -18,219 +17,284 @@
  * @module
  */
 
-import { concatUint8Arrays } from 'uint8array-extras'
-import { type Algorithm, resolveSuite, type Suite } from './algorithms.ts'
+import { type Algorithm, resolveSuite, type Suite, timingSafeEqual } from './algorithms.ts'
 import { type Codec, json } from './codec.ts'
-import { type Bytes, decodeBase64url, encodeBase64url, encodeUtf8, toBytes } from './encoding.ts'
-import { IronError } from './errors.ts'
-import { deriveKeyMaterial, importKeys, type Key, type MasterKey } from './keys.ts'
+import { type Bytes, concat, decodeCanonicalBase64url, encodeBase64url, encodeUtf8 } from './encoding.ts'
+import { assertWebCrypto, IronError } from './errors.ts'
+import { deriveKeyMaterial, formatKeyName, importKeys, type Key, type MasterKey } from './keys.ts'
+import { argError, asList, formatValue, isObject, requireNonNegInt, toBytes } from './validate.ts'
 
 export type { Aead, Algorithm, Cipher, Hash, Mac } from './algorithms.ts'
 export { type Codec, json } from './codec.ts'
 export { IronError, type IronErrorCode } from './errors.ts'
 export type { Argon2Options, Key, KeyKdf, Pbkdf2Options } from './keys.ts'
 
-/** Context that a ticket is bound to: one part, or a list of parts. Text is taken as UTF-8. */
+/** Additional authenticated data bound to a ticket: a single part or a list of parts (UTF-8 strings or bytes). */
 export type Aad = string | Uint8Array | readonly (string | Uint8Array)[]
 
-/** The settings of a sealer. Only `algorithm` is required. */
+/** Configuration for {@link createSealer}. Only `algorithm` is required. */
 export interface SealerOptions {
-  /** The first algorithm seals. Every algorithm listed is accepted when unsealing. */
+  /** Primary algorithm used for sealing; any listed algorithm is accepted when unsealing. */
   algorithm: Algorithm | readonly [Algorithm, ...Algorithm[]]
   /**
-   * The lifetime of a ticket in milliseconds. With 0, a ticket never expires.
+   * Default ticket lifetime in milliseconds (`0` disables expiration).
    * @default 0
    */
   ttl?: number | undefined
-  /** Context that every ticket of this sealer is bound to. It is authenticated, and it is not stored in the ticket. */
+  /** Sealer-wide additional authenticated data bound to every ticket (not stored in the ticket). */
   aad?: Aad | undefined
   /**
-   * How long past its expiration a ticket is still accepted, in milliseconds.
+   * Grace window past expiration during which a ticket is still accepted, in milliseconds.
    * @default 60_000
    */
   clockTolerance?: number | undefined
   /**
-   * Turns a value into the bytes that are sealed, and back.
+   * Maximum allowed ticket length in characters for both `seal` and `unseal`.
+   * @default 65_536
+   */
+  maxLength?: number | undefined
+  /**
+   * Payload serializer and deserializer.
    * @default json
    */
   codec?: Codec | undefined
   /**
-   * The clock, in milliseconds since the Unix epoch.
+   * Clock source returning milliseconds since the Unix epoch.
    * @default Date.now
    */
   now?: (() => number) | undefined
 }
 
-/** What one call to `seal` can set. */
+/** Per-call options for {@link Sealer.seal}. */
 export interface SealOptions {
-  /** The lifetime of this ticket, in place of the sealer's. */
+  /** Overrides the sealer's default `ttl` for this ticket. */
   ttl?: number | undefined
-  /** Context for this ticket, which follows the sealer's. */
+  /** Additional authenticated data appended after the sealer's `aad`. */
   aad?: Aad | undefined
 }
 
-/** What one call to `unseal` can set. */
+/** Per-call options for {@link Sealer.unseal}. */
 export interface UnsealOptions {
-  /** The context that this ticket was sealed with, which follows the sealer's. */
+  /** Additional authenticated data appended after the sealer's `aad`. */
   aad?: Aad | undefined
 }
 
-/** Seals values into tickets and unseals them, with the keys and the settings it was created with. */
+/** Configured ticket sealer and unsealer. */
 export interface Sealer {
-  /** Seals a value with the first key and the first algorithm. */
+  /** Seals `value` using the primary key and primary algorithm. */
   seal(value: unknown, options?: SealOptions): Promise<string>
-  /** Unseals a ticket with the key and the algorithm that it names. Rejects with an {@link IronError}. */
+  /** Verifies, decrypts, and decodes `ticket` using the key and algorithm named in its header. */
   unseal(ticket: string, options?: UnsealOptions): Promise<unknown>
-  /** Whether a ticket was sealed with anything but the first key and the first algorithm, and is due for a new one. */
+  /** Returns `true` if `ticket` was not sealed with the current primary key and algorithm. */
   needsReseal(ticket: string): boolean
 }
 
-// Fe26.3*<key id>*<algorithm code>*<expiration>*<nonce>*<body>
-const TICKET = /^Fe26\.3\*[\w-]{0,32}\*[^*]*\*(?:[1-9]\d{0,15})?\*[\w-]{32}\*[\w-]+$/
+type TicketFields = [prefix: string, keyId: string, code: string, expiration: string, nonce: string, body: string]
 
-type Fields = [prefix: string, keyId: string, code: string, expiration: string, nonce: string, body: string]
-
-const NONCE_LENGTH = 24
+// Fe26.3*<keyId>*<algorithmCode>*<expiration>*<nonce>*<body>
+const TICKET_RE = /^Fe26\.3\*[\w-]{0,32}\*[^*]*\*(?:[1-9]\d{0,15})?\*[\w-]{32}\*[\w-]+$/
+const NONCE_BYTES = 24
+const MAX_AAD_PART_BYTES = 2 ** 32
 
 /**
- * Creates a sealer. The first key and the first algorithm seal, and a ticket is unsealed with the key and the
- * algorithm that it names, which is how keys and algorithms are rotated.
+ * Creates a {@link Sealer}. The first key and first algorithm are used for sealing; all configured keys and
+ * algorithms are accepted when unsealing to support zero-downtime rotation.
  *
- * Rejects with an {@link IronError}: `OPTIONS` for a key or an option that is invalid, and `UNSUPPORTED` when this
- * runtime cannot run a KDF or an algorithm, which is found out here by running each of them once.
+ * Validates all keys and options upfront and self-tests every key/algorithm pair so unsupported runtime
+ * primitives fail immediately with `IronError('UNSUPPORTED')`.
  */
 export async function createSealer(keys: Key | readonly [Key, ...Key[]], options: SealerOptions): Promise<Sealer> {
-  const suites = [options.algorithm].flat().map(resolveSuite)
-  const [sealingSuite] = suites
-  if (!sealingSuite) throw new IronError('OPTIONS', 'At least one algorithm is required')
+  assertWebCrypto()
+  if (!isObject(options)) throw new TypeError('options must be an object')
 
-  const ttl = duration(options.ttl ?? 0, 'ttl')
-  const clockTolerance = duration(options.clockTolerance ?? 60_000, 'clockTolerance')
-  const aad = toParts(options.aad)
-  const { codec = json, now = Date.now } = options
+  const { algorithm, ttl, clockTolerance, maxLength, aad, codec = json, now = () => Date.now() } = options
+  const suites = asList(algorithm).map(resolveSuite)
+  const sealingSuite = suites[0]
+  if (!sealingSuite) throw new RangeError('algorithm must not be an empty list')
+
+  const defaultTtl = requireNonNegInt(ttl, 'ttl', 0)
+  const tolerance = requireNonNegInt(clockTolerance, 'clockTolerance', 60_000)
+  const maxLen = requireNonNegInt(maxLength, 'maxLength', 65_536)
+  const baseAad = parseAad(aad)
+
+  const { encode, decode } = isObject(codec) ? codec : {}
+  if (typeof encode !== 'function' || typeof decode !== 'function') {
+    throw new TypeError('codec must have an encode and a decode function')
+  }
+  if (typeof now !== 'function') throw new TypeError('now must be a function')
 
   const masterKeys = await importKeys(keys)
-  const [sealingKey] = masterKeys
-  if (!sealingKey) throw new IronError('OPTIONS', 'At least one key is required')
+  const sealingKey = masterKeys[0]!
+  await runSelfTest(masterKeys, suites)
 
-  await selfTest(masterKeys, suites)
+  const currentPrefix = `Fe26.3*${sealingKey.id}*${sealingSuite.code}*`
 
   return {
     async seal(value, call = {}) {
-      const lifetime = duration(call.ttl ?? ttl, 'ttl')
-      const parts = [...aad, ...toParts(call.aad)]
-      const payload = encodePayload(codec, value)
+      if (!isObject(call)) throw new TypeError('options must be an object')
+      const { ttl: callTtl, aad: callAad } = call
+      const lifetime = requireNonNegInt(callTtl, 'ttl', defaultTtl)
+      const aadParts = [...baseAad, ...parseAad(callAad)]
+      const payload = encodePayload(() => encode.call(codec, value))
 
       let expiration = ''
       if (lifetime > 0) {
-        const time = now() + lifetime
-        if (!Number.isSafeInteger(time)) throw new IronError('OPTIONS', 'now() + ttl is not a time in milliseconds')
-        expiration = String(time)
+        const expiresAt = readClock(now) + lifetime
+        if (!Number.isSafeInteger(expiresAt)) throw new RangeError('The expiration must be below 2^53 milliseconds')
+        expiration = String(expiresAt)
       }
-      const nonce = encodeBase64url(crypto.getRandomValues(new Uint8Array(NONCE_LENGTH)))
-      const header = `Fe26.3*${sealingKey.id}*${sealingSuite.code}*${expiration}*${nonce}`
 
-      const body = await encrypt(sealingKey, sealingSuite, header, payload, parts)
-      return `${header}*${encodeBase64url(body)}`
+      let ticket: string
+      try {
+        const nonce = encodeBase64url(crypto.getRandomValues(new Uint8Array(NONCE_BYTES)))
+        const header = `${currentPrefix}${expiration}*${nonce}`
+        const body = await withTicketKey(
+          sealingKey,
+          sealingSuite,
+          header,
+          aadParts,
+          (km, ad) => sealingSuite.encrypt(km, payload, ad),
+        )
+        ticket = `${header}*${encodeBase64url(body)}`
+      } catch (cause) {
+        throw new IronError('UNSUPPORTED', 'This runtime could not seal the ticket', { cause })
+      }
+
+      if (ticket.length > maxLen) {
+        throw new IronError('ENCODE', `The ticket would have ${ticket.length} characters, and maxLength is ${maxLen}`)
+      }
+      return ticket
     },
 
     async unseal(ticket, call = {}) {
-      const parts = [...aad, ...toParts(call.aad)]
+      if (!isObject(call)) throw new TypeError('options must be an object')
+      const aadParts = [...baseAad, ...parseAad(call.aad)]
 
-      if (!TICKET.test(ticket)) throw new IronError('MALFORMED', 'This is not an Fe26.3 ticket')
-      const [, keyId, code, expiration, , body] = ticket.split('*') as Fields
-      const header = ticket.slice(0, ticket.lastIndexOf('*'))
-
-      const suite = suites.find((candidate) => candidate.code === code)
-      if (!suite) throw new IronError('ALGORITHM', 'The ticket names an algorithm that is not accepted')
-      const key = masterKeys.find((candidate) => candidate.id === keyId)
-      if (!key) throw new IronError('UNKNOWN_KEY', 'The ticket names a key that is not listed')
-
-      let payload: Bytes
-      try {
-        payload = await decrypt(key, suite, header, decodeBase64url(body), parts)
-      } catch {
-        throw new IronError('INTEGRITY', 'The ticket failed authentication')
+      // Check length before regex and base64 decoding to bound untrusted input work.
+      if (typeof ticket !== 'string' || ticket.length > maxLen || !TICKET_RE.test(ticket)) {
+        throw new IronError('MALFORMED', 'This is not an Fe26.3 ticket')
       }
 
-      // Written so that a clock that does not return a number expires the ticket.
-      if (expiration !== '' && !(Number(expiration) > now() - clockTolerance)) {
+      const [, keyId, code, expiration, , encodedBody] = ticket.split('*') as TicketFields
+      const header = ticket.slice(0, ticket.lastIndexOf('*'))
+      // Require canonical base64url so each ticket has a single textual representation for replay/deny lists.
+      const body = decodeCanonicalBase64url(encodedBody)
+      if (!body) throw new IronError('MALFORMED', 'This is not an Fe26.3 ticket')
+
+      const suite = suites.find((s) => s.code === code)
+      if (!suite) {
+        throw new IronError('UNRECOGNIZED', `The ticket names the algorithm ${formatValue(code)}, which is not listed`)
+      }
+      const key = masterKeys.find((k) => k.id === keyId)
+      if (!key) {
+        throw new IronError('UNRECOGNIZED', `The ticket names ${formatKeyName(keyId)}, which is not listed`)
+      }
+
+      let payload: Bytes | undefined
+      try {
+        payload = await withTicketKey(key, suite, header, aadParts, (km, ad) => suite.decrypt(km, body, ad))
+      } catch {
+        // Treat WebCrypto decryption errors identically to authentication failures without leaking details.
+      }
+      if (!payload) throw new IronError('INTEGRITY', 'The ticket failed authentication')
+
+      if (expiration !== '' && Number(expiration) <= readClock(now) - tolerance) {
         throw new IronError('EXPIRED', 'The ticket has expired')
       }
 
       try {
-        return await codec.decode(payload)
+        return await decode.call(codec, payload)
       } catch (cause) {
         throw new IronError('DECODE', 'The codec could not decode the payload', { cause })
       }
     },
 
     needsReseal(ticket) {
-      return !ticket.startsWith(`Fe26.3*${sealingKey.id}*${sealingSuite.code}*`)
+      return typeof ticket !== 'string' || !ticket.startsWith(currentPrefix)
     },
   }
 }
 
-async function encrypt(key: MasterKey, suite: Suite, header: string, payload: Bytes, parts: Bytes[]): Promise<Bytes> {
-  const keyMaterial = await deriveKeyMaterial(key, header, suite.keyMaterialLength)
-  return await suite.encrypt(keyMaterial, payload, associatedData(header, parts)).finally(() => keyMaterial.fill(0))
-}
-
-async function decrypt(key: MasterKey, suite: Suite, header: string, body: Bytes, parts: Bytes[]): Promise<Bytes> {
-  const keyMaterial = await deriveKeyMaterial(key, header, suite.keyMaterialLength)
-  return await suite.decrypt(keyMaterial, body, associatedData(header, parts)).finally(() => keyMaterial.fill(0))
-}
-
-/**
- * The header, a zero byte, and each `aad` part behind its length as a 32-bit integer. The lengths keep
- * `['a', 'bc']` and `['ab', 'c']` apart.
- */
-function associatedData(header: string, parts: Bytes[]): Bytes {
-  const chunks: (Uint8Array | ArrayBuffer)[] = [encodeUtf8(header), new Uint8Array(1)]
-  for (const part of parts) {
-    const length = new DataView(new ArrayBuffer(4))
-    length.setUint32(0, part.length)
-    chunks.push(length.buffer, part)
-  }
-  return concatUint8Arrays(chunks)
-}
-
-/** Runs every algorithm once with every key, so that one this runtime lacks fails now and not on a ticket. */
-async function selfTest(keys: MasterKey[], suites: Suite[]): Promise<void> {
+async function runSelfTest(keys: MasterKey[], suites: Suite[]): Promise<void> {
+  const sample = encodeUtf8('Fe26.3')
   for (const key of keys) {
     for (const suite of suites) {
+      const message = `This runtime cannot run ${suite.algorithm} with ${formatKeyName(key.id)}`
+      let opened: Bytes | undefined
       try {
-        const body = await encrypt(key, suite, 'Fe26.3', new Uint8Array(), [])
-        await decrypt(key, suite, 'Fe26.3', body, [])
+        opened = await withTicketKey(
+          key,
+          suite,
+          'Fe26.3',
+          [],
+          async (km, ad) => await suite.decrypt(km, await suite.encrypt(km, sample, ad), ad),
+        )
       } catch (cause) {
-        const message = `This runtime cannot run ${suite.algorithm} with the key "${key.id}"`
         throw new IronError('UNSUPPORTED', message, { cause })
       }
+      if (!opened || !timingSafeEqual(opened, sample)) throw new IronError('UNSUPPORTED', message)
     }
   }
 }
 
-function encodePayload(codec: Codec, value: unknown): Bytes {
+async function withTicketKey<T>(
+  key: MasterKey,
+  suite: Suite,
+  header: string,
+  aadParts: Bytes[],
+  run: (keyMaterial: Bytes, associatedData: Bytes) => Promise<T>,
+): Promise<T> {
+  const associatedData = buildAssociatedData(header, aadParts)
+  const keyMaterial = await deriveKeyMaterial(key, associatedData, suite.keyMaterialLength)
   try {
-    const payload = codec.encode(value)
-    if (!(payload instanceof Uint8Array)) throw new TypeError('The codec did not return a Uint8Array')
-    return new Uint8Array(payload)
+    return await run(keyMaterial, associatedData)
+  } finally {
+    keyMaterial.fill(0)
+  }
+}
+
+/** Encodes `utf8(header) || 0x00 || (uint32be(part.length) || part)*` to prevent part-boundary ambiguity. */
+function buildAssociatedData(header: string, parts: Bytes[]): Bytes {
+  const chunks: Uint8Array[] = [encodeUtf8(header), new Uint8Array(1)]
+  for (const part of parts) {
+    const len = new Uint8Array(4)
+    new DataView(len.buffer).setUint32(0, part.length)
+    chunks.push(len, part)
+  }
+  return concat(...chunks)
+}
+
+function encodePayload(encode: () => Uint8Array): Bytes {
+  try {
+    const out = encode()
+    if (out instanceof Uint8Array) return new Uint8Array(out)
   } catch (cause) {
     throw new IronError('ENCODE', 'The codec could not encode the value', { cause })
   }
+  throw new IronError('ENCODE', 'The codec did not return a Uint8Array')
 }
 
-function toParts(aad: Aad | undefined): Bytes[] {
-  const parts = aad === undefined ? [] : [aad].flat().map((part) => toBytes(part, 'aad'))
-  if (parts.some((part) => part.length >= 2 ** 32)) {
-    throw new IronError('OPTIONS', 'An aad part must be shorter than 2^32 bytes')
+function readClock(now: () => number): number {
+  let time: number
+  try {
+    time = now()
+  } catch (cause) {
+    throw new TypeError('now must return the time in milliseconds', { cause })
   }
-  return parts
+  if (typeof time === 'number' && Number.isSafeInteger(time) && time >= 0) return time
+  throw argError(typeof time === 'number', `now must return the time in milliseconds, not ${formatValue(time)}`)
 }
 
-function duration(value: number, name: string): number {
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new IronError('OPTIONS', `${name} must be a non-negative integer of milliseconds`)
-  }
-  return value
+function parseAad(aad: Aad | undefined): Bytes[] {
+  if (aad === undefined) return []
+  return asList(aad).map((part) => {
+    if (ArrayBuffer.isView(part)) assertAadLength(part.byteLength)
+    const bytes = toBytes(part, 'aad', 'a string, a Uint8Array, or a list of them')
+    assertAadLength(bytes.length)
+    return bytes
+  })
+}
+
+function assertAadLength(byteLength: number): void {
+  if (byteLength >= MAX_AAD_PART_BYTES) throw new RangeError('An aad part must be shorter than 2^32 bytes')
 }

@@ -1,17 +1,17 @@
 [
   {
-    "name": "1",
+    "name": "aes-256-gcm + hkdf-sha256",
     "algorithm": "aes-256-gcm",
     "key": {
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
       "kdf": "hkdf-sha256"
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3**A256GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*pF6qZTtptBIfKLzNRzLGUkQS1_gAAL4NecyNyEsedYom",
+    "ticket": "Fe26.3**A256GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*y8PhcxiujMyhHNvDoA1I0I5KTtymF2oGEXa4N1vlLuAQ2Ick1D6q5xo__h6xyVrzxKxn4l0_9hH2-3s8HUz9kZs",
     "value": { "hello": "world" }
   },
   {
-    "name": "2",
+    "name": "chacha20-poly1305 + id + ttl + aad",
     "algorithm": "chacha20-poly1305",
     "key": {
       "id": "k1",
@@ -20,11 +20,11 @@
     },
     "aad": "session",
     "now": 1767225600000,
-    "ticket": "Fe26.3*k1*C20P*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*gFhVWP8vlsZqqb_gCFY8ASRMpRS3upIGYB19Btaf-4P2",
+    "ticket": "Fe26.3*k1*C20P*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*Xjrl0o2c7oHmOWrMPN4rjXaJA3icR0qROz5r4lr-FLIlnStx-IeHF2UMI8XuYI7oG4-0o7123pAkg67oKfQofLg",
     "value": { "hello": "world" }
   },
   {
-    "name": "3",
+    "name": "aes-128-gcm + hkdf-sha512 + multi-part aad",
     "algorithm": "aes-128-gcm",
     "key": {
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
@@ -32,22 +32,11 @@
     },
     "aad": ["session", "user-42"],
     "now": 1767225600000,
-    "ticket": "Fe26.3**A128GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*wyjcMXuULWdrFXfjuhcMSI8tRxCo0suC4lTpvwt0t0YB",
+    "ticket": "Fe26.3**A128GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*UgRRQ_uboscq1hQHu4s8EohFzLVR_ko55Wl-4wPRx_ze1MZzCIUQm73kHZFdLajEYbau1_mEwQAZjJi1MwcYmCU",
     "value": { "hello": "world" }
   },
   {
-    "name": "4",
-    "algorithm": "aes-256-gcm+commit",
-    "key": {
-      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
-      "kdf": "hkdf-sha256"
-    },
-    "now": 1767225600000,
-    "ticket": "Fe26.3**A256GCM.KC**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*V79_uejAJhT0MzWX5gaTWhcwg9i7l4nSdDam1zpz2WBSukYjX6m1jn1cNRIUAOwlhw",
-    "value": { "hello": "world" }
-  },
-  {
-    "name": "5",
+    "name": "aes-256-cbc+hmac-sha256 + id + ttl + aad",
     "algorithm": "aes-256-cbc+hmac-sha256",
     "key": {
       "id": "k1",
@@ -56,44 +45,44 @@
     },
     "aad": "session",
     "now": 1767225600000,
-    "ticket": "Fe26.3*k1*A256CBC.HS256*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*vVfgQndLTO18GJycRVRL7ZLk_YyXRvAkYnpi0sAHC3hIwuwBURV5w1mf3kFc-IEDDetCZcybKykLmDOhNj24_A",
+    "ticket": "Fe26.3*k1*A256CBC.HS256*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*AuTWHQJrlHXwEJo3ULyua-Zo9Hfw1EW6w61c_cNXQH2vcsccuYj7BcwtpBuDWlNDHgM_pWBIRfMgaW-8uzdEOw",
     "value": { "hello": "world" }
   },
   {
-    "name": "6",
+    "name": "aes-128-ctr+hmac-sha1",
     "algorithm": "aes-128-ctr+hmac-sha1",
     "key": {
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
       "kdf": "hkdf-sha256"
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3**A128CTR.HS1**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*uMoPFOJDQrYDlDhwE5K-8Vc37vNdkMxqOIBozQX2BFKzqBJGkg",
+    "ticket": "Fe26.3**A128CTR.HS1**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*LFSc2Wj9exw3AUld6usWun1Xy2ie7klaYx36aDjp1fMaTaxfjg",
     "value": { "hello": "world" }
   },
   {
-    "name": "7",
+    "name": "aes-192-cbc+hmac-sha3-256 + hkdf-sha384",
     "algorithm": "aes-192-cbc+hmac-sha3-256",
     "key": {
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
       "kdf": "hkdf-sha384"
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3**A192CBC.HS3-256**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*YCzAias33YP7yFR_qQHIpNmeeWm1r1CHSo7HJYWJ1OobyQhJr4dhP-EzXxsT-GTLWQ0qpRzcbscQzJ4MVZmtJg",
+    "ticket": "Fe26.3**A192CBC.HS3-256**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*hC6tNp_s-Y28xtCG5WEm3NkmzDWKfSHl03Eo0sp_ttufWqcOgxfqDs4maviILqm6oF0vuiFqSmwc6pf4w9A63A",
     "value": { "hello": "world" }
   },
   {
-    "name": "8",
+    "name": "aes-256-ocb + hkdf-sha256",
     "algorithm": "aes-256-ocb",
     "key": {
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
       "kdf": "hkdf-sha256"
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3**A256OCB**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*ImELTDbn6zp3xH7eTgeaxOmx7AmB86MO69R7KB0df5P_",
+    "ticket": "Fe26.3**A256OCB**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*cofP9ObT2WqRWw8yhpe3_ruyl74OVnIhoeOf-BQh0a14Pzy-R-8niwhHP-mOlftdgrLaKHzLRn-oOmDa1n3hSdg",
     "value": { "hello": "world" }
   },
   {
-    "name": "9",
+    "name": "aes-256-ctr+kmac256 + aad",
     "algorithm": "aes-256-ctr+kmac256",
     "key": {
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
@@ -101,14 +90,14 @@
     },
     "aad": "session",
     "now": 1767225600000,
-    "ticket": "Fe26.3**A256CTR.K256**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*1fRb1p9kR20ARqsdw4G7-hdqi2pqAvXX05cfPKfJ7waD-UUT42Ju-nQL2oPTrxBxPQ",
+    "ticket": "Fe26.3**A256CTR.K256**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*Bgiph7jZdTqew6rMZTDpi3oFyNU6JHMjtTpIVvMWoF_CD_0jviMYRlQXsrJID7pHmw",
     "value": { "hello": "world" }
   },
   {
-    "name": "10",
+    "name": "pbkdf2-sha256 + aes-256-gcm",
     "algorithm": "aes-256-gcm",
     "key": {
-      "secret": "correct horse battery staple",
+      "secret": "correct horse battery staple and more",
       "kdf": {
         "name": "pbkdf2-sha256",
         "salt": { "hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" },
@@ -117,14 +106,14 @@
       }
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3**A256GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*f8UwIVIlfB2JUc4lj7XrsZvghF7vVtXyhYTe3v1i8Pt2",
+    "ticket": "Fe26.3**A256GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*pLybf0oRQCOfvLpvOqFU8IT2PwtLJNGoLtj0ALXxrjiYe5vWxw4cXQG4Rf6NcTAXltXucEnQiyXq261itLhuMzI",
     "value": { "hello": "world" }
   },
   {
-    "name": "11",
+    "name": "argon2id + chacha20-poly1305",
     "algorithm": "chacha20-poly1305",
     "key": {
-      "secret": "correct horse battery staple",
+      "secret": "correct horse battery staple and more",
       "kdf": {
         "name": "argon2id",
         "salt": { "hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" },
@@ -135,37 +124,37 @@
       }
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3**C20P**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*iPEIBjrIxy4hONWbRyM3XLTBw9HSZuQvyQdxldudMr5C",
+    "ticket": "Fe26.3**C20P**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*VMWdAymz79veQ0abSMokdKV7FVTyp5fBKkUbvHXny75WAmBKG86s2auwy7ZkpC_56Q8nT_wXOEYQ8eIuN5LUT_o",
     "value": { "hello": "world" }
   },
   {
-    "name": "12",
+    "name": "aes-128-ctr+kmac128",
     "algorithm": "aes-128-ctr+kmac128",
     "key": {
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
       "kdf": "hkdf-sha256"
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3**A128CTR.K128**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*LGcr44dQpVGi0y9bbU34x7wx6iSb_tdCiBVdbSLN0u2ia8r65zTuOvf7LSMo3r2X5w",
+    "ticket": "Fe26.3**A128CTR.K128**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*9XnrrlyS_9ba3Ys1rme9OO-vcnFnlr9jnjVY0gCna_n7f59FDwOMV-raXFr39Iy8-g",
     "value": { "hello": "world" }
   },
   {
-    "name": "13",
-    "algorithm": "aes-192-ocb+commit",
+    "name": "aes-192-ocb + id + ttl",
+    "algorithm": "aes-192-ocb",
     "key": {
       "id": "k1",
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
       "kdf": "hkdf-sha256"
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3*k1*A192OCB.KC*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*lsdskw_IALcPn0L_qPWXIermE2BdR8PWtCdw7M6X6BycEkoXb_7wzHdQjxlWTxu48g",
+    "ticket": "Fe26.3*k1*A192OCB*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*qq3YCqAba5XdET48wN54rD4l_x3dx1empLc6UxOUNHCfrSxDe_dY1sAodMn7chi-JgXzCNXV8LySyt07r-_F6fY",
     "value": { "hello": "world" }
   },
   {
-    "name": "14",
+    "name": "argon2i + aes-256-cbc+hmac-sha512 + block-aligned string",
     "algorithm": "aes-256-cbc+hmac-sha512",
     "key": {
-      "secret": "correct horse battery staple",
+      "secret": "correct horse battery staple and more",
       "kdf": {
         "name": "argon2i",
         "salt": { "hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" },
@@ -176,37 +165,37 @@
       }
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3**A256CBC.HS512**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*EyGml8n4BJAMwfkiDR4VaBJiRIIJ5L_EygUUsQ22lOCSG_-kZziSjfPSi9qU8BplhAjTzChPHfb4POc5YaKXf3MOh5_JHCG1YcO7c1Ver9GCVtT7EI68NlroxZPC0bMm",
+    "ticket": "Fe26.3**A256CBC.HS512**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*5okqw-fU_GB6vH-byyQJ8TzjnwdtCPY-XRY6XDamcMeQcEOeohgGGcDbJ2FvzCi7fJ6BDCkyjiEHztY9pFC0PmSJwPRVqZXlC6kREEakJJXYKZwniX3XC8TGKMXg_s2c",
     "value": "0123456789abcd"
   },
   {
-    "name": "15",
+    "name": "aes-192-gcm + hkdf-sha3-256",
     "algorithm": "aes-192-gcm",
     "key": {
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
       "kdf": "hkdf-sha3-256"
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3**A192GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*hSU8ZfjUP8Hyo3Clq7-xtXpI1e_SkP_24P_hnhfWmnjr",
+    "ticket": "Fe26.3**A192GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*lwfPblqz9zUkZnUTk-6XY92l2cD4Jv-T_uV1vth0GXEe84qjcQde_WNUWNpTMDuSd7O9h7k__nqjRXYiHz6qXDg",
     "value": { "hello": "world" }
   },
   {
-    "name": "16",
-    "algorithm": "chacha20-poly1305+commit",
+    "name": "chacha20-poly1305 + hkdf-sha1 + empty aad part",
+    "algorithm": "chacha20-poly1305",
     "key": {
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
       "kdf": "hkdf-sha1"
     },
     "aad": ["", "a"],
     "now": 1767225600000,
-    "ticket": "Fe26.3**C20P.KC**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*nlJzOIWCPHRSCEFj2aINNxnomgcGRQhZA8IexkIauD06QrHVyI-pz43p4524Pi7EWg",
+    "ticket": "Fe26.3**C20P**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*tMMiuPNkxWoN5T-QjO5PYCuTv1pVT-1N2PRnqTuqmy4gqNrZ7boXjOLfd64KM7YG5EjdQogFqTqzCvIbKSreQx4",
     "value": { "hello": "world" }
   },
   {
-    "name": "17",
+    "name": "pbkdf2-sha512 + aes-256-ctr+hmac-sha384",
     "algorithm": "aes-256-ctr+hmac-sha384",
     "key": {
-      "secret": "correct horse battery staple",
+      "secret": "correct horse battery staple and more",
       "kdf": {
         "name": "pbkdf2-sha512",
         "salt": { "hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" },
@@ -215,14 +204,14 @@
       }
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3**A256CTR.HS384**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*ZBQ8PKdRIhvGINQ_t7I2Mr-TiQRqGnGO5Cseoo9qJDn_588yVAhHPbqXujK6rhdvK5y3t-gUQ-MP8_MNyu_NrkI",
+    "ticket": "Fe26.3**A256CTR.HS384**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*U9usRz7ksCQP4CbUHQcm-iCyIRxRQhweKl_UcdYknEDugD1QkiZN_AMW2d7dueTfo80Q-B2IyQifhztJaYBzufE",
     "value": { "hello": "world" }
   },
   {
-    "name": "18",
+    "name": "argon2d + aes-128-ocb",
     "algorithm": "aes-128-ocb",
     "key": {
-      "secret": "correct horse battery staple",
+      "secret": "correct horse battery staple and more",
       "kdf": {
         "name": "argon2d",
         "salt": { "hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" },
@@ -233,14 +222,14 @@
       }
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3**A128OCB**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*lLX2ftz7vMbt-jQRM5MRuaRXvXEPbQ4VQEtjgxsxROsd",
+    "ticket": "Fe26.3**A128OCB**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*b5rLtkFB03UrA2GHi59S8eUhuLwnDFl7ROk72Nc_KnYk7MSbFrJsi4CL4Jw4g1_3tHlBLODoaFpkjjNnfry43Hc",
     "value": { "hello": "world" }
   },
   {
-    "name": "19",
+    "name": "pbkdf2-sha1 + aes-192-ctr+hmac-sha3-384",
     "algorithm": "aes-192-ctr+hmac-sha3-384",
     "key": {
-      "secret": "correct horse battery staple",
+      "secret": "correct horse battery staple and more",
       "kdf": {
         "name": "pbkdf2-sha1",
         "salt": { "hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" },
@@ -249,25 +238,25 @@
       }
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3**A192CTR.HS3-384**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*XylrI0kMhAGdT7vY42yNSVAwW0T3_fdZ5_KIqGmzCs_3HzwGf0f-aPQOvSSyhBf0QE3-c0iIJUWNSQEJ-dZxPKs",
+    "ticket": "Fe26.3**A192CTR.HS3-384**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*GUauPjQZBnILhvSFMA9uwD3Ik4YohgDQYHUnrub5JF7RhMwrdCRh9TLWdGKwcqFwJntFehFnu0kexPfdQwPApa0",
     "value": { "hello": "world" }
   },
   {
-    "name": "20",
+    "name": "aes-128-cbc+kmac256",
     "algorithm": "aes-128-cbc+kmac256",
     "key": {
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
       "kdf": "hkdf-sha256"
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3**A128CBC.K256**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*wy8yZB-WuzpCfPi1G5laRWD8S4MS5uiFAoMU9Yu2X3wbU-1wWIamfPgbhvgm7ID5A7AdFaUDZRSAPeohH2_-XA",
+    "ticket": "Fe26.3**A128CBC.K256**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*ihJUK8-F4KrAXOXy6uaaimVg10po-850k11PDS7sIQ1GVfZsMLJvqLQ92yXYncTfvfdeI8sdxR2mfGmeXqCHAA",
     "value": { "hello": "world" }
   },
   {
-    "name": "21",
+    "name": "pbkdf2-sha3-256 + aes-128-cbc+hmac-sha3-512",
     "algorithm": "aes-128-cbc+hmac-sha3-512",
     "key": {
-      "secret": "correct horse battery staple",
+      "secret": "correct horse battery staple and more",
       "kdf": {
         "name": "pbkdf2-sha3-256",
         "salt": { "hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" },
@@ -276,12 +265,12 @@
       }
     },
     "now": 1767225600000,
-    "ticket": "Fe26.3**A128CBC.HS3-512**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*9FTjZL77OA18WU8gvVPe6g7-wVJgdisflR0QJjhU_LbzOPDWvL_seQ0x42k4bPgL7LMbFWnxN0uP_u4DBO7D3W5XVXsIRzr9l0N9P-MJAV3IJ6GO1TtnpCKcAwuduKY7",
+    "ticket": "Fe26.3**A128CBC.HS3-512**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*89k4L1AuydTxpzFa9GXV1y58n9s4dO5G95p_Dm0FIsPf2kvodkQhnMunXzRd1Qu7cMrsXQD98-7Zru3eHR49oBbcSKc-TC1CHj5Fsr-dOvprYCknWeSb6H8gYaFdVYOr",
     "value": { "hello": "world" }
   },
   {
-    "name": "22",
-    "algorithm": "aes-128-ocb+commit",
+    "name": "aes-128-ocb + hkdf-sha512 + id + aad",
+    "algorithm": "aes-128-ocb",
     "key": {
       "id": "k1",
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
@@ -289,11 +278,11 @@
     },
     "aad": "session",
     "now": 1767225600000,
-    "ticket": "Fe26.3*k1*A128OCB.KC**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*iRmysfHc4rRgtr5CNJThUr2jTf4u4sWjaBizPFbFwVo3nEFmUeAKGhhJtA60f-UiLw",
+    "ticket": "Fe26.3*k1*A128OCB**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*yZxB-kJDehmyYn7GL2zF0pj9OkXkRRYMFyfMwFx6OQj9Yap6OnvJSm40TwNQZlwbRslMB05E-fiCnSPEG6cyxbE",
     "value": { "hello": "world" }
   },
   {
-    "name": "23",
+    "name": "aes-256-gcm + unicode/binary/empty aad parts + ttl",
     "algorithm": "aes-256-gcm",
     "key": {
       "id": "k2026",
@@ -302,7 +291,84 @@
     },
     "aad": ["session/v1", "café", "", { "hex": "00ff80" }],
     "now": 1767225600000,
-    "ticket": "Fe26.3*k2026*A256GCM*1767226500000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*p_rprNfQ-GygFq8tCWwF-nwHcsP969vi0fOU1QCzd2Ij",
+    "ticket": "Fe26.3*k2026*A256GCM*1767226500000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*3jQdMfxzuBwsD74oht-H9jH2RQb-sN7_EAGsVQMiOhKzRvmjwyBg9HDgSF4D1Nq3IwHKmRgGK8t2iPzIPHwPdfA",
     "value": { "hello": "world" }
+  },
+  {
+    "name": "raw payload: aes-256-gcm empty (0 bytes)",
+    "algorithm": "aes-256-gcm",
+    "key": {
+      "id": "kat",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "ticket": "Fe26.3*kat*A256GCM**AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB*MBc_EZwq12_MjQYNTRYtKFDw2LT2w3X4wtp_OyrsJeB8IzuG-5WzI44z1EEeOi7w",
+    "payload": { "hex": "" }
+  },
+  {
+    "name": "raw payload: aes-256-gcm 16 bytes",
+    "algorithm": "aes-256-gcm",
+    "key": {
+      "id": "kat",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "ticket": "Fe26.3*kat*A256GCM**AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC*VoyF04U3zKuvzuBwinwfjBWAxPbgeZEm42WLbVHFwQHsq-1VQFUFgLMsOipNP-aazQS2j5fJYEax3Qtgo6g1hw",
+    "payload": { "hex": "000102030405060708090a0b0c0d0e0f" }
+  },
+  {
+    "name": "raw payload: aes-256-cbc empty (0 bytes)",
+    "algorithm": "aes-256-cbc+hmac-sha256",
+    "key": {
+      "id": "kat",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "ticket": "Fe26.3*kat*A256CBC.HS256**AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD*vK6_1IKVFowzVFqJDUmU9zfcnhu79EJNAs4aVjkg8ruD4HcgLESsu0ouYWd7Wfhn",
+    "payload": { "hex": "" }
+  },
+  {
+    "name": "raw payload: aes-256-cbc 15 bytes",
+    "algorithm": "aes-256-cbc+hmac-sha256",
+    "key": {
+      "id": "kat",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "ticket": "Fe26.3*kat*A256CBC.HS256**AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE*WtNaEGwXuewicbN9sNtw48rEoY2Y3R96zEw4u4Uqt3MFpVVZJTp8cAZ3e_nnOT4P",
+    "payload": { "hex": "000102030405060708090a0b0c0d0e" }
+  },
+  {
+    "name": "raw payload: aes-256-cbc 16 bytes (full padding block)",
+    "algorithm": "aes-256-cbc+hmac-sha256",
+    "key": {
+      "id": "kat",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "ticket": "Fe26.3*kat*A256CBC.HS256**AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAF*W1zaFr2sJ6S0Ukx_IFR9XCU3c0BjokotDdXpOaJwqHlwckof3kMnxwOV2aiUWmJa6WWK6YW1NwPwnAM4WkmnNA",
+    "payload": { "hex": "000102030405060708090a0b0c0d0e0f" }
+  },
+  {
+    "name": "raw payload: aes-256-cbc 17 bytes",
+    "algorithm": "aes-256-cbc+hmac-sha256",
+    "key": {
+      "id": "kat",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "ticket": "Fe26.3*kat*A256CBC.HS256**AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAG*pZzrxyAwz3RUlmWO5mR3wa5wJ9bSQi-b5r6-ow2AvYCqq5lfNoWCfOAWxuY6UcQii3G1_ehmnmObjPrycY74nQ",
+    "payload": { "hex": "000102030405060708090a0b0c0d0e0f10" }
+  },
+  {
+    "name": "raw payload: aes-256-ctr empty (0 bytes)",
+    "algorithm": "aes-256-ctr+hmac-sha256",
+    "key": {
+      "id": "kat",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "ticket": "Fe26.3*kat*A256CTR.HS256**AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH*1BBJXF5Nb4BWKuzRPfcgWca7N-OsgslcYaGG54Ty5Y4",
+    "payload": { "hex": "" }
   }
 ]

@@ -1,36 +1,70 @@
-import type { Algorithm, Hash, Key, SealerOptions } from 'iron-webcrypto'
-import { defaults, type SealOptions } from 'iron-webcrypto/legacy'
-import type { ALGORITHMS, HASHES } from './helpers.ts'
+import {
+  type Algorithm,
+  type Hash,
+  json,
+  type Key,
+  type SealerOptions,
+  type SealOptions,
+  type UnsealOptions,
+} from 'iron-webcrypto'
+import { defaults, type password, type SealOptions as LegacyOptions } from 'iron-webcrypto/legacy'
+import { ARGON2, type HASHES, PASSWORD, PBKDF2 } from './helpers.ts'
 
-function is<T>(_value: T): void {}
+function expectType<T>(_value: T): void {}
 
-const PBKDF2 = { name: 'pbkdf2-sha256', salt: 'salt', iterations: 1 } as const
-const ARGON2 = { name: 'argon2id', salt: 'salt', memory: 8, passes: 1, parallelism: 1 } as const
+// Public Hash union matches test HASHES list exactly.
+expectType<Hash extends (typeof HASHES)[number] ? true : false>(true)
+expectType<(typeof HASHES)[number] extends Hash ? true : false>(true)
 
-// The lists that the tests run over hold every member of the public unions, and nothing else.
-is<Algorithm extends (typeof ALGORITHMS)[number] ? true : false>(true)
-is<(typeof ALGORITHMS)[number] extends Algorithm ? true : false>(true)
-is<Hash extends (typeof HASHES)[number] ? true : false>(true)
+// Valid configurations.
+expectType<Algorithm>('chacha20-poly1305')
+expectType<Algorithm>('aes-128-ctr+kmac256')
+expectType<SealerOptions>({ algorithm: ['chacha20-poly1305', 'aes-256-cbc+hmac-sha3-512'] })
+expectType<SealerOptions>({ algorithm: 'aes-256-gcm', ttl: 60_000, maxLength: 4096 })
+expectType<Key>({ secret: new Uint8Array(32), kdf: 'hkdf-sha3-256' })
+expectType<Key>({ secret: 'a password', kdf: ARGON2 })
+expectType<LegacyOptions>(defaults)
 
-is<Algorithm>('aes-256-gcm+commit')
-is<Algorithm>('aes-128-ctr+kmac256')
-is<SealerOptions>({ algorithm: ['chacha20-poly1305', 'aes-256-cbc+hmac-sha3-512'] })
-is<SealerOptions>({ algorithm: 'aes-256-gcm', ttl: undefined, aad: undefined, codec: undefined })
-is<Key>({ secret: new Uint8Array(32), kdf: 'hkdf-sha3-256' })
-is<Key>({ id: undefined, secret: 'a password', kdf: { ...ARGON2, ticketKdf: 'hkdf-sha256' } })
-is<SealOptions>(defaults)
+// Optional properties accept explicit undefined under exactOptionalPropertyTypes.
+expectType<SealerOptions>({
+  algorithm: 'aes-256-gcm',
+  ttl: undefined,
+  aad: undefined,
+  clockTolerance: undefined,
+  maxLength: undefined,
+  codec: undefined,
+  now: undefined,
+})
+expectType<SealOptions>({ ttl: undefined, aad: undefined })
+expectType<UnsealOptions>({ aad: undefined })
+expectType<Key>({ id: undefined, secret: new Uint8Array(32), kdf: 'hkdf-sha256' })
+expectType<LegacyOptions>({ ...defaults, localtimeOffsetMsec: undefined, encode: undefined, decode: undefined })
+expectType<password.Secret>({ id: undefined, secret: PASSWORD })
+expectType<password.Specific>({ id: undefined, encryption: PASSWORD, integrity: PASSWORD })
 
-// @ts-expect-error A cipher needs a MAC.
-is<Algorithm>('aes-256-cbc')
-// @ts-expect-error Commitment is for an AEAD.
-is<Algorithm>('aes-256-cbc+hmac-sha256+commit')
-// @ts-expect-error A sealer needs an algorithm.
-is<SealerOptions>({})
-// @ts-expect-error The list of algorithms must not be empty.
-is<SealerOptions>({ algorithm: [] })
-// @ts-expect-error A password KDF needs its settings.
-is<Key>({ secret: 'a password', kdf: 'pbkdf2-sha256' })
-// @ts-expect-error The ticket KDF of a password KDF is an HKDF.
-is<Key>({ secret: 'a password', kdf: { ...PBKDF2, ticketKdf: 'pbkdf2-sha256' } })
-// @ts-expect-error The legacy defaults are read-only.
+// Legacy localtimeOffsetMsec is optional on SealOptions but concrete number on defaults.
+const { localtimeOffsetMsec: _offset, ...withoutOffset } = defaults
+expectType<LegacyOptions>(withoutOffset)
+expectType<number>(defaults.localtimeOffsetMsec)
+
+// Invalid configurations rejected at compile time.
+// @ts-expect-error unauthenticated cipher requires a MAC
+expectType<Algorithm>('aes-256-cbc')
+// @ts-expect-error AEAD takes no suffix
+expectType<Algorithm>('aes-256-gcm+commit')
+// @ts-expect-error algorithm is required
+expectType<SealerOptions>({})
+// @ts-expect-error algorithm list must be non-empty
+expectType<SealerOptions>({ algorithm: [] })
+// @ts-expect-error maxLength must be a number
+expectType<SealerOptions>({ algorithm: 'aes-256-gcm', maxLength: '4096' })
+// @ts-expect-error password KDF requires an options object
+expectType<Key>({ secret: 'a password', kdf: 'pbkdf2-sha256' })
+// @ts-expect-error ticketKdf must be an HKDF
+expectType<Key>({ secret: 'a password', kdf: { ...PBKDF2, ticketKdf: 'pbkdf2-sha256' } })
+// @ts-expect-error default codec is readonly
+json.decode = () => 1
+// @ts-expect-error legacy defaults are readonly
 defaults.ttl = 1
+// @ts-expect-error ttl and timestampSkewSec are required on LegacyOptions
+expectType<LegacyOptions>({ encryption: defaults.encryption, integrity: defaults.integrity })

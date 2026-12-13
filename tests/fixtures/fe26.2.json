@@ -1,6 +1,6 @@
 [
   {
-    "name": "a text password and the defaults",
+    "name": "text password with defaults",
     "sealedBy": "@hapi/iron 7.0.1",
     "password": "some_not_random_password_that_is_also_long_enough",
     "ticket": "Fe26.2**2063f5ffce53fd0077b237c7faca2a3ab02f656fd95848ca22016488adbd119d*fEPUHFZTKLwHhHrFTM5rMg*khIBsH1ZcLlCJS8a7xJP_4bg1LXTcNlkR6746tLx00y77itWtL6-OLMM3vY34SCI**3327526e2f4fb5e33a73abb0af7fa07e54f4da3d5e7e619ade44ded17d772894*RGJgWUIh7OSIBohKWEL3Ui_IapBky69_teEsgWA3o-o",
@@ -15,7 +15,7 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "an id, a ttl and two iterations",
+    "name": "key id, ttl, and 2 iterations",
     "sealedBy": "@hapi/iron 7.0.1",
     "password": { "k1": "some_not_random_password_that_is_also_long_enough" },
     "options": { "encryption": { "iterations": 2 }, "integrity": { "iterations": 2 } },
@@ -24,14 +24,14 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "one key buffer",
+    "name": "single raw key buffer",
     "sealedBy": "@hapi/iron 7.0.1",
     "password": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
     "ticket": "Fe26.2***1ZUiwehX6BUsEuWnFmBeow*5vzHbvrlwmeuaGLM8O-AyAaXDAHN5EPeR2nLcfZ5-gFFv7WfbjXrl-xoh0lsZ9OX***L1s_wTv3d6kL8cMOd2W3aQWJenc_cBtO_5Hq1xqdNKE",
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "a key buffer for each step under an id, with aes-128-ctr",
+    "name": "separate key buffers with id and aes-128-ctr",
     "sealedBy": "@hapi/iron 7.0.1",
     "password": {
       "k2": {
@@ -44,7 +44,7 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "a text password for encryption and a key buffer for integrity",
+    "name": "text encryption password and raw integrity key",
     "sealedBy": "@hapi/iron 7.0.1",
     "password": {
       "default": {
@@ -56,7 +56,7 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "an integrity key buffer of 64 bytes",
+    "name": "64-byte raw integrity key",
     "sealedBy": "@hapi/iron 7.0.1",
     "password": {
       "default": {
@@ -70,7 +70,21 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "a text password and the defaults",
+    "name": "non-ASCII salts",
+    "sealedBy": "@hapi/iron 7.0.1",
+    "password": "some_not_random_password_that_is_also_long_enough",
+    "ticket": "Fe26.2**été*0Ec9OmOi11sj9qbUdFwujw*cdPM6Qh-ygQIk8fc9f95fbopH5uOi6sKDVgsMoFNXAy-RacIstaDiT5URNqB82l5**雪*a0XxOCAplWXcAjb2Xcz4-YMRIISRmoLrlxqr-Ini5xU",
+    "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
+  },
+  {
+    "name": "expiration above MAX_SAFE_INTEGER",
+    "sealedBy": "@hapi/iron 7.0.1",
+    "password": "some_not_random_password_that_is_also_long_enough",
+    "ticket": "Fe26.2**b76d40a59662ae188cb38cf7e0e03a4776fc42d53941c64005a483dc8bbb1d3c*HL7QNDRy-KinbjDwbNVHMQ*12hVgpqZ2iqhqxLW1iGACXFcn3fVBYc-5OdkXAaMizT5I2nLZV5kwIoSGczwSMot*9008996194353328*12f9a009b6404544179a7b5efc48a5e3e2f716c52ff3ed2e907337d04451f648*xN5_HbKBFkCFJtBWhAWdPxgbP_slFukm-fKjkM4vLGI",
+    "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
+  },
+  {
+    "name": "text password with defaults",
     "sealedBy": "iron-webcrypto 2.0.0",
     "password": "some_not_random_password_that_is_also_long_enough",
     "ticket": "Fe26.2**ff71073a65f47b54a66c299b1fa919dc40d714412cd6c6674d7df434d0c7f63f*62w-a_fCNETG8rcybg2TdA*RIKFu1Yx6hUZx_rsg2CiEXOzZNtEfNaU3yw2-nY3LAl9D10eKSFiX-QaznvuaWnm**807aa41d619c8380be3fb0c562c1aa2a936c133c18f6f9bf10484ec2fcfddb4f*Lv82kNejvxU3QryQxeQCby-ikrGNWrtN8kfQ9wUZAUQ",
@@ -85,7 +99,7 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "an id, a ttl and two iterations",
+    "name": "key id, ttl, and 2 iterations",
     "sealedBy": "iron-webcrypto 2.0.0",
     "password": { "k1": "some_not_random_password_that_is_also_long_enough" },
     "options": { "encryption": { "iterations": 2 }, "integrity": { "iterations": 2 } },
@@ -94,14 +108,14 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "one key buffer",
+    "name": "single raw key buffer",
     "sealedBy": "iron-webcrypto 2.0.0",
     "password": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
     "ticket": "Fe26.2***vLfrUInfeUJPm0FUa10q0Q*gx2N6dQIkLJqW0qznGODO0puaEFpid_32rRWfqE4G7Ht2NNCiuuDdpElxfvjWj_o***lQbakpOXGpeV_kr9ste_n_dNMaoXth1Yqt1WyWnr2ww",
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "a key buffer for each step under an id, with aes-128-ctr",
+    "name": "separate key buffers with id and aes-128-ctr",
     "sealedBy": "iron-webcrypto 2.0.0",
     "password": {
       "k2": {
@@ -114,7 +128,7 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "a text password for encryption and a key buffer for integrity",
+    "name": "text encryption password and raw integrity key",
     "sealedBy": "iron-webcrypto 2.0.0",
     "password": {
       "default": {
