@@ -25,8 +25,8 @@
     "format:fail": "deno fmt --check",
     "lint": "deno lint --fix",
     "lint:fail": "deno lint",
-    "test": "deno test --shuffle --trace-leaks",
-    "test:watch": "deno test --watch",
+    "test": "deno test --shuffle",
+    "test:watch": "deno task test --watch",
     "type": "deno check src/**/*.ts tests/**/*.ts",
     "check:only": "deno task format:fail && deno task lint:fail && deno task type",
     "check": "deno task check:only && deno task test",
@@ -44,6 +44,9 @@
     "proseWrap": "never",
     "semiColons": false,
     "singleQuote": true
+  },
+  "test": {
+    "sanitizeOps": true
   },
   "compilerOptions": {
     "erasableSyntaxOnly": true,
