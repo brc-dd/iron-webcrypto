@@ -148,6 +148,8 @@ An `aad` that is `undefined` binds nothing. Check the value before you pass it.
 
 Without a `codec`, iron-webcrypto seals a value as JSON. The JSON codec does not take a value that JSON cannot hold: `NaN`, a `Date`, a `Map`, an instance of a class, an array with a hole, an object with `toJSON`. `seal` then rejects with `ENCODE`. A property that is `undefined` is the exception: the codec leaves it out, as `JSON.stringify` does.
 
+The JSON codec does not drop a `__proto__` property. It returns one as an ordinary property of the value. If your code merges unsealed values into other objects, drop the property first.
+
 To seal such a value, convert it first, or pass a codec. `encode` turns a value into bytes, the payload, and `decode` turns the payload back:
 
 ```ts
@@ -302,16 +304,9 @@ Count the failures by code. One failure and many failures usually have different
 
 ## Security
 
-A ticket is encrypted and authenticated. Nobody reads or changes the value without the key, and a ticket that was sealed with one `aad` does not unseal with another.
-
 Fe26.3 has not had an independent security review.
 
-These limits are worth knowing:
-
-- A ticket is a bearer token. Whoever holds it can present it until it expires, as often as they like, and iron-webcrypto cannot revoke it. Set a `ttl`. To revoke a ticket, or to let one work only once, keep a list on the server. A ticket has exactly one text, so you can use the text to look it up in that list.
-- A ticket does not hide its key id, its algorithm, its expiration or the length of the value. Only the value itself is encrypted.
-- A ticket does not protect against whoever has the secret. They can unseal and forge every ticket of its key.
-- The JSON codec does not drop a `__proto__` property. It returns one as an ordinary property of the value. If your code merges unsealed values into other objects, drop the property first.
+[SECURITY.md](SECURITY.md) says what a ticket protects and what it does not, what the package trusts, what an error can show, and how to report a problem. [SPEC.md](SPEC.md) describes both ticket formats and the reasoning behind them.
 
 ## The legacy entry
 
@@ -359,7 +354,7 @@ const options = { ...defaults, ttl: 60 * 60 * 1000 }
 const slower = { ...defaults, encryption: { ...defaults.encryption, iterations: 10_000 } }
 ```
 
-The legacy entry has the codes that [Errors](#errors) lists, and it keeps the messages of the older versions. An expired ticket, for example, rejects with the code `EXPIRED` and the message `Expired seal`. One message carries text from the ticket. `Cannot find password` ends with the id as the ticket gives it, so escape a message before you log it.
+The legacy entry has the codes that [Errors](#errors) lists, and it keeps the messages of the older versions. An expired ticket, for example, rejects with the code `EXPIRED` and the message `Expired seal`. Before you log a message, read [what a failure shows](SECURITY.md#what-a-failure-shows).
 
 ## Migration
 
@@ -468,15 +463,7 @@ When the last Fe26.2 ticket has expired, remove the legacy calls. A ticket that 
 
 ## Development
 
-iron-webcrypto is about 1,400 lines of TypeScript without a dependency. You need Deno.
-
-```sh
-deno task check     # format, lint, types, then the tests
-deno task test      # the tests alone
-deno task format    # rewrite the files in the project's format
-```
-
-CI runs the tests on Node.js and Bun as well, against the built package.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how the code is laid out, how to run the checks and how a release goes.
 
 ## Credits
 

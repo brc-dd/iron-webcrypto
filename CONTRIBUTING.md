@@ -27,7 +27,7 @@ tests/              one test file for each source file, helpers.ts, types.test-d
 
 ## Checks
 
-You need Deno 2.
+You need Deno 2.8 or newer.
 
 ```sh
 deno task check          # everything below, in this order
