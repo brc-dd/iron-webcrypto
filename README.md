@@ -50,7 +50,7 @@ When installing from JSR, import from `@brc-dd/iron` and `@brc-dd/iron/legacy` i
 
 ## Usage
 
-Full API documentation is generated from the TypeScript types and doc comments on [JSR](https://jsr.io/@brc-dd/iron/doc) and [jsDocs](https://www.jsdocs.io/package/iron-webcrypto).
+Full API documentation is generated from the TypeScript types and doc comments on [jsDocs](https://www.jsdocs.io/package/iron-webcrypto), [JSR](https://jsr.io/@brc-dd/iron/doc), and [npmx](https://npmx.dev/package-docs/iron-webcrypto/v/latest).
 
 ### Secrets
 
