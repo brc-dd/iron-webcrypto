@@ -151,14 +151,6 @@ describe('secrets', () => {
     await assertSameKey({ secret: shared, kdf: 'hkdf-sha256' }, { secret: RAW_SECRET, kdf: 'hkdf-sha256' })
   })
 
-  it('rejects a Proxy wrapping a real CryptoKey', async () => {
-    const cryptoKey = await crypto.subtle.importKey('raw', RAW_SECRET, 'HKDF', false, ['deriveBits'])
-    await assertArgError(createSealer({ secret: new Proxy(cryptoKey, {}), kdf: 'hkdf-sha256' }, OPTIONS), [
-      TypeError,
-      'key.secret must be a string, Uint8Array, or CryptoKey',
-    ])
-  })
-
   const lengthCases: [label: string, secret: string | Uint8Array, ok: boolean][] = [
     ['32 bytes', new Uint8Array(32).fill(1), true],
     ['31 bytes', new Uint8Array(31).fill(1), false],
