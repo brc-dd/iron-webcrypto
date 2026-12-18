@@ -1,5 +1,7 @@
 # iron-webcrypto
 
+[![version](https://npmx.dev/api/registry/badge/version/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![license](https://npmx.dev/api/registry/badge/license/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![install size](https://npmx.dev/api/registry/badge/size/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![monthly downloads](https://npmx.dev/api/registry/badge/downloads/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto)
+
 Encrypt and authenticate stateless data into compact, URL-safe tickets using WebCrypto.
 
 `iron-webcrypto` seals values into tamper-proof strings called **tickets** and unseals them when they come back. It is built for anything a server hands to a client and later needs to trust again: encrypted session cookies, expiring invite links, or OAuth `state` parameters. Because it relies strictly on the standard Web Cryptography API with zero dependencies, the same code runs on Node.js, Deno, Bun, and edge runtimes.
