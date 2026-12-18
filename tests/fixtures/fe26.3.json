@@ -1,0 +1,385 @@
+[
+  {
+    "name": "aes-256-gcm + hkdf-sha256",
+    "algorithm": "aes-256-gcm",
+    "key": {
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A256GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*UUyaxfGgyI5wRzRDcnxlyTEcMwAX0J5CCHOqSe3RfzcXxA6ccCRnzbFO7aaO0EKjShCE84TWSlMgkP1tjaDE0H8",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "aes-256-cbc+hmac-sha256 + id + ttl + aad",
+    "algorithm": "aes-256-cbc+hmac-sha256",
+    "key": {
+      "id": "k1",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "aad": "session",
+    "now": 1767225600000,
+    "ticket": "Fe26.3*k1*A256CBC.HS256*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*2yO6twiUSuAEpUmdDM5dbob4Cyzxk24RwTu3PLHgqkvFgFTJ3l8gkVFD0uHmjFAFQRtJDhusKvIBMf3pI9nQRg",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "pbkdf2-sha256 + aes-256-gcm",
+    "algorithm": "aes-256-gcm",
+    "key": {
+      "secret": "purple monkey dishwasher on a unicycle",
+      "kdf": {
+        "name": "pbkdf2-sha256",
+        "salt": { "hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" },
+        "iterations": 1000,
+        "ticketKdf": "hkdf-sha256"
+      }
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A256GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*WosHw4s6dLBgx1TngHE2ZtDug8AKwCzj5GrxstDZXXkAJxyaeoGta4ftoAT1GQyurw66cNkQPaUReBQBaB2KYv0",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "chacha20-poly1305 + id + ttl + aad",
+    "algorithm": "chacha20-poly1305",
+    "key": {
+      "id": "k1",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "aad": "session",
+    "now": 1767225600000,
+    "ticket": "Fe26.3*k1*C20P*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*y0zKiqyodCVpSPbEP0MpMrM0lz-uSgCk7cqk442HD_AER7Z-ARMeeIsL37OUCX_W4UrAkognxVxkMW4eVJylD5g",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "aes-128-gcm + hkdf-sha512 + multi-part aad",
+    "algorithm": "aes-128-gcm",
+    "key": {
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha512"
+    },
+    "aad": [
+      "session",
+      "user-42"
+    ],
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A128GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*65OEhN8rEz2DV1Uogq71mUcvfRkJE2-m-2OExSf-Eu2JPDea6uIK52jwlJpmhtKG-WV9Mw_QEKLyDhJrCQM12i0",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "aes-192-gcm + hkdf-sha3-256",
+    "algorithm": "aes-192-gcm",
+    "key": {
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha3-256"
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A192GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*iZPSPGghBStZoAgH6r2bm-5L0X0FGt4oFSisrT-moa_pqpSO0inuj-lu0Shq5HpcWqL9kHzFH7d61QWjadjT13s",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "aes-256-gcm + hkdf-sha3-384",
+    "algorithm": "aes-256-gcm",
+    "key": {
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha3-384"
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A256GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*Iu_TzQKqvpp7bfSLgaEDK8OwOI8JJ4aUcikHP2NPFh5-aF4v0sNNXRQ5MDfBsIPHTDN_FQqtKIQB5aoiRw3fJqE",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "aes-128-ocb + hkdf-sha512 + id + aad",
+    "algorithm": "aes-128-ocb",
+    "key": {
+      "id": "k1",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha512"
+    },
+    "aad": "session",
+    "now": 1767225600000,
+    "ticket": "Fe26.3*k1*A128OCB**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*CUgkGiDdHrgYEVX8leb1jk66QDTeTwS8WrKx5c2mV1AdZL-M13d2uYzc0bmB3BnYEgd0ebPTP4qqXOcZimU6Cqc",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "aes-192-ocb + id + ttl",
+    "algorithm": "aes-192-ocb",
+    "key": {
+      "id": "k1",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3*k1*A192OCB*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*QIPzFWOJFwZfAPFRNxzwyt4Ly36efNOIwFJPaBSURAlF-FcsXnfeMloopljRBtYx1k90havt8R5srwjbs-LoHac",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "aes-256-ocb + hkdf-sha256",
+    "algorithm": "aes-256-ocb",
+    "key": {
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A256OCB**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*1YrT30foupj3hh_tHMNN9R9FviCgheIFk-93V7IdO4RF99yppw8AESp8Ub_GTXGQw-aV1yyc6OCryEkYyGhBAgE",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "aes-192-cbc+hmac-sha3-256 + hkdf-sha384",
+    "algorithm": "aes-192-cbc+hmac-sha3-256",
+    "key": {
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha384"
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A192CBC.HS3-256**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*XgwZheWycKvc882OrXm_3KWCw5lH5pPIsEthClf204TW9CDnrxbmWMEvb8DDG0axj627nGrfE_Q-cs7xiG2dCg",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "aes-256-ctr+kmac256 + aad",
+    "algorithm": "aes-256-ctr+kmac256",
+    "key": {
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "aad": "session",
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A256CTR.K256**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*mYz05YwZQ_7zWc59GhRk5NedHEGs2-V89Slo1HkiKw2JagbgKL_epAzxy9aF0pTNGQ",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "aes-128-ctr+kmac128",
+    "algorithm": "aes-128-ctr+kmac128",
+    "key": {
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A128CTR.K128**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*PxhuI-TakBftcYsV_JUQUb5OJ4rQ6EOrUD4GZU-3vXlwkf_rgGuJCMIjNCoq0zKHKw",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "aes-128-cbc+kmac256",
+    "algorithm": "aes-128-cbc+kmac256",
+    "key": {
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A128CBC.K256**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*_CGnf3PacICKBPryFLSmOn5201eRHTwXIGwrRSm5ido-KDpqj0qCJrwS3xJ5PjxT3orgIKJNeF0b7ktVQKUYTw",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "chacha20-poly1305 + hkdf-sha3-512 + empty aad part",
+    "algorithm": "chacha20-poly1305",
+    "key": {
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha3-512"
+    },
+    "aad": [
+      "",
+      "a"
+    ],
+    "now": 1767225600000,
+    "ticket": "Fe26.3**C20P**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*v_IB1abmbyObelcLoI5IxZ3ZfvwHSNdthrF_VAnNgL2EElQhTb3R_7o_rzzgokihUsfrrMfwVwzwP1tXIiTMEX8",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "aes-256-gcm + ttl + mixed aad parts",
+    "algorithm": "aes-256-gcm",
+    "key": {
+      "id": "k2026",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "aad": [
+      "session/v1",
+      "café",
+      "",
+      { "hex": "00ff80" }
+    ],
+    "now": 1767225600000,
+    "ticket": "Fe26.3*k2026*A256GCM*1767226500000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*UCb5bBZUw9FTu2PHM2mS20qpUpcVNmXINLWf81s4riZ5cYi-MWJ40sgmZHigNBn2xV6RnfAAR_OXGDWeu1JQFD0",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "pbkdf2-sha384 + aes-192-ctr+hmac-sha3-384",
+    "algorithm": "aes-192-ctr+hmac-sha3-384",
+    "key": {
+      "secret": "purple monkey dishwasher on a unicycle",
+      "kdf": {
+        "name": "pbkdf2-sha384",
+        "salt": { "hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" },
+        "iterations": 1000,
+        "ticketKdf": "hkdf-sha256"
+      }
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A192CTR.HS3-384**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*-tGyQfWHiufvc1SUmkl6iLwyh2OYXHVNPqnSnA2O5ENH3tIIuTdUVA6FCZs1MN_Ak3e8WGS6KIV454BQfOhLdTU",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "pbkdf2-sha512 + aes-256-ctr+hmac-sha384",
+    "algorithm": "aes-256-ctr+hmac-sha384",
+    "key": {
+      "secret": "purple monkey dishwasher on a unicycle",
+      "kdf": {
+        "name": "pbkdf2-sha512",
+        "salt": { "hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" },
+        "iterations": 1000,
+        "ticketKdf": "hkdf-sha384"
+      }
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A256CTR.HS384**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*iInFi5rT2M_zEaCHvjcNmfsspZC5wh7tqnKDxCN6xzXOAPpjz90AKKWDpMmd3tuKHHSratolzUkgJf2CNtzgyyw",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "pbkdf2-sha3-256 + aes-128-cbc+hmac-sha3-512",
+    "algorithm": "aes-128-cbc+hmac-sha3-512",
+    "key": {
+      "secret": "purple monkey dishwasher on a unicycle",
+      "kdf": {
+        "name": "pbkdf2-sha3-256",
+        "salt": { "hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" },
+        "iterations": 1000,
+        "ticketKdf": "hkdf-sha3-512"
+      }
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A128CBC.HS3-512**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*Pjgkz6A9-vQ_i6hYvtr750lLlqQWnqK6JmQHaM2UEKeKpR4XQ7YEL6WKmGZBXtANvG3S-q8Yurdd4uCIibS8o4xUU9AHP8grF9ZayF0ZgaumkBVU6k9aDYNDC26NVZ1d",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "argon2id + chacha20-poly1305",
+    "algorithm": "chacha20-poly1305",
+    "key": {
+      "secret": "purple monkey dishwasher on a unicycle",
+      "kdf": {
+        "name": "argon2id",
+        "salt": { "hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" },
+        "memory": 1024,
+        "passes": 2,
+        "parallelism": 1,
+        "ticketKdf": "hkdf-sha256"
+      }
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3**C20P**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*UVhXUUKIAoyA3pp9nJJh9zGwHzWk36rtM3HFzY0-__3EJtJYtdBu268MNzPZCOWslElcRRQ_vxOlTmABJXTczMc",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "argon2i + aes-256-cbc+hmac-sha512 + block-aligned payload",
+    "algorithm": "aes-256-cbc+hmac-sha512",
+    "key": {
+      "secret": "purple monkey dishwasher on a unicycle",
+      "kdf": {
+        "name": "argon2i",
+        "salt": { "hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" },
+        "memory": 1024,
+        "passes": 3,
+        "parallelism": 1,
+        "ticketKdf": "hkdf-sha512"
+      }
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A256CBC.HS512**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*HDbKF3k8hwGwNErpHOMTU74c3XTcZ2RQ0I7ke9vmQ0gRYMB473VsRgJ0V0pzr8kl9ibiOxU5nIqpF0Ds1ZERlijFm_p_V9aAfyY_ZTCG0tCcV5EWyk39FlweRA5mqjsn",
+    "value": "0123456789abcd"
+  },
+  {
+    "name": "argon2d + aes-128-ocb",
+    "algorithm": "aes-128-ocb",
+    "key": {
+      "secret": "purple monkey dishwasher on a unicycle",
+      "kdf": {
+        "name": "argon2d",
+        "salt": { "hex": "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff" },
+        "memory": 1024,
+        "passes": 2,
+        "parallelism": 2,
+        "ticketKdf": "hkdf-sha256"
+      }
+    },
+    "now": 1767225600000,
+    "ticket": "Fe26.3**A128OCB**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*X-0t9KlK2_pTc9WZmnO9x3DDUD4KErq04oyD0ymLdZeByoBXwNfNuO6d9Gu-L_6DG1mCrtboIYw-xHKWSHTnKVk",
+    "value": { "hello": "world" }
+  },
+  {
+    "name": "aes-256-gcm + empty payload",
+    "algorithm": "aes-256-gcm",
+    "key": {
+      "id": "kat",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "ticket": "Fe26.3*kat*A256GCM**AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB*F8TMMTzDrqSHmu8Fw2OLbZePPcAISctx75f0YPxAGDBRcF-MG5dNyeGYft_4vGzg",
+    "payload": { "hex": "" }
+  },
+  {
+    "name": "aes-256-gcm + 16-byte payload",
+    "algorithm": "aes-256-gcm",
+    "key": {
+      "id": "kat",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "ticket": "Fe26.3*kat*A256GCM**AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC*TLjoDyCkorhomxxLLOGPU51lDmTrAHqQWQRqBdqJ0G3jLZQqtnZmcYwh1Y2CRGp9m7661E_yGYQSRwq8C24VOg",
+    "payload": { "hex": "000102030405060708090a0b0c0d0e0f" }
+  },
+  {
+    "name": "aes-256-cbc+hmac-sha256 + empty payload",
+    "algorithm": "aes-256-cbc+hmac-sha256",
+    "key": {
+      "id": "kat",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "ticket": "Fe26.3*kat*A256CBC.HS256**AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD*LyoRSgxO1vCfCerH37eaeYcrehApqenzMb11PgHqcmX7G5xwp8DtSPJjfDnxIHGU",
+    "payload": { "hex": "" }
+  },
+  {
+    "name": "aes-256-cbc+hmac-sha256 + 15-byte payload",
+    "algorithm": "aes-256-cbc+hmac-sha256",
+    "key": {
+      "id": "kat",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "ticket": "Fe26.3*kat*A256CBC.HS256**AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE*2EdX4frOwDOFAta0wTkDUATbkw6pt8z6Aj--yCykPwf1LTKPZhg9XLJwsi3k3NNX",
+    "payload": { "hex": "000102030405060708090a0b0c0d0e" }
+  },
+  {
+    "name": "aes-256-cbc+hmac-sha256 + 16-byte payload",
+    "algorithm": "aes-256-cbc+hmac-sha256",
+    "key": {
+      "id": "kat",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "ticket": "Fe26.3*kat*A256CBC.HS256**AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAF*z_O6UGvCU1EdpShGH152AIa3bSRX74xydQpct1NGv3v9rmiaWi-55OEEfArtT0p40q_J2dOv16Yy77BwHVS2hw",
+    "payload": { "hex": "000102030405060708090a0b0c0d0e0f" }
+  },
+  {
+    "name": "aes-256-cbc+hmac-sha256 + 17-byte payload",
+    "algorithm": "aes-256-cbc+hmac-sha256",
+    "key": {
+      "id": "kat",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "ticket": "Fe26.3*kat*A256CBC.HS256**AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAG*_sTZBgimDHaGxDUCZLm056utkonnbhiZ0SuEZ_V1JkNIgynf9LhuaPZIBnvYKvCc8kotj2UF3FHwb_nYnHU2gg",
+    "payload": { "hex": "000102030405060708090a0b0c0d0e0f10" }
+  },
+  {
+    "name": "aes-256-ctr+hmac-sha256 + empty payload",
+    "algorithm": "aes-256-ctr+hmac-sha256",
+    "key": {
+      "id": "kat",
+      "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
+      "kdf": "hkdf-sha256"
+    },
+    "ticket": "Fe26.3*kat*A256CTR.HS256**AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH*54Rvud5DVZClaZTt5khZy1xNMogDPi49MIo_5FN-axI",
+    "payload": { "hex": "" }
+  }
+]
