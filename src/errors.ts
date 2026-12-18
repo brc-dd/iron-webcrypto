@@ -1,13 +1,16 @@
 /**
- * Machine-readable failure reason for an {@link IronError}.
+ * Error codes attached to {@link IronError.code}.
  *
- * - `MALFORMED`: input is not a valid ticket of the expected format, or exceeds `maxLength`.
- * - `INTEGRITY`: authentication failed (wrong key, wrong `aad`, or tampered ticket).
- * - `EXPIRED`: ticket is authentic but past its expiration window.
- * - `UNRECOGNIZED`: ticket references a key or algorithm not configured on the sealer.
- * - `DECODE`: ticket is authentic, but the codec failed to decode its payload.
- * - `ENCODE`: codec failed to encode the value, or the sealed ticket exceeds `maxLength`.
- * - `UNSUPPORTED`: runtime lacks WebCrypto or cannot run a configured primitive.
+ * Unsealing failures:
+ * - `MALFORMED`: Input is not a valid ticket of this format or exceeds `maxLength`.
+ * - `UNRECOGNIZED`: Ticket references a key ID or algorithm not configured on the sealer.
+ * - `INTEGRITY`: Ticket failed authentication (tampered ticket, wrong key/KDF, wrong `aad`, or crypto failure).
+ * - `EXPIRED`: Ticket is authentic but past its expiration plus `clockTolerance`.
+ * - `DECODE`: Ticket is authentic and unexpired, but payload decoding failed.
+ *
+ * Configuration and sealing failures:
+ * - `ENCODE`: Payload encoding failed or the resulting ticket exceeds `maxLength`.
+ * - `UNSUPPORTED`: WebCrypto is unavailable or does not support a requested algorithm or KDF.
  */
 export type IronErrorCode =
   | 'MALFORMED'
@@ -19,24 +22,30 @@ export type IronErrorCode =
   | 'UNSUPPORTED'
 
 /**
- * Operational error thrown when sealing or unsealing fails due to ticket, payload, or runtime issues.
+ * Operational error thrown by `iron-webcrypto` and `iron-webcrypto/legacy`.
  *
- * Match programmatically on {@link code}; messages are intended for humans and may change.
- * Invalid caller arguments throw `TypeError` or `RangeError` instead.
+ * Invalid caller arguments throw `TypeError` or `RangeError` instead. Match on {@link code} rather than `message`
+ * (except for `iron-webcrypto/legacy`, which preserves `@hapi/iron` error messages).
+ *
+ * `ENCODE`, `DECODE`, and `UNSUPPORTED` may carry a `cause` from the codec or WebCrypto; avoid exposing `cause` to
+ * untrusted clients. `INTEGRITY` never carries a `cause`.
  */
 export class IronError extends Error {
+  /** Always `'IronError'`. */
   override readonly name = 'IronError'
+  /** Machine-readable failure category. */
   readonly code: IronErrorCode
 
+  /** Creates a new `IronError`. */
   constructor(code: IronErrorCode, message: string, options?: ErrorOptions) {
     super(message, options)
     this.code = code
   }
 }
 
-/** Ensures the WebCrypto API required for sealing and unsealing is available in this runtime. */
+/** Ensures the global WebCrypto primitives required by this package are available. */
 export function assertWebCrypto(): void {
   if (!globalThis.crypto?.subtle || !globalThis.crypto.getRandomValues || !globalThis.CryptoKey) {
-    throw new IronError('UNSUPPORTED', 'This runtime has no WebCrypto')
+    throw new IronError('UNSUPPORTED', 'WebCrypto API is not available')
   }
 }

@@ -1,60 +1,88 @@
-# Security
+# Security Policy
 
-This page says how to report a problem, what a ticket protects, and what the package leaves to you. Section 11 of [SPEC.md](SPEC.md) has the reasoning behind the format.
+This document defines the vulnerability disclosure process, supported versions, threat model, and security properties of `iron-webcrypto`. For the formal cryptographic design and rationale of `Fe26.3` and `Fe26.2`, see [SPEC.md](SPEC.md).
 
-## Report a problem
+## Reporting a Vulnerability
 
-Do not open a public issue for a vulnerability. Use the [private report form](https://github.com/brc-dd/iron-webcrypto/security/advisories/new) of the repository on GitHub.
+Do **not** report security vulnerabilities through public GitHub issues or pull requests.
 
-Say which version of the package and which runtime you used, and add a script or a ticket that shows the problem. Leave real secrets out.
+Report vulnerabilities privately through GitHub Security Advisories:
 
-Fe26.3 has not had an independent security review.
+- <https://github.com/brc-dd/iron-webcrypto/security/advisories/new>
 
-## What a ticket protects
+Include the package version, JavaScript runtime and version, a minimal reproduction or sample ticket (with real secrets removed), and the observed versus expected behavior.
 
-- Nobody reads the value without the key.
-- Nobody makes a ticket that unseals, or changes one so that it still unseals, without the key.
-- A ticket that was sealed with one `aad` does not unseal with another.
-- A ticket that has expired does not unseal, once the tolerance for clocks has passed.
-- A ticket has exactly one text. No other spelling of it unseals.
+## Supported Versions
 
-## What the package trusts
+Security fixes are backported to the latest release of each supported major line:
 
-Only the ticket is hostile. The package parses it strictly, authenticates it before it uses anything in it, and gives one answer, `INTEGRITY`, to everything that fails to authenticate.
+| Version | Status      |
+| ------- | ----------- |
+| 3.x     | Supported   |
+| 2.x     | Supported   |
+| 1.x     | Supported   |
+| < 1.0   | Unsupported |
 
-Your own code is trusted. The package checks every argument once, when you call, and does not defend you against your own process:
+**Audit status:** The `Fe26.3` format and version 3 implementation have not undergone an independent third-party security audit.
 
-- It reads an object with ordinary property access, so it reads what an object inherits. A polluted `Object.prototype` can supply a `ttl`, an `aad` or a codec.
-- A codec, a clock and the legacy `encode` and `decode` are your code. What they return is checked for its kind and no further.
-- Bytes have to be a `Uint8Array` of the same realm. One from another realm, such as a `node:vm` context, is not accepted.
+## Security Guarantees
 
-WebCrypto is trusted too: to compute its primitives, to compare a MAC or a tag in constant time, and to copy the bytes of a key when it imports one.
+Under the assumptions below, an `Fe26.3` ticket provides:
 
-## What a ticket does not protect
+1. **Confidentiality:** An adversary without the secret key cannot recover the plaintext payload.
+2. **Integrity and authenticity:** An adversary without the secret key cannot forge a valid ticket or modify any header field, associated data, or body bytes of an existing ticket.
+3. **Context binding:** A ticket sealed with one ordered list of `aad` parts will not unseal under any different list of `aad` parts.
+4. **Key and full commitment:** A ticket body commits to its key, nonce, associated data, and plaintext (via a 256-bit HKDF check value for AEAD suites and via the MAC for Encrypt-then-MAC suites; see [SPEC.md §11](SPEC.md#11-security-considerations)).
+5. **Canonical uniqueness:** Each authentic ticket has exactly one valid textual encoding; non-canonical base64url variants are rejected before authentication, preventing revocation-list bypass via re-encoding.
+6. **Expiration enforcement:** Authentic tickets with an expiration are rejected once `now - clockTolerance >= expiration`.
 
-- **Against whoever holds it.** A ticket is a bearer token. Its holder can present it until it expires, as often as they like, and the package cannot revoke it. Set a `ttl`, and keep a list on the server for tickets that have to end early or work only once.
-- **Its own shape.** The key id, the algorithm, the expiration and the length of the value can be read from the ticket.
-- **Against whoever has the secret.** They can unseal and forge every ticket of that key.
-- **A weak secret.** `hkdf-sha256` does not make a guessable secret harder to guess. Use random bytes, or a KDF for passphrases with a cost that fits.
-- **Passphrases that PBKDF2 takes as one.** A passphrase and the same passphrase followed by a zero byte give the same key. So do a passphrase that is longer than the block of the hash and the hash of that passphrase.
-- **More than the hash gives.** With `hkdf-sha1` no key has more than 160 bits of strength.
+## Threat Model and Trust Boundaries
 
-## What a failure shows
+### Untrusted Input
 
-`MALFORMED` and `UNRECOGNIZED` are decided before a ticket is authenticated. Anyone can cause them, and they tell which key ids and algorithms a sealer lists. `INTEGRITY` is the same for a forged ticket, another key, another `aad` and a WebCrypto that fails, and it has no `cause`.
+Only the **ticket string** passed to `unseal` is treated as hostile.
 
-A message shows a name, an id or a number. It never shows a secret, a password, a salt, an `aad`, a payload or the body of a ticket. A name that comes from a ticket is quoted, escaped and cut at 40 characters. The legacy message `Cannot find password` is the exception: it ends with the id of the ticket as it came in, so escape a legacy message before you log it.
+- Input length is checked against `maxLength` before regular-expression matching or decoding.
+- Only `<alg-code>` and `<key-id>` are inspected prior to cryptographic authentication.
+- Expiration and payload decoding execute strictly after authentication succeeds.
 
-The `cause` of `ENCODE` and `DECODE` is what your codec threw, and it can hold a part of a payload. Do not send it to a client.
+### Trusted Components
 
-A wrong check value fails faster than a wrong tag, because nothing is decrypted after it. Section 11 of the spec says why that tells an attacker nothing.
+The host process, caller configuration, and WebCrypto runtime are trusted:
 
-## Secrets in memory
+- **Caller configuration:** Keys, options, codecs, and clocks are assumed to originate from trusted application code. Arguments are read and validated once before the first `await`, and standard property access is used (a compromised/polluted `Object.prototype` is out of scope, except for `iron-webcrypto/legacy` password maps which inspect own properties only).
+- **Custom hooks:** Return values from `codec.decode` are returned to the caller as-is; callers are responsible for validating decoded schemas and handling `__proto__` properties before deep-merging.
+- **Realm assumption:** Binary inputs must be `Uint8Array` instances from the current JavaScript realm (cross-realm typed arrays, e.g. from `node:vm`, are rejected).
+- **WebCrypto:** The runtime's `crypto.subtle` and `crypto.getRandomValues` implementations are trusted for cryptographic correctness, constant-time MAC/AEAD verification, CSPRNG quality, and copying imported key bytes.
 
-`createSealer` copies a secret and overwrites its copy once WebCrypto has imported it. A sealer overwrites the key material of a ticket when the ticket is done. Both entries import every key as not extractable. The package cannot erase a secret that is text, because a string cannot be overwritten, and it never changes the bytes that you passed in.
+## Non-Goals and Limitations
 
-## The legacy entry
+- **Bearer token replay:** Tickets are stateless bearer credentials. Any party possessing a valid ticket can replay it until expiration. Applications requiring revocation or one-time use must track ticket hashes or unique token IDs server-side.
+- **Public metadata and length leakage:** `<key-id>`, `<alg-code>`, `<expiration>`, `<nonce>`, and payload length (exact for AEAD/CTR, 16-byte block-padded for CBC) are visible in plaintext.
+- **Secret compromise:** Possession of a key's secret permits arbitrary unsealing and forging (with arbitrary expirations) for as long as that key remains configured. Compromised keys must be removed immediately without re-sealing their tickets.
+- **Weak secrets with HKDF:** `hkdf-*` does not strengthen low-entropy passphrases. Use high-entropy random secrets (`>= 32` bytes) with HKDF, or stretch passphrases with PBKDF2 or Argon2.
+- **PBKDF2 key equivalence:** Per HMAC/PBKDF2 semantics, passphrases differing only by trailing `0x00` bytes (or a passphrase exceeding the hash block length and its digest) derive identical PBKDF2 master keys.
+- **SHA-1 ceiling:** Using `hkdf-sha1` bounds effective key strength to 160 bits and commitment collision resistance to ~`2^80`; using `hmac-sha1` in Encrypt-then-MAC suites likewise bounds commitment collision resistance to ~`2^80` due to its 160-bit tag.
 
-Fe26.2 is here for the tickets that exist. It has no `aad`, and its defaults run PBKDF2 with one iteration, so a password has to be random.
+## Error Exposure and Side Channels
 
-Legacy `unseal` reads any object as a set of passwords by id. Do not give it the `{ id, secret }` record that `seal` takes. With that record, a genuine ticket is rejected. A ticket that someone sealed with the id text as the password is accepted, when the id has 32 characters or more. Pass the password itself, or a set such as `{ k1: password }`.
+- **Pre-authentication errors:** `MALFORMED` and `UNRECOGNIZED` occur before authentication and can reveal whether a `<key-id>` or `<alg-code>` is configured. Applications should return uniform responses to untrusted clients regardless of error code.
+- **Authentication errors:** All authentication, check-value, MAC, padding, and WebCrypto errors during `unseal` collapse into `IronError('INTEGRITY')` with **no `cause`**.
+- **Redaction:** Package-generated error messages never include secrets, passwords, salts, `aad`, payloads, or ticket bodies. Untrusted ticket identifiers echoed in `Fe26.3` `UNRECOGNIZED` messages are JSON-escaped and truncated to 40 characters. In `iron-webcrypto/legacy`, `Cannot find password: <id>` echoes the ticket's raw ID for `@hapi/iron` compatibility—escape legacy messages before logging.
+- **Codec `cause`:** `ENCODE` and `DECODE` errors preserve what the codec threw as `error.cause`. Never return `cause` to clients; the built-in `json` codec throws a static `SyntaxError` without quoting payload bytes.
+- **Check-value timing:** In AEAD suites, a mismatched 32-byte `check` value aborts before AEAD decryption. Because guessing `check` already requires the per-ticket HKDF output (which directly yields the AEAD key and IV), this short-circuit leaks no secret information.
+
+## Key Material in Memory
+
+- Byte-array secrets passed to `createSealer` (and raw key buffers passed to `iron-webcrypto/legacy`) are copied internally and zero-filled (`fill(0)`) immediately after WebCrypto key import or operation completion.
+- Per-ticket HKDF output keying material is zero-filled in a `finally` block after each `seal`/`unseal`.
+- All WebCrypto `CryptoKey` objects are imported as non-extractable (`extractable = false`).
+- JavaScript strings are immutable and cannot be zeroized; callers requiring explicit memory clearing should pass `Uint8Array` secrets and clear their own buffers after `createSealer` resolves.
+
+## Legacy Entry (`Fe26.2`) Caveats
+
+`iron-webcrypto/legacy` exists strictly for interoperability and migration of existing `Fe26.2` tickets:
+
+- `Fe26.2` lacks `aad`, key commitment, and a built-in `maxLength` check (applications must bound ticket length before calling `unseal`).
+- `defaults` configures 1 PBKDF2-HMAC-SHA1 iteration per call, offering no brute-force resistance for weak passwords.
+- **Critical misuse hazard:** Legacy `unseal` treats any plain object as a `{ [id]: password }` map. Never pass a `seal` object such as `{ id, secret }` or `{ encryption, integrity }` directly to `unseal`. Passing `{ id: 'long-id-...', secret }` treats `'id'` and `'secret'` as key IDs—rejecting legitimate tickets while accepting tickets forged with the literal `id` value as a password if it meets `minPasswordlength`. Passing `{ encryption, integrity }` allows a holder of either single password to forge tickets under key ID `'encryption'` or `'integrity'`. Always pass either a single password or an explicit map such as `{ k1: { encryption, integrity } }`.

@@ -1,8 +1,8 @@
 # iron-webcrypto
 
-Seal a value into a ticket that only your key can unseal.
+Encrypt and authenticate stateless data into tamper-proof tickets using WebCrypto.
 
-iron-webcrypto seals a value into a ticket, which is encrypted and authenticated text. It is built on WebCrypto, so the same code runs on Node.js, Deno and Bun. Hand the ticket to a client in a cookie or a link, and unseal it when it comes back. A ticket does not unseal when it was changed, when another key sealed it, or when it has expired.
+`iron-webcrypto` seals arbitrary values into compact, URL-safe strings called **tickets** and unseals them when they come back—ideal for encrypted cookies, signed expiring links, OAuth `state` parameters, and stateless sessions. Because it builds directly on the standard Web Cryptography API with zero dependencies, the same code runs on Node.js, Deno, Bun, and edge runtimes.
 
 ```ts
 import { createSealer } from 'iron-webcrypto'
@@ -14,264 +14,276 @@ const sealer = await createSealer(
   { algorithm: 'aes-256-gcm', ttl: 60 * 60 * 1000 },
 )
 
-const ticket = await sealer.seal({ user: 42 }) // 'Fe26.3**A256GCM*1797251620080*2kdPuz_7QSnA...'
-const value = await sealer.unseal(ticket) // { user: 42 }
+const ticket = await sealer.seal({ user: 42 })
+// 'Fe26.3**A256GCM*1797251620080*2kdPuz_7QSnA...'
+
+const value = await sealer.unseal(ticket)
+// { user: 42 }
 ```
 
-This secret is new at every start, so a restart ends every ticket. [Choose a secret](#choose-a-secret) says how to make one that stays. `hkdf-sha256` and `aes-256-gcm` are the pair to start with, and `ttl` is the lifetime of a ticket in milliseconds, here one hour.
+The snippet above generates a fresh secret on every run, so tickets stop working after a restart. In production, generate a persistent secret once and load it from your environment or secret manager (see [Secrets](#secrets)).
 
-Use it for anything that your server hands to a client and gets back later: a session in a cookie, a link that expires, the `state` of an OAuth flow. The server stores nothing, so it cannot revoke a ticket. A ticket ends when it expires.
+> **Upgrading from `@hapi/iron` or `iron-webcrypto` v1/v2?** Version 3 introduces the **Fe26.3** ticket format. Your existing **Fe26.2** tickets remain fully supported through the `iron-webcrypto/legacy` entry point—see [Migration](#migration) for a zero-downtime upgrade path.
 
-If you come from [`@hapi/iron`](https://github.com/hapijs/iron) or from version 1 or 2, your tickets are Fe26.2 tickets. Version 3, which this page describes, seals a new kind, Fe26.3, and its sealers do not unseal Fe26.2 tickets. `iron-webcrypto/legacy`, the legacy entry, still seals and unseals them, and [Migration](#migration) has the steps.
+## Installation
 
-## Install
-
-iron-webcrypto needs a runtime with WebCrypto. Its tests run on Node.js 22, 24 and 26, on Deno and on Bun. Not every runtime has every algorithm, and [Algorithms and runtimes](#algorithms-and-runtimes) says which.
+`iron-webcrypto` is an ESM-only package with zero dependencies (Node.js 22+ also supports loading it via `require()`).
 
 ```sh
+# npm / pnpm / yarn / bun
 npm install iron-webcrypto
 
-# with Deno
+# Deno (via npm)
 deno add npm:iron-webcrypto
+
+# Deno (via JSR)
+deno add jsr:@brc-dd/iron
 ```
 
-The package is ESM only. It has no dependencies and comes with its types.
+When installing from JSR, replace `iron-webcrypto` and `iron-webcrypto/legacy` in your imports with `@brc-dd/iron` and `@brc-dd/iron/legacy`.
 
-Run it on a server. A secret that reaches a browser is no longer a secret.
+- **Runtimes:** Tested continuously on Node.js 22, 24, and 26, Deno, and Bun.
+- **TypeScript:** Requires TypeScript 5.7+. If you use `@types/node` 22 (which omits the global `CryptoKey` type), include `"dom"` in your `tsconfig.json` `lib` array.
+- **Server-side only:** Keep secrets on the server. Any secret shipped to a browser can be extracted and used to forge tickets.
 
-## Usage
+## Quick Guide
 
-The [API reference](https://www.jsdocs.io/package/iron-webcrypto) on jsDocs lists every option and type. This section goes through what you need first.
+Full API documentation is generated directly from the TypeScript source and published on [JSR](https://jsr.io/@brc-dd/iron/doc) and [jsDocs](https://www.jsdocs.io/package/iron-webcrypto).
 
-### Choose a secret
+### Secrets
 
-A secret has 32 bytes or more, and it has to be random. `openssl` prints one:
+Every key requires a secret of **at least 32 bytes**. For random secrets, generate one with `openssl` and store it in your environment:
 
 ```sh
 openssl rand -base64 32
 ```
 
-Keep the secret outside the code, in the environment or in a secret store. Pass it as text or as a `Uint8Array`. iron-webcrypto uses the text itself, as UTF-8, and does not decode hex or Base64. So the secret is the text that `openssl` prints, not the 32 bytes behind it.
+```ts
+const secret = process.env.SESSION_SECRET
+if (!secret) throw new Error('SESSION_SECRET is not set')
+```
 
-If a person chose the secret, see [Use a passphrase](#use-a-passphrase).
+Strings are UTF-8 encoded as-is—`iron-webcrypto` never decodes hex or Base64 and never Unicode-normalizes them. You can also pass a `Uint8Array` (copied and cleared internally after import) or a pre-imported `CryptoKey` with `deriveBits` usage.
 
-### Create a sealer
+If your secret is a human-chosen passphrase rather than random bytes, use PBKDF2 or Argon2 (see [Passphrases](#passphrases)).
 
-Create one sealer when the server starts, and keep it:
+### Creating a Sealer
+
+Create a sealer once at startup and reuse it across requests. A sealer holds no mutable request state, and its methods (`seal`, `unseal`, `needsReseal`) can be safely destructured.
 
 ```ts
 import { createSealer, type Key } from 'iron-webcrypto'
 
 const key: Key = { secret, kdf: 'hkdf-sha256' }
-const sealer = await createSealer(key, { algorithm: 'aes-256-gcm', ttl: 60 * 60 * 1000 })
+
+const sealer = await createSealer(key, {
+  algorithm: 'aes-256-gcm',
+  ttl: 60 * 60 * 1000, // 1 hour
+})
 ```
 
-A key is a secret and its key derivation function (KDF). `hkdf-sha256` is the KDF for a random secret. Of the options, you have to give only `algorithm`. Give a `ttl` as well, because without one a ticket never expires.
+During `createSealer`, the package validates every option, runs every key's KDF, and self-tests each configured algorithm. Configuration mistakes or missing runtime primitives fail immediately at startup rather than on your first user request.
 
-`createSealer` checks every argument and runs the KDF. Then it seals and unseals a test value with every key and every algorithm. So a wrong argument, or an algorithm that the runtime lacks, shows when the server starts and not at the first request.
+`unseal` returns `Promise<unknown>`—always validate the returned shape before trusting it, especially across deployments where older tickets may still be in circulation.
 
-`createSealer` ignores an option whose name it does not know. In JavaScript, a misspelled `ttl` then gives tickets that never expire. TypeScript reports the name.
+### Expiration and Clock Skew
 
-`seal` returns a ticket. `unseal` returns the value, or rejects with an `IronError` whose `code` says why. [Errors](#errors) lists the codes. The value comes back as `unknown`. An older release of your code can have sealed it, so check its shape before you use it.
-
-### Set an expiration
-
-`ttl` is the lifetime of a ticket in milliseconds. Set it for the sealer, or for one ticket:
+Set a default lifetime in milliseconds with `ttl`, or override it per ticket:
 
 ```ts
-const ticket = await sealer.seal({ user: 42 }, { ttl: 5 * 60 * 1000 })
+const shortLived = await sealer.seal({ user: 42 }, { ttl: 5 * 60 * 1000 })
+const permanent = await sealer.seal({ user: 42 }, { ttl: 0 })
 ```
 
-Without a `ttl`, a ticket never expires. `ttl: 0` on a call says the same for one ticket. `unseal` rejects an expired ticket with `EXPIRED`.
+Without a `ttl` (or with `ttl: 0`), tickets never expire. Because servers rarely have perfectly synchronized clocks, `unseal` accepts tickets up to `60_000` ms (60 seconds) past their expiration by default. Adjust this window with `clockTolerance` (in milliseconds).
 
-Two servers rarely agree on the time to the second. So `unseal` still accepts a ticket for 60 seconds after its expiration. The sealer option `clockTolerance` changes that, in milliseconds.
+### Storing Tickets in Cookies
 
-### Rotate keys
+Fe26.3 tickets contain only `A-Z`, `a-z`, `0-9`, `-`, `_`, `.`, and `*`, so they require no extra escaping in cookies or URLs:
 
-To change the secret without ending every session, put a new key in front of the old one, and give it an `id`:
+```ts
+const ticket = await sealer.seal({ user: 42 })
+const cookie = `session=${ticket}; Max-Age=3600; Path=/; HttpOnly; Secure; SameSite=Lax`
+```
+
+Browsers cap cookies around 4,096 bytes (including name and attributes). Set `maxLength` so oversized payloads fail fast with `ENCODE` instead of silently truncating in the browser:
+
+```ts
+const sealer = await createSealer(key, {
+  algorithm: 'aes-256-gcm',
+  ttl: 60 * 60 * 1000,
+  maxLength: 4000,
+})
+```
+
+With `aes-256-gcm`, a ticket adds ~130 characters of overhead plus 4 characters per 3 payload bytes. By default, `maxLength` is `65_536`; `unseal` rejects longer strings with `MALFORMED` before performing any parsing or cryptography.
+
+Tickets are stateless bearer tokens: anyone holding a valid ticket can present it until it expires. If you need immediate revocation or single-use tokens, maintain a server-side revocation or nonce store.
+
+### Key and Algorithm Rotation
+
+Pass an array of keys (or algorithms) to rotate without invalidating active sessions. The **first** key and **first** algorithm seal new tickets; **all** listed keys and algorithms can unseal existing ones.
+
+For multi-server deployments, roll out in two steps:
+
+1. Deploy the new key **after** the current key so every server can unseal it.
+2. Move the new key to the **front** so servers begin sealing with it.
 
 ```ts
 const sealer = await createSealer(
   [
-    { id: 'k2', secret: newSecret, kdf: 'hkdf-sha256' }, // seals
-    key, // still unseals
+    { id: 'k2', secret: newSecret, kdf: 'hkdf-sha256' }, // primary: seals & unseals
+    { secret: oldSecret, kdf: 'hkdf-sha256' }, // legacy: unseals only
   ],
   { algorithm: 'aes-256-gcm', ttl: 60 * 60 * 1000 },
 )
 ```
 
-The first key seals. Every key unseals, and a ticket names the key that sealed it by its id. An id has up to 32 characters of `A-Z a-z 0-9 _ -`. One key can go without an id, so the old key works as it is. Do not give it an id now, or its tickets no longer unseal.
+- Key IDs are public, case-sensitive strings of up to 32 characters (`[A-Za-z0-9_-]`). At most one key may omit `id`. Never rename an active key's `id` or its existing tickets will fail with `UNRECOGNIZED`.
+- Once the longest `ttl` plus `clockTolerance` has elapsed, remove the old key.
+- If a secret is compromised, remove it immediately—do **not** silently re-seal its tickets onto a new key, or forged tickets will become legitimate.
+- Every ticket derives fresh per-ticket keys from a 24-byte random nonce, so normal usage volume alone does not require rotation.
 
-With more than one server, deploy the new key behind the old one first. Move it to the front when every server has it, or a server that does not know the new key rejects the new tickets.
-
-The tickets of the old key unseal until they expire. The last one expires one `ttl` after you stopped sealing with the old key. Then remove the old key. If your tickets never expire, the old key has to stay.
-
-`algorithm` takes a list in the same way. The first algorithm seals, and every one of them unseals.
-
-To move a ticket to the new key before it expires, seal its value again. `needsReseal` tells you whether a key or an algorithm other than the first sealed a ticket. It compares the start of the text and verifies nothing, so ask it only about a ticket that has unsealed:
+To proactively migrate valid tickets onto the primary key/algorithm before they expire, check `needsReseal(ticket)` **after** `unseal` succeeds:
 
 ```ts
 const value = await sealer.unseal(ticket)
 
 if (sealer.needsReseal(ticket)) {
-  const expiration = ticket.split('*')[3] // '' for a ticket that never expires
-  const left = Number(expiration) - Date.now() - 1000
-  if (!expiration) ticket = await sealer.seal(value)
-  else if (left > 0) ticket = await sealer.seal(value, { ttl: left })
+  const expiration = ticket.split('*')[3] // '' for non-expiring tickets
+  const remaining = Number(expiration) - Date.now() - 1000
+  if (!expiration) ticket = await sealer.seal(value, { ttl: 0 })
+  else if (remaining > 0) ticket = await sealer.seal(value, { ttl: remaining })
 }
 ```
 
-The fields of a ticket are joined by `*`, and the fourth is its expiration. `unseal` has authenticated it with the rest, so you can trust it. A ticket without an expiration gets the `ttl` of the sealer. For any other ticket, pass the time that is left as the `ttl`, less a second, so that the new ticket does not outlive the old one.
+If the ticket was sealed with per-call `aad`, pass the same `aad` when re-sealing.
 
-Send the new ticket to the client. If you sealed the old one with an `aad` on the call, pass the `aad` again.
+### Binding Context with `aad`
 
-### Bind a ticket with `aad`
-
-`aad`, short for additional authenticated data, binds a ticket to something outside it, such as what the ticket is for or whose it is. `unseal` needs the same `aad` again:
+Additional Authenticated Data (`aad`) cryptographically binds a ticket to external context—such as a route, tenant, or purpose—without storing that data inside the ticket. `unseal` must receive the exact same `aad` parts or it rejects with `INTEGRITY`.
 
 ```ts
-const sealer = await createSealer(key, { algorithm: 'aes-256-gcm', ttl: 60 * 60 * 1000, aad: 'invite' })
+const sealer = await createSealer(key, {
+  algorithm: 'aes-256-gcm',
+  ttl: 60 * 60 * 1000,
+  aad: 'invite',
+})
 
 const ticket = await sealer.seal({ user: 42 }, { aad: 'team-7' })
 
 await sealer.unseal(ticket, { aad: 'team-7' }) // { user: 42 }
-await sealer.unseal(ticket, { aad: 'team-8' }) // rejects with INTEGRITY
+await sealer.unseal(ticket, { aad: 'team-8' }) // rejects with IronError('INTEGRITY')
 ```
 
-The `aad` is not stored in the ticket and does not make it longer. An `aad` is text, a `Uint8Array` or a list of them, and each item is a part. The sealer's parts come first, then the parts of the call, and they form one list.
+`aad` accepts a string, a `Uint8Array`, or an array of them. Sealer-level parts are prepended before per-call parts, and part boundaries are length-prefixed (`['ab', 'c']` and `['a', 'bc']` are distinct). Passing `aad: undefined` binds nothing, so validate untrusted context values before passing them.
 
-So it makes no difference whether a part comes from the sealer or from the call. If two sealers have to stay apart, give them different keys, or a first part that differs.
+### Custom Codecs
 
-An `aad` that is `undefined` binds nothing. Check the value before you pass it.
+By default, `iron-webcrypto` uses its built-in strict JSON codec (`json`). It accepts only values that round-trip cleanly through JSON (`null`, booleans, finite numbers, strings, dense plain arrays, and plain objects; `undefined` object properties are omitted and `-0` becomes `0`). Values that `JSON.stringify` would silently coerce or drop—such as `NaN`, `Infinity`, `Date`, `Map`, class instances, sparse arrays, symbol keys, or objects with a `toJSON` method—reject with `ENCODE`.
 
-### Seal values other than JSON
-
-Without a `codec`, iron-webcrypto seals a value as JSON. The JSON codec does not take a value that JSON cannot hold: `NaN`, a `Date`, a `Map`, an instance of a class, an array with a hole, an object with `toJSON`. `seal` then rejects with `ENCODE`. A property that is `undefined` is the exception: the codec leaves it out, as `JSON.stringify` does.
-
-The JSON codec does not drop a `__proto__` property. It returns one as an ordinary property of the value. If your code merges unsealed values into other objects, drop the property first.
-
-To seal such a value, convert it first, or pass a codec. `encode` turns a value into bytes, the payload, and `decode` turns the payload back:
+To support custom types or binary formats (like CBOR or MessagePack), pass a `codec`:
 
 ```ts
 import type { Codec } from 'iron-webcrypto'
 
 const encoder = new TextEncoder()
-const decoder = new TextDecoder('utf-8', { fatal: true })
+const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
-const codec: Codec = {
-  encode: (value) => encoder.encode(JSON.stringify(value)),
+const permissiveJson: Codec = {
+  encode: (value) => {
+    const text = JSON.stringify(value)
+    if (text === undefined) throw new TypeError('Value is not JSON-serializable')
+    return encoder.encode(text)
+  },
   decode: (payload) => JSON.parse(decoder.decode(payload)),
 }
 
-const sealer = await createSealer(key, { algorithm: 'aes-256-gcm', ttl: 60 * 60 * 1000, codec })
+const sealer = await createSealer(key, {
+  algorithm: 'aes-256-gcm',
+  ttl: 60 * 60 * 1000,
+  codec: permissiveJson,
+})
 ```
 
-This codec seals what `JSON.stringify` makes of a value, so a `Date` comes back as text. It also seals `undefined`, as a ticket that does not unseal. The JSON codec is strict to keep such surprises out. To get a `Date` back as a `Date`, put the two functions of another serializer in the same places. `fatal: true` makes the decoder throw on bytes that are not UTF-8. Without it, the decoder replaces them.
+- `encode` must be synchronous and return a `Uint8Array`; `decode` may be synchronous or async and runs only on authentic, unexpired tickets.
+- Errors thrown in `encode` or `decode` are wrapped in `IronError` (`ENCODE` / `DECODE`) with the original error on `cause`.
+- The default `json` codec preserves `__proto__` as a normal own property; sanitize unsealed objects if you deep-merge them into other objects.
 
-If a codec throws, `seal` rejects with `ENCODE` and `unseal` with `DECODE`. The thrown value is the `cause`. `createSealer` does not try your codec, so a mistake in it shows only at the first `seal`.
+### Passphrases
 
-### Fit a ticket into a cookie
-
-A cookie has room for about 4,096 bytes, and its name and attributes take some of them. `maxLength` makes `seal` reject with `ENCODE` when a ticket would be longer:
-
-```ts
-const sealer = await createSealer(key, { algorithm: 'aes-256-gcm', ttl: 60 * 60 * 1000, maxLength: 4000 })
-```
-
-With `aes-256-gcm` and a `ttl`, a ticket has about 130 characters, plus four for every three bytes of the payload. It has only the characters `A-Z a-z 0-9 - _ . *`, so it needs no encoding in a cookie or in a URL.
-
-Without `maxLength`, a ticket can have up to 65,536 characters. `unseal` rejects a longer text with `MALFORMED` before it does any work on it.
-
-### Use a passphrase
-
-If a person chose the secret, use a KDF that is made for passphrases. A passphrase needs 32 bytes or more, as a random secret does:
+For human-chosen passphrases (still at least 32 bytes), use `pbkdf2-*` or `argon2*`. The passphrase KDF runs **once** during `createSealer` to derive a 32-byte master key, and fast HKDF derives per-ticket keys from it:
 
 ```ts
 const sealer = await createSealer(
   {
     secret: passphrase,
-    kdf: { name: 'pbkdf2-sha256', salt, iterations: 600_000, ticketKdf: 'hkdf-sha256' },
+    kdf: {
+      name: 'pbkdf2-sha256',
+      salt: process.env.SESSION_SALT!, // e.g. `openssl rand -base64 16`
+      iterations: 600_000, // OWASP recommendation for PBKDF2-HMAC-SHA256
+      ticketKdf: 'hkdf-sha256',
+    },
   },
   { algorithm: 'aes-256-gcm', ttl: 60 * 60 * 1000 },
 )
 ```
 
-600,000 iterations is what [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#pbkdf2) asks of PBKDF2 with SHA-256. `salt` is random and not secret, and `openssl rand -base64 16` prints one. Like the secret, it goes in as text. It has to stay the same, or the old tickets no longer unseal. `ticketKdf` is the HKDF that makes the key of each ticket from the result.
-
-The KDF runs once, in `createSealer`, and not for every ticket.
-
-Argon2 takes other numbers:
+Or with Argon2id (using [RFC 9106 §4](https://www.rfc-editor.org/rfc/rfc9106.html#section-4) parameters for memory-constrained servers—64 MiB):
 
 ```ts
 import type { Argon2Options } from 'iron-webcrypto'
 
 const kdf: Argon2Options = {
   name: 'argon2id',
-  salt,
-  memory: 65_536,
+  salt: process.env.SESSION_SALT!, // at least 8 bytes; 16 random bytes recommended
+  memory: 65_536, // KiB (64 MiB)
   passes: 3,
   parallelism: 4,
   ticketKdf: 'hkdf-sha256',
 }
 ```
 
-These are the numbers of [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106.html#section-4) for a machine with little memory. `memory` is in kibibytes, so this is 64 MiB. If the machine does not have the memory that you name, the system can kill the process before any error is thrown.
+All KDF settings are part of the key's identity. Changing `name`, `salt`, `iterations`, `memory`, `passes`, `parallelism`, or `ticketKdf` produces incompatible derived keys—treat parameter changes as a key rotation with a new `id`.
 
-If the runtime does not accept one of these values, such as an Argon2 salt under 8 bytes, `createSealer` rejects with `UNSUPPORTED`. The runtime's error is the `cause`.
+### Serverless Platforms
 
-## Algorithms and runtimes
+In serverless environments where secrets arrive per-request or cold starts are frequent, lazily initialize and cache the sealer promise at module scope:
 
-Use `aes-256-gcm` with `hkdf-sha256`. The pair runs on every runtime that the tests cover. The other names are for a system that has to follow a rule about its algorithms.
+```ts
+import { createSealer, type Sealer } from 'iron-webcrypto'
 
-An algorithm is one of these:
+let sealerPromise: Promise<Sealer> | undefined
 
-| You write                 | It means                                                          |
-| ------------------------- | ----------------------------------------------------------------- |
-| `aes-256-gcm`             | AES-GCM with a 256-bit key. Also `aes-128-gcm` and `aes-192-gcm`. |
-| `aes-256-ocb`             | AES-OCB, in the same three sizes.                                 |
-| `chacha20-poly1305`       | ChaCha20-Poly1305.                                                |
-| `aes-256-cbc+hmac-sha256` | A cipher with a MAC.                                              |
+function getSealer(env: { SESSION_SECRET: string }): Promise<Sealer> {
+  sealerPromise ??= createSealer(
+    { secret: env.SESSION_SECRET, kdf: 'hkdf-sha256' },
+    { algorithm: 'aes-256-gcm', ttl: 60 * 60 * 1000 },
+  ).catch((error) => {
+    sealerPromise = undefined
+    throw error
+  })
+  return sealerPromise
+}
+```
 
-A cipher is `aes-128`, `aes-192` or `aes-256` with `-cbc` or `-ctr`. A MAC is `kmac128`, `kmac256`, or `hmac-` with a hash. A hash is `sha1`, `sha256`, `sha384`, `sha512`, `sha3-256`, `sha3-384` or `sha3-512`.
+Avoid running PBKDF2 or Argon2 on cold starts (and note that some platforms cap PBKDF2 iterations or omit Argon2). Either use a random 32-byte secret with `hkdf-sha256`, or pre-derive the 32-byte master key offline with WebCrypto and deploy that derived key with `kdf: 'hkdf-sha256'`—both configurations produce identical tickets.
 
-A KDF is one of these:
+## Error Handling
 
-| You write       | It means                                                |
-| --------------- | ------------------------------------------------------- |
-| `hkdf-sha256`   | HKDF with a hash, for a random secret.                  |
-| `pbkdf2-sha256` | PBKDF2 with a hash, for a passphrase.                   |
-| `argon2id`      | Argon2, for a passphrase. Also `argon2i` and `argon2d`. |
+Invalid arguments throw standard `TypeError` or `RangeError` (indicating a bug in calling code). All operational failures reject with an `IronError` carrying a machine-readable `code`:
 
-Leave `sha1` to the cases where another system needs it. `hkdf-sha1` limits the strength of every ticket to 160 bits.
+| Code           | Meaning                                                                         |
+| -------------- | ------------------------------------------------------------------------------- |
+| `MALFORMED`    | Input is not a valid ticket, is non-canonical, or exceeds `maxLength`.          |
+| `UNRECOGNIZED` | Ticket references a key ID or algorithm not configured on the sealer.           |
+| `INTEGRITY`    | Authentication failed (tampered ticket, wrong secret/KDF/AAD, or crypto error). |
+| `EXPIRED`      | Authentic ticket whose expiration plus `clockTolerance` has passed.             |
+| `DECODE`       | Authentic, unexpired ticket whose payload failed codec decoding.                |
+| `ENCODE`       | Payload failed codec encoding or the sealed ticket would exceed `maxLength`.    |
+| `UNSUPPORTED`  | WebCrypto is missing or does not support a configured algorithm or KDF.         |
 
-The WebCrypto of the runtime decides which of these names work. Try your configuration on the runtime that you deploy to. If `createSealer` resolves there, the runtime has everything that you listed.
-
-Of the runtimes that the tests cover, only the newer Node.js has all of them:
-
-| Runtime                | It lacks                                                            |
-| ---------------------- | ------------------------------------------------------------------- |
-| Node.js 24.19 and 26.7 | Nothing.                                                            |
-| Deno 2.9.9             | HKDF and PBKDF2 with a SHA-3 hash.                                  |
-| Bun 1.4.5              | AES-OCB, KMAC and Argon2.                                           |
-| Node.js 22.23          | AES-OCB, ChaCha20-Poly1305, KMAC, Argon2 and everything with SHA-3. |
-
-## Errors
-
-A call rejects in one of two ways. For a wrong argument it rejects with a `TypeError` or a `RangeError`, and the fix is in your code. Every other failure is an `IronError` with a `code`:
-
-| Code           | It says                                                                                  |
-| -------------- | ---------------------------------------------------------------------------------------- |
-| `MALFORMED`    | The text is not an Fe26.3 ticket, or it is longer than `maxLength`.                      |
-| `INTEGRITY`    | The ticket did not authenticate. It was changed, or the key or the `aad` is another one. |
-| `EXPIRED`      | The ticket is authentic and past its expiration.                                         |
-| `UNRECOGNIZED` | The ticket names a key or an algorithm that the sealer does not list.                    |
-| `DECODE`       | The ticket is authentic, and the codec could not read its payload.                       |
-| `ENCODE`       | The codec did not take the value, or the ticket would be longer than `maxLength`.        |
-| `UNSUPPORTED`  | The runtime cannot do what the configuration asks.                                       |
-
-The first four codes are about the ticket. Treat the client as one without a ticket. The last three are about your code or your configuration.
-
-Around `unseal`, an `IronError` always means that this ticket did not unseal. Every other error is a mistake in the code:
+Match on `error.code` rather than `error.message` (messages on the main entry are for diagnostics and may change between releases):
 
 ```ts
 import { IronError } from 'iron-webcrypto'
@@ -283,191 +295,127 @@ if (cookie) {
     session = await sealer.unseal(cookie)
   } catch (error) {
     if (!(error instanceof IronError)) throw error
-    console.warn(error.code, error.message)
+    console.warn('Ticket rejected:', error.code)
   }
 }
 ```
 
-Answer the client in the same way for every code, and keep the code and the message for your log. Do not log the ticket. Whoever reads it there can present it. Match on `code`, because a message can change between releases. The `cause` of an error is what the codec or the runtime threw. It can hold a part of a payload, so do not send it to the client. A log that holds it holds a part of a payload too.
+- Always return the same unauthenticated response to clients regardless of `code`, and clear invalid cookies so clients stop resending them.
+- Never log raw tickets or `error.cause` where untrusted users can see them (`cause` on `ENCODE`/`DECODE` comes from your codec and may reference payload details). `INTEGRITY` never carries a `cause`.
+- Only call `unseal` when a ticket is actually present; missing cookies are normal unauthenticated traffic, not `MALFORMED` errors.
 
-The ticket itself is never a wrong argument. `unseal` rejects whatever is not a ticket with `MALFORMED`, even a value that is not text. That is why the handler calls `unseal` only for a request that has a ticket. Without the check, every request without one counts as a failure.
+## Algorithms and Runtime Support
 
-Count the failures by code. One failure and many failures usually have different causes:
+Start with **`aes-256-gcm`** and **`hkdf-sha256`**—they work everywhere and provide strong, hardware-accelerated authenticated encryption. Other algorithms are available for compliance or interoperability requirements.
 
-| Code           | One usually means                                                  | Many usually mean                                                                                      |
-| -------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `MALFORMED`    | Someone sent text that is no ticket.                               | Tickets of another format reach this sealer, such as old ones that are not routed to the legacy entry. |
-| `UNRECOGNIZED` | A ticket from another deployment.                                  | A key or an algorithm was removed while its tickets are still out.                                     |
-| `INTEGRITY`    | A forged or changed ticket, or one that is bound to another `aad`. | Different secrets under one id, or an `aad` that the two sides build differently.                      |
-| `EXPIRED`      | The user came back late.                                           | A clock that is off.                                                                                   |
-| `DECODE`       | The codec changed.                                                 | The same. The cause is always in your code.                                                            |
+- **AEADs:** `aes-128-gcm`, `aes-192-gcm`, `aes-256-gcm`, `aes-128-ocb`, `aes-192-ocb`, `aes-256-ocb`, `chacha20-poly1305`
+- **Encrypt-then-MAC (`<cipher>+<mac>`):**
+  - Ciphers: `aes-128-ctr`, `aes-192-ctr`, `aes-256-ctr`, `aes-128-cbc`, `aes-192-cbc`, `aes-256-cbc`
+  - MACs: `hmac-<hash>`, `kmac128`, `kmac256`
+- **KDFs:** `hkdf-<hash>`, `pbkdf2-<hash>`, `argon2d`, `argon2i`, `argon2id`
+- **Hashes (`<hash>`):** `sha1` (legacy interop only), `sha256`, `sha384`, `sha512`, `sha3-256`, `sha3-384`, `sha3-512`
 
-## Security
+WebCrypto algorithm coverage varies across runtimes. Because `createSealer` self-tests every configured KDF and algorithm, unsupported choices fail fast with `IronError('UNSUPPORTED')`:
 
-Fe26.3 has not had an independent security review.
+| Runtime            | Unsupported Primitives                                                                                                       |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| Node.js 24 & 26    | None (full support)                                                                                                          |
+| Deno 2.9           | HKDF and PBKDF2 with SHA-3 hashes                                                                                            |
+| Bun 1.4            | AES-OCB, KMAC, and Argon2                                                                                                    |
+| Node.js 22         | AES-OCB, ChaCha20-Poly1305, KMAC, Argon2, and all SHA-3 primitives                                                           |
+| Cloudflare Workers | Same as Node.js 22 (PBKDF2 capped at 100,000 iterations; ChaCha20-Poly1305 available via `webcrypto_modern_algorithms` flag) |
 
-[SECURITY.md](SECURITY.md) says what a ticket protects and what it does not, what the package trusts, what an error can show, and how to report a problem. [SPEC.md](SPEC.md) describes both ticket formats and the reasoning behind them.
+## Legacy Entry (`Fe26.2`)
 
-## The legacy entry
-
-`iron-webcrypto/legacy` is the legacy entry. It seals and unseals Fe26.2 tickets, for tickets that are already out. For new ones, use `createSealer`.
+`iron-webcrypto/legacy` seals and unseals **Fe26.2** tickets interoperably with [`@hapi/iron`](https://github.com/hapijs/iron) and `iron-webcrypto` v1/v2. Use it to read existing tickets during migration; prefer `createSealer` for new tickets.
 
 ```ts
 import { defaults, seal, unseal } from 'iron-webcrypto/legacy'
 
-const ticket = await seal({ user: 42 }, password, defaults) // 'Fe26.2**3d2b02895d7bf4dc997cc4532909cfd7...'
+const password = process.env.LEGACY_PASSWORD! // at least 32 characters
+const ticket = await seal({ user: 42 }, password, defaults)
 const value = await unseal(ticket, password, defaults) // { user: 42 }
 ```
 
-A password is text of 32 characters or more. `defaults` runs PBKDF2 with one iteration, which adds nothing to a weak password, so the password has to be random.
-
-Sealing has two steps, encryption and integrity. The integrity step is an HMAC over the rest of the ticket. A password can also be a `Uint8Array`, and the legacy entry then uses its bytes as the raw key of a step. For encryption, the `Uint8Array` needs the exact size of the key, which is 32 bytes for `aes-256-cbc` and 16 for `aes-128-ctr`. For integrity, it needs 32 bytes or more.
-
-To rotate passwords, `seal` takes a password with an id, and `unseal` takes a set of passwords by id. For a ticket without an id, `unseal` uses the password under `default`:
+For password rotation, pass `{ id, secret }` to `seal` and a key-ID map (`default` handles tickets without an ID) to `unseal`:
 
 ```ts
 const ticket = await seal({ user: 42 }, { id: 'k2', secret: newPassword }, defaults)
 const value = await unseal(ticket, { default: oldPassword, k2: newPassword }, defaults)
 ```
 
-`unseal` reads any object as such a set, so the `{ id, secret }` object of `seal` does not work there. To give each step a password of its own, pass `encryption` and `integrity` instead of `secret`.
+> **Important:** `unseal` treats every plain object as a `{ [id]: password }` map—never pass a `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal`. See [SECURITY.md](SECURITY.md) for details.
 
-`defaults` holds the options as `@hapi/iron` has them:
-
-| Option                    | What it does                                                                              |
-| ------------------------- | ----------------------------------------------------------------------------------------- |
-| `encryption`, `integrity` | The two steps. Each has an `algorithm`, `saltBits`, `iterations` and `minPasswordlength`. |
-| `algorithm`               | `aes-256-cbc` or `aes-128-ctr` for encryption, `sha256` for integrity.                    |
-| `saltBits`                | The size of the random salt for a text password. In `defaults`, 256.                      |
-| `iterations`              | The PBKDF2 iterations for a text password. In `defaults`, 1.                              |
-| `minPasswordlength`       | The shortest text password that is accepted. In `defaults`, 32.                           |
-| `ttl`                     | The lifetime of a ticket in milliseconds. In `defaults`, 0, which is no expiration.       |
-| `timestampSkewSec`        | How many seconds past its expiration a ticket still unseals. In `defaults`, 60.           |
-| `localtimeOffsetMsec`     | Milliseconds that are added to the clock. In `defaults`, 0.                               |
-
-Two more options are not in `defaults`. `encode` and `decode` are functions from a value to text and back, and they replace the JSON codec.
-
-`defaults` is frozen. Copy it to change an option, and copy the step as well when the option is inside one:
+Customize `defaults` (which is deeply frozen) by spreading both the top-level object and any nested `encryption` or `integrity` step:
 
 ```ts
-const options = { ...defaults, ttl: 60 * 60 * 1000 }
-const slower = { ...defaults, encryption: { ...defaults.encryption, iterations: 10_000 } }
+const options = {
+  ...defaults,
+  ttl: 60 * 60 * 1000,
+  encryption: { ...defaults.encryption, iterations: 10_000 },
+}
 ```
 
-The legacy entry has the codes that [Errors](#errors) lists, and it keeps the messages of the older versions. An expired ticket, for example, rejects with the code `EXPIRED` and the message `Expired seal`. Before you log a message, read [what a failure shows](SECURITY.md#what-a-failure-shows).
+Key caveats compared to `createSealer`:
+
+- `Fe26.2` has no `aad` and no built-in `maxLength`—bound untrusted ticket length before calling `unseal`.
+- `defaults` uses 1 PBKDF2 iteration, so string passwords must be high-entropy random strings.
+- Tickets do not embed cipher or iteration settings; `unseal` must receive the same options used to `seal`.
+- Raw `Uint8Array` encryption key buffers must match the exact cipher key length (32 bytes for `aes-256-cbc`, 16 bytes for `aes-128-ctr`); integrity buffers must be at least 32 bytes.
+- Error messages preserve `@hapi/iron` wording for consumers matching on message strings, while also exposing `IronError.code`.
 
 ## Migration
 
-`@hapi/iron`, version 1 and version 2 all seal Fe26.2 tickets. The legacy entry unseals their tickets, and they unseal what it seals. So you can move in two stages, and the second can wait. First change the import to `iron-webcrypto/legacy`. Then move to Fe26.3 when it suits you.
+### Step 1: Upgrade to `iron-webcrypto/legacy`
 
-This section compares with `@hapi/iron` 7.0.1, with version 1.2.1 and with version 2.0.0. [CHANGELOG.md](CHANGELOG.md) lists the changes of every release.
+Your existing Fe26.2 tickets continue to unseal without any format change.
 
-### From version 2
+- **From `iron-webcrypto` v1:** Change the import to `iron-webcrypto/legacy` and remove the leading `crypto` argument from `seal` and `unseal`.
+- **From `iron-webcrypto` v2:** Change the import from `iron-webcrypto` to `iron-webcrypto/legacy`.
+- **From `@hapi/iron`:** Replace `@hapi/iron` with `iron-webcrypto/legacy`. Note that errors are `IronError` (not Boom errors), `defaults` is frozen, `seal` uses strict JSON by default (pass `encode: JSON.stringify` for permissive serialization), and `__proto__` is preserved as an own property (pass a custom `decode` such as [`@hapi/bourne`](https://github.com/hapijs/bourne)'s `parse` if you want to reject it).
 
-```diff
-- import * as Iron from 'iron-webcrypto'
-+ import * as Iron from 'iron-webcrypto/legacy'
-```
+Behavioral improvements shared across all upgrades into v3's legacy entry:
 
-`seal`, `unseal` and `defaults` take what they took. [What changed for everyone](#what-changed-for-everyone) applies, and two things more.
+- `unseal` authenticates the HMAC **before** checking expiration.
+- Options (`ttl`, `iterations`, `timestampSkewSec`, `saltBits`, `minPasswordlength`) are strictly validated.
+- Password map lookups consult only own properties, and `id` must be a string.
+- Raw encryption key buffers enforce exact key length (v1/v2 silently accepted oversized buffers for `aes-128-ctr`, upgrading them to AES-192/256).
+- Leading UTF-8 BOMs are no longer stripped silently.
+- Low-level internal exports (`encrypt`, `decrypt`, `generateKey`, `hmacWithPassword`, `clone`, `randomBits`, `algorithms`, `macPrefix`, `macFormatVersion`) have been removed.
 
-A `Uint8Array` for encryption needs the exact size of the key. Versions 1 and 2 took a longer one for `aes-128-ctr` and then encrypted with AES-256, which `@hapi/iron` cannot unseal. Version 3 rejects such a key, so it does not unseal those tickets either. If you have them, seal them again under version 2 before you upgrade, with 16 bytes for `encryption` and 32 bytes for `integrity`. Or let them expire.
+### Step 2: Migrate to `Fe26.3`
 
-If a payload starts with a byte-order mark, `unseal` no longer drops the mark. Versions 1 and 2 dropped it. Such a payload is rare. It now reaches your `decode` with the mark, and without a `decode`, `unseal` rejects with `Failed parsing sealed object JSON`.
-
-### From version 1
-
-Version 1 took the WebCrypto implementation as its first argument. Since version 2, the package uses the global `crypto`, so drop the argument:
-
-```diff
-- import * as Iron from 'iron-webcrypto'
-+ import * as Iron from 'iron-webcrypto/legacy'
-
-- const ticket = await Iron.seal(crypto, value, password, Iron.defaults)
-+ const ticket = await Iron.seal(value, password, Iron.defaults)
-
-- const value = await Iron.unseal(crypto, ticket, password, Iron.defaults)
-+ const value = await Iron.unseal(ticket, password, Iron.defaults)
-```
-
-Version 2 brought three more changes, and they still hold. The package is ESM only, where version 1 also shipped CommonJS. `defaults` is frozen, so copy it to change an option, as [The legacy entry](#the-legacy-entry) shows. And `seal` takes strict JSON only. Version 1 used `JSON.stringify`, which silently turns `NaN` into `null` and a `Date` into text. Version 3 rejects such a value with `Data is not JSON serializable`. To seal as before, pass `encode: JSON.stringify` in the options.
-
-Four helpers are gone: `base64urlEncode`, `base64urlDecode`, `stringToBuffer` and `bufferToString`. The type `RawPassword` is gone too, and `password.Hash[string]` is the same type. On Deno, import `npm:iron-webcrypto/legacy` instead of `https://deno.land/x/iron`.
-
-Then go on with [From version 2](#from-version-2).
-
-### From `@hapi/iron`
-
-```diff
-- const Iron = require('@hapi/iron')
-+ import * as Iron from 'iron-webcrypto/legacy'
-```
-
-`seal` and `unseal`, the options and the password forms are those of `@hapi/iron`, and its tickets unseal as they are. [What changed for everyone](#what-changed-for-everyone) applies, and five things more:
-
-- The package is ESM only and runs on WebCrypto, without `node:crypto` and without `Buffer`. A raw key can be any `Uint8Array`. A `Buffer` is one, so it still works.
-- An error is not a Boom error. It has no `isBoom` and no `output`. Two messages differ as well. A value that does not seal is `Data is not JSON serializable`, and a ticket without an id that finds no password is `Cannot find password: default`.
-- `defaults` is frozen. Copy it to change an option, as [The legacy entry](#the-legacy-entry) shows.
-- `seal` takes strict JSON only, as [From version 1](#from-version-1) describes. With `encode: JSON.stringify` it seals as `@hapi/iron` does.
-- A payload with a `__proto__` property unseals, with the property as an ordinary one. `@hapi/iron` rejects such a payload. To reject it as `@hapi/iron` does, pass a `decode` that throws on the property, such as the `parse` of [`@hapi/bourne`](https://github.com/hapijs/bourne).
-
-### What changed for everyone
-
-- A failure is an `IronError` with a `code`, or a `TypeError` or a `RangeError` for a wrong argument. Before, it was a plain `Error`, or a Boom error in `@hapi/iron`. The messages stay, with one exception: `Failed parsing sealed object JSON` no longer ends with the message of the parser. Version 1 threw the error of the parser itself.
-- `unseal` checks the HMAC before the expiration. For a ticket that was changed and has also expired, it rejects with `Bad hmac value`. Before, the message was `Expired seal`.
-- `seal` and `unseal` check every option that they use. `ttl` has to be a whole number that is not negative, and `iterations` a whole number. `unseal` needs `timestampSkewSec`. Without it, the older versions unsealed expired tickets. If you pass `defaults` or a copy of it, nothing changes for you.
-- `seal` ignores `salt` and `iv` inside `encryption` and `integrity`, and for a text password it always needs `saltBits`. Before, `salt` and `iv` replaced the random salt and the random IV of a ticket.
-
-These exports are gone. The legacy entry works on whole tickets only:
-
-| Before                                                  | Instead                                                             |
-| ------------------------------------------------------- | ------------------------------------------------------------------- |
-| `encrypt`, `decrypt`, `generateKey`, `hmacWithPassword` | Gone. Nothing replaces them.                                        |
-| `algorithms`, `macPrefix`, `macFormatVersion`           | Gone. An Fe26.2 ticket starts with `Fe26.2*`.                       |
-| `clone(defaults)`, in versions 1 and 2                  | A copy with spread, as [The legacy entry](#the-legacy-entry) shows. |
-| `randomBits(bits)`, in versions 1 and 2                 | `crypto.getRandomValues(new Uint8Array(Math.ceil(bits / 8)))`       |
-| The types of those functions                            | Gone with them.                                                     |
-
-### Move to Fe26.3
-
-Fe26.3 gives you three things:
-
-- With a text password, a ticket is about 100 characters shorter.
-- A KDF for passphrases runs once, when you create the sealer. The PBKDF2 of Fe26.2 runs twice for every `seal` and twice for every `unseal`.
-- You can bind a ticket with `aad`.
-
-Create a sealer next to the legacy calls, and give it a secret of its own. Then the old password can go when the legacy calls go. An Fe26.2 ticket starts with `Fe26.2*`, so the start of a ticket shows which function unseals it:
+Run a `Fe26.3` sealer alongside legacy `unseal`, routing by prefix (`Fe26.2*` vs `Fe26.3*`):
 
 ```ts
-import { defaults, unseal } from 'iron-webcrypto/legacy'
+import { defaults, unseal as unsealLegacy } from 'iron-webcrypto/legacy'
 
 let value: unknown
 
-if (ticket.startsWith('Fe26.2*')) {
-  value = await unseal(ticket, passwords, defaults)
+if (ticket.length <= 65_536 && ticket.startsWith('Fe26.2*')) {
+  value = await unsealLegacy(ticket, legacyPasswords, defaults)
 
-  const expiration = ticket.split('*')[5] // '' for a ticket that never expires
-  const left = Number(expiration) - Date.now() - 1000
-  if (!expiration) ticket = await sealer.seal(value)
-  else if (left > 0) ticket = await sealer.seal(value, { ttl: left })
+  const expiration = ticket.split('*')[5]
+  const remaining = Number(expiration) - Date.now() - 1000
+  if (!expiration) ticket = await sealer.seal(value, { ttl: 0 })
+  else if (remaining > 0) ticket = await sealer.seal(value, { ttl: remaining })
 } else {
   value = await sealer.unseal(ticket)
 }
 ```
 
-The second half of the first branch moves the ticket to Fe26.3, as [Rotate keys](#rotate-keys) does for a key. In an Fe26.2 ticket the expiration is the sixth field, and the HMAC covers it. Send the new ticket to the client.
+For multi-server deployments, deploy support for reading both formats first, then switch sealing to `sealer.seal` once all instances can unseal `Fe26.3`. Remove `iron-webcrypto/legacy` once old tickets expire.
 
-With more than one server, deploy this code first, and seal new tickets with the sealer only when every server has it. An older server does not unseal an Fe26.3 ticket.
+## Documentation
 
-When the last Fe26.2 ticket has expired, remove the legacy calls. A ticket that was sealed with `defaults` never expires, so for those you decide how long the legacy calls stay.
+- [SPEC.md](SPEC.md) — Formal, language-agnostic specification for `Fe26.3` and `Fe26.2`, including test vectors.
+- [SECURITY.md](SECURITY.md) — Threat model, security properties, and vulnerability disclosure policy.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Architecture, conventions, testing, and release workflow.
+- [CHANGELOG.md](CHANGELOG.md) — Release history.
 
-## Development
+## Credits & License
 
-[CONTRIBUTING.md](CONTRIBUTING.md) says how the code is laid out, how to run the checks and how a release goes.
-
-## Credits
-
-iron-webcrypto began as a port of `@hapi/iron` to WebCrypto. The Fe26.2 format, and the functions and messages of the legacy entry, are the work of its authors:
+`iron-webcrypto` originated as a WebCrypto port of [`@hapi/iron`](https://github.com/hapijs/iron). The `Fe26.2` format and legacy error messages are derived from `@hapi/iron`:
 
 ```text
 @hapi/iron
@@ -477,7 +425,7 @@ iron-webcrypto began as a port of `@hapi/iron` to WebCrypto. The Fe26.2 format, 
     https://cdn.jsdelivr.net/npm/@hapi/iron@7.0.1/LICENSE.md
 ```
 
-iron-webcrypto is MIT licensed. See [LICENSE.md](LICENSE.md).
+Licensed under the MIT License. See [LICENSE.md](LICENSE.md).
 
 ## Sponsors
 

@@ -15,7 +15,7 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "key id, ttl, and 2 iterations",
+    "name": "key id, ttl and 2 iterations",
     "sealedBy": "@hapi/iron 7.0.1",
     "password": { "k1": "some_not_random_password_that_is_also_long_enough" },
     "options": { "encryption": { "iterations": 2 }, "integrity": { "iterations": 2 } },
@@ -24,14 +24,14 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "single raw key buffer",
+    "name": "key buffer",
     "sealedBy": "@hapi/iron 7.0.1",
     "password": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
     "ticket": "Fe26.2***1ZUiwehX6BUsEuWnFmBeow*5vzHbvrlwmeuaGLM8O-AyAaXDAHN5EPeR2nLcfZ5-gFFv7WfbjXrl-xoh0lsZ9OX***L1s_wTv3d6kL8cMOd2W3aQWJenc_cBtO_5Hq1xqdNKE",
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "separate key buffers with id and aes-128-ctr",
+    "name": "two key buffers, id and aes-128-ctr",
     "sealedBy": "@hapi/iron 7.0.1",
     "password": {
       "k2": {
@@ -44,7 +44,7 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "text encryption password and raw integrity key",
+    "name": "text for encryption and key buffer for integrity",
     "sealedBy": "@hapi/iron 7.0.1",
     "password": {
       "default": {
@@ -56,7 +56,7 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "64-byte raw integrity key",
+    "name": "key buffer of 64 bytes for integrity",
     "sealedBy": "@hapi/iron 7.0.1",
     "password": {
       "default": {
@@ -70,14 +70,14 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "non-ASCII salts",
+    "name": "salts outside ASCII",
     "sealedBy": "@hapi/iron 7.0.1",
     "password": "some_not_random_password_that_is_also_long_enough",
     "ticket": "Fe26.2**été*0Ec9OmOi11sj9qbUdFwujw*cdPM6Qh-ygQIk8fc9f95fbopH5uOi6sKDVgsMoFNXAy-RacIstaDiT5URNqB82l5**雪*a0XxOCAplWXcAjb2Xcz4-YMRIISRmoLrlxqr-Ini5xU",
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "expiration above MAX_SAFE_INTEGER",
+    "name": "expiration above 2^53",
     "sealedBy": "@hapi/iron 7.0.1",
     "password": "some_not_random_password_that_is_also_long_enough",
     "ticket": "Fe26.2**b76d40a59662ae188cb38cf7e0e03a4776fc42d53941c64005a483dc8bbb1d3c*HL7QNDRy-KinbjDwbNVHMQ*12hVgpqZ2iqhqxLW1iGACXFcn3fVBYc-5OdkXAaMizT5I2nLZV5kwIoSGczwSMot*9008996194353328*12f9a009b6404544179a7b5efc48a5e3e2f716c52ff3ed2e907337d04451f648*xN5_HbKBFkCFJtBWhAWdPxgbP_slFukm-fKjkM4vLGI",
@@ -99,7 +99,7 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "key id, ttl, and 2 iterations",
+    "name": "key id, ttl and 2 iterations",
     "sealedBy": "iron-webcrypto 2.0.0",
     "password": { "k1": "some_not_random_password_that_is_also_long_enough" },
     "options": { "encryption": { "iterations": 2 }, "integrity": { "iterations": 2 } },
@@ -108,14 +108,14 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "single raw key buffer",
+    "name": "key buffer",
     "sealedBy": "iron-webcrypto 2.0.0",
     "password": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
     "ticket": "Fe26.2***vLfrUInfeUJPm0FUa10q0Q*gx2N6dQIkLJqW0qznGODO0puaEFpid_32rRWfqE4G7Ht2NNCiuuDdpElxfvjWj_o***lQbakpOXGpeV_kr9ste_n_dNMaoXth1Yqt1WyWnr2ww",
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "separate key buffers with id and aes-128-ctr",
+    "name": "two key buffers, id and aes-128-ctr",
     "sealedBy": "iron-webcrypto 2.0.0",
     "password": {
       "k2": {
@@ -128,7 +128,7 @@
     "value": { "a": 1, "b": 2, "c": [3, 4, 5], "d": { "e": "f" } }
   },
   {
-    "name": "text encryption password and raw integrity key",
+    "name": "text for encryption and key buffer for integrity",
     "sealedBy": "iron-webcrypto 2.0.0",
     "password": {
       "default": {

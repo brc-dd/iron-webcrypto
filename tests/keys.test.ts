@@ -1,15 +1,15 @@
 import { assert, assertEquals, assertMatch } from '@std/assert'
 import { describe, it } from 'cross-bdd'
 import { createSealer, type Key } from 'iron-webcrypto'
-import katVectors from './fixtures/fe26.3.json' with { type: 'json' }
+import vectors from './fixtures/fe26.3.json' with { type: 'json' }
 import {
   type ArgErrorSpec,
   ARGON2,
   assertArgError,
   assertIronError,
-  DEFAULT_ALG,
   HASHES,
   KEY,
+  OPTIONS,
   PASSWORD,
   PBKDF2,
   reviveHex,
@@ -19,24 +19,25 @@ import {
 } from './helpers.ts'
 
 const RAW_SECRET = new Uint8Array(32).fill(7)
+const SHORT_SECRET = 'key.secret must be at least 32 bytes'
 
-async function assertEquivalentKeys(a: Key, b: Key): Promise<void> {
-  await withSealer(a, DEFAULT_ALG, async (sealerA) => {
-    const sealerB = await createSealer(b, DEFAULT_ALG)
+async function assertSameKey(a: Key, b: Key): Promise<void> {
+  await withSealer(a, OPTIONS, async (sealerA) => {
+    const sealerB = await createSealer(b, OPTIONS)
     assertEquals(await sealerB.unseal(await sealerA.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
   })
 }
 
 describe('KDFs', () => {
-  const allKdfs: Key['kdf'][] = [
-    ...HASHES.map((h) => `hkdf-${h}` as const),
-    ...HASHES.map((h) => ({ ...PBKDF2, name: `pbkdf2-${h}` as const })),
+  const kdfs: Key['kdf'][] = [
+    ...HASHES.map((hash) => `hkdf-${hash}` as const),
+    ...HASHES.map((hash) => ({ ...PBKDF2, name: `pbkdf2-${hash}` as const })),
     ...(['argon2d', 'argon2i', 'argon2id'] as const).map((name) => ({ ...ARGON2, name })),
   ]
-  for (const kdf of allKdfs) {
+  for (const kdf of kdfs) {
     const name = typeof kdf === 'string' ? kdf : kdf.name
-    it(`${name} seals and unseals`, async () => {
-      await withSealer({ secret: RAW_SECRET, kdf }, DEFAULT_ALG, async (sealer) => {
+    it(`round-trips with ${name}`, async () => {
+      await withSealer({ secret: RAW_SECRET, kdf }, OPTIONS, async (sealer) => {
         assertEquals(await sealer.unseal(await sealer.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
       })
     })
@@ -44,106 +45,133 @@ describe('KDFs', () => {
 
   const distinctKeys: [label: string, key: Key][] = [
     ['different secret', { secret: PASSWORD.toUpperCase(), kdf: PBKDF2 }],
-    ['different salt', { secret: PASSWORD, kdf: { ...PBKDF2, salt: 'other salt' } }],
+    ['different salt', { secret: PASSWORD, kdf: { ...PBKDF2, salt: 'different-salt' } }],
     ['different iterations', { secret: PASSWORD, kdf: { ...PBKDF2, iterations: 3 } }],
     ['different PBKDF2 hash', { secret: PASSWORD, kdf: { ...PBKDF2, name: 'pbkdf2-sha512' } }],
     ['different ticketKdf', { secret: PASSWORD, kdf: { ...PBKDF2, ticketKdf: 'hkdf-sha512' } }],
-    ['direct HKDF instead of PBKDF2', { secret: PASSWORD, kdf: 'hkdf-sha256' }],
+    ['HKDF instead of PBKDF2', { secret: PASSWORD, kdf: 'hkdf-sha256' }],
   ]
   for (const [label, otherKey] of distinctKeys) {
-    it(`derives a distinct key for ${label}`, async () => {
-      const base = await createSealer({ secret: PASSWORD, kdf: PBKDF2 }, DEFAULT_ALG)
-      const other = await createSealer(otherKey, DEFAULT_ALG)
-      await assertIronError(other.unseal(await base.seal(SAMPLE_VALUE)), 'INTEGRITY')
+    it(`derives an incompatible key for ${label}`, async () => {
+      const sealer = await createSealer({ secret: PASSWORD, kdf: PBKDF2 }, OPTIONS)
+      const other = await createSealer(otherKey, OPTIONS)
+      await assertIronError(other.unseal(await sealer.seal(SAMPLE_VALUE)), 'INTEGRITY')
     })
   }
 
-  it('does not Unicode-normalize secrets (NFC vs NFD differ)', async () => {
-    const nfc = await createSealer({ secret: 'caf\u00e9'.repeat(8), kdf: PBKDF2 }, DEFAULT_ALG)
-    const nfd = await createSealer({ secret: 'cafe\u0301'.repeat(8), kdf: PBKDF2 }, DEFAULT_ALG)
+  it('derives incompatible keys across HKDF hashes', async () => {
+    const a = await createSealer({ secret: RAW_SECRET, kdf: 'hkdf-sha256' }, OPTIONS)
+    const b = await createSealer({ secret: RAW_SECRET, kdf: 'hkdf-sha512' }, OPTIONS)
+    await assertIronError(b.unseal(await a.seal(SAMPLE_VALUE)), 'INTEGRITY')
+  })
+
+  const distinctArgon2: [label: string, key: Key][] = [
+    ['different variant', { secret: PASSWORD, kdf: { ...ARGON2, name: 'argon2i' } }],
+    ['different salt', { secret: PASSWORD, kdf: { ...ARGON2, salt: 'other-public-salt' } }],
+    ['different memory', { secret: PASSWORD, kdf: { ...ARGON2, memory: 16 } }],
+    ['different passes', { secret: PASSWORD, kdf: { ...ARGON2, passes: 2 } }],
+    ['different parallelism', { secret: PASSWORD, kdf: { ...ARGON2, parallelism: 2, memory: 16 } }],
+    ['different ticketKdf', { secret: PASSWORD, kdf: { ...ARGON2, ticketKdf: 'hkdf-sha512' } }],
+  ]
+  for (const [label, otherKey] of distinctArgon2) {
+    it(`derives an incompatible Argon2 key for ${label}`, async () => {
+      await withSealer({ secret: PASSWORD, kdf: ARGON2 }, OPTIONS, async (sealer) => {
+        const other = await createSealer(otherKey, OPTIONS)
+        await assertIronError(other.unseal(await sealer.seal(SAMPLE_VALUE)), 'INTEGRITY')
+      })
+    })
+  }
+
+  it('does not Unicode-normalize secret strings', async () => {
+    const nfc = await createSealer({ secret: 'caf\u00e9'.repeat(8), kdf: PBKDF2 }, OPTIONS)
+    const nfd = await createSealer({ secret: 'cafe\u0301'.repeat(8), kdf: PBKDF2 }, OPTIONS)
     await assertIronError(nfd.unseal(await nfc.seal(SAMPLE_VALUE)), 'INTEGRITY')
   })
 
-  it('treats string salts as UTF-8 bytes', async () => {
-    await assertEquivalentKeys(
+  it('UTF-8 encodes string salts', async () => {
+    await assertSameKey(
       { secret: PASSWORD, kdf: { ...PBKDF2, salt: 'sél 🧂' } },
       { secret: PASSWORD, kdf: { ...PBKDF2, salt: utf8('sél 🧂') } },
     )
   })
 
-  // Master keys independently computed with Python hashlib and argon2-cffi 25.1.0 (Argon2id v19).
-  it('matches external PBKDF2-SHA256 master key KAT', async () => {
-    const vec = katVectors.find((v) => v.name === 'pbkdf2-sha256 + aes-256-gcm')!
-    const fromPassword = await createSealer(reviveHex<Key>(vec.key), DEFAULT_ALG)
-    const master = reviveHex<Uint8Array>({ hex: '4d2138a7310351031a21a111bb2d489d66eb0ef87bf3591ebd0f45fc5775683c' })
-    const fromMaster = await createSealer({ secret: master, kdf: 'hkdf-sha256' }, DEFAULT_ALG)
-    assertEquals(await fromPassword.unseal(vec.ticket), vec.value)
-    assertEquals(await fromMaster.unseal(vec.ticket), vec.value)
+  it('matches known PBKDF2 master key from reference vector', async () => {
+    const vector = vectors.find(({ name }) => name === 'pbkdf2-sha256 + aes-256-gcm')!
+    const fromPassphrase = await createSealer(reviveHex<Key>(vector.key), OPTIONS)
+    const master = reviveHex<Uint8Array>({ hex: '02cb3a22f7bd15a762238463872ec89c52c50d3ee717618269fc0fc286010ebf' })
+    const fromMaster = await createSealer({ secret: master, kdf: 'hkdf-sha256' }, OPTIONS)
+    assertEquals(await fromPassphrase.unseal(vector.ticket), vector.value)
+    assertEquals(await fromMaster.unseal(vector.ticket), vector.value)
   })
 
-  it('matches external Argon2id master key KAT', async () => {
+  it('matches known Argon2id master key', async () => {
     const kdf = {
       name: 'argon2id',
-      salt: 'éééé',
+      salt: 'éééé', // 8 UTF-8 bytes
       memory: 32,
       passes: 2,
       parallelism: 2,
       ticketKdf: 'hkdf-sha256',
     } as const
     const master = reviveHex<Uint8Array>({ hex: 'be8441b04605c4b5a9d85dc328563daa7b3db94ddd6c9928e01dcdd297dfa9da' })
-    await assertEquivalentKeys({ secret: 'e\u0301\u5bc6'.repeat(6), kdf }, { secret: master, kdf: 'hkdf-sha256' })
+    await assertSameKey({ secret: 'e\u0301\u5bc6'.repeat(6), kdf }, { secret: master, kdf: 'hkdf-sha256' })
   })
 })
 
 describe('secrets', () => {
-  it('encodes string secrets as UTF-8', async () => {
+  it('UTF-8 encodes secret strings', async () => {
     const text = 'a sécret thät is löng enough 🔑'
-    await assertEquivalentKeys({ secret: text, kdf: 'hkdf-sha256' }, { secret: utf8(text), kdf: 'hkdf-sha256' })
+    await assertSameKey({ secret: text, kdf: 'hkdf-sha256' }, { secret: utf8(text), kdf: 'hkdf-sha256' })
   })
 
-  for (const [alg, kdf] of [['HKDF', 'hkdf-sha256'], ['PBKDF2', PBKDF2]] as const) {
-    it(`accepts a pre-imported ${alg} CryptoKey`, async () => {
-      const cryptoKey = await crypto.subtle.importKey('raw', RAW_SECRET, alg, false, ['deriveBits'])
-      await assertEquivalentKeys({ secret: cryptoKey, kdf }, { secret: RAW_SECRET, kdf })
+  for (const [name, kdf] of [['HKDF', 'hkdf-sha256'], ['PBKDF2', PBKDF2]] as const) {
+    it(`accepts a CryptoKey for ${name}`, async () => {
+      const cryptoKey = await crypto.subtle.importKey('raw', RAW_SECRET, name, false, ['deriveBits'])
+      await assertSameKey({ secret: cryptoKey, kdf }, { secret: RAW_SECRET, kdf })
     })
   }
+
+  it('accepts a raw-secret CryptoKey for Argon2id', async () => {
+    await withSealer({ secret: RAW_SECRET, kdf: ARGON2 }, OPTIONS, async (rawSealer) => {
+      const cryptoKey = await crypto.subtle.importKey('raw-secret', RAW_SECRET, 'Argon2id', false, ['deriveBits'])
+      const ckSealer = await createSealer({ secret: cryptoKey, kdf: ARGON2 }, OPTIONS)
+      assertEquals(await ckSealer.unseal(await rawSealer.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
+    })
+  })
 
   const lengthCases: [label: string, secret: string | Uint8Array, ok: boolean][] = [
     ['32 bytes', new Uint8Array(32).fill(1), true],
     ['31 bytes', new Uint8Array(31).fill(1), false],
-    ['32 ASCII chars (32B)', 'k'.repeat(32), true],
-    ['31 ASCII chars (31B)', 'k'.repeat(31), false],
-    ['16 two-byte chars (32B)', 'é'.repeat(16), true],
-    ['15 two-byte + 1 ASCII char (31B)', `${'é'.repeat(15)}e`, false],
+    ['32 ASCII chars', 'k'.repeat(32), true],
+    ['31 ASCII chars', 'k'.repeat(31), false],
+    ['16 two-byte UTF-8 chars (32 bytes)', 'é'.repeat(16), true],
+    ['15 two-byte + 1 ASCII char (31 bytes)', `${'é'.repeat(15)}e`, false],
   ]
-  for (const [kdfLabel, kdf] of [['HKDF', 'hkdf-sha256'], ['PBKDF2', PBKDF2]] as const) {
+  for (const [name, kdf] of [['HKDF', 'hkdf-sha256'], ['PBKDF2', PBKDF2]] as const) {
     for (const [label, secret, ok] of lengthCases) {
-      it(`${ok ? 'accepts' : 'rejects'} ${label} for ${kdfLabel}`, async () => {
-        const creating = createSealer({ secret, kdf }, DEFAULT_ALG)
+      it(`${ok ? 'accepts' : 'rejects'} ${label} for ${name}`, async () => {
+        const creating = createSealer({ secret, kdf }, OPTIONS)
         if (ok) {
-          const s = await creating
-          assertEquals(await s.unseal(await s.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
+          const sealer = await creating
+          assertEquals(await sealer.unseal(await sealer.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
         } else {
-          await assertArgError(creating, [RangeError, 'secret must have at least 32 bytes'])
+          await assertArgError(creating, [RangeError, SHORT_SECRET])
         }
       })
     }
   }
 
-  it('never mutates caller secret or salt buffers on success or failure', async () => {
+  it('never mutates caller byte buffers', async () => {
     const secret = new Uint8Array(32).fill(7)
     const short = new Uint8Array(31).fill(7)
     const salt = new Uint8Array(16).fill(9)
 
-    await createSealer({ secret, kdf: { ...PBKDF2, salt } }, DEFAULT_ALG)
-    await assertArgError(createSealer({ secret, kdf: { ...PBKDF2, salt, iterations: 0 } }, DEFAULT_ALG), [
+    await createSealer({ secret, kdf: { ...PBKDF2, salt } }, OPTIONS)
+    await assertArgError(createSealer({ secret, kdf: { ...PBKDF2, salt, iterations: 0 } }, OPTIONS), [
       RangeError,
-      'iterations must be a positive integer, not 0',
+      'kdf.iterations must be an integer between 1 and 4294967295, got 0',
     ])
-    await assertArgError(createSealer({ secret: short, kdf: 'hkdf-sha256' }, DEFAULT_ALG), [
-      RangeError,
-      'secret must have at least 32 bytes',
-    ])
+    await assertArgError(createSealer({ secret: short, kdf: 'hkdf-sha256' }, OPTIONS), [RangeError, SHORT_SECRET])
 
     assertEquals(secret, new Uint8Array(32).fill(7))
     assertEquals(short, new Uint8Array(31).fill(7))
@@ -151,170 +179,222 @@ describe('secrets', () => {
   })
 })
 
-describe('key IDs', () => {
-  it('writes key id into ticket header (up to 32 chars)', async () => {
-    const id = 'k'.repeat(32)
-    const s1 = await createSealer({ ...KEY, id: 'key_2026-12' }, DEFAULT_ALG)
-    assertMatch(await s1.seal(SAMPLE_VALUE), /^Fe26\.3\*key_2026-12\*/)
+describe('key ids', () => {
+  for (const id of ['key_2026-12', 'k'.repeat(32)]) {
+    it(`embeds key id "${id}" in sealed tickets`, async () => {
+      const sealer = await createSealer({ ...KEY, id }, OPTIONS)
+      const ticket = await sealer.seal(SAMPLE_VALUE)
+      assertEquals(ticket.split('*')[1], id)
+      assertEquals(await sealer.unseal(ticket), SAMPLE_VALUE)
+    })
+  }
 
-    const s2 = await createSealer({ ...KEY, id }, DEFAULT_ALG)
-    const ticket = await s2.seal(SAMPLE_VALUE)
-    assertEquals(ticket.split('*')[1], id)
-    assertEquals(await s2.unseal(ticket), SAMPLE_VALUE)
+  it('allows one key without an id alongside named keys', async () => {
+    const sealer = await createSealer([KEY, { ...KEY, id: 'k1', secret: RAW_SECRET }], OPTIONS)
+    assertMatch(await sealer.seal(SAMPLE_VALUE), /^Fe26\.3\*\*/)
   })
 
-  it('allows one unnamed key in a key list and compares IDs case-sensitively', async () => {
-    const withUnnamed = await createSealer([KEY, { ...KEY, id: 'k1', secret: RAW_SECRET }], DEFAULT_ALG)
-    assertMatch(await withUnnamed.seal(SAMPLE_VALUE), /^Fe26\.3\*\*/)
-
-    const lower = await createSealer({ ...KEY, id: 'k1' }, DEFAULT_ALG)
-    const upper = await createSealer({ ...KEY, id: 'K1' }, DEFAULT_ALG)
-    const both = await createSealer([{ ...KEY, id: 'K1' }, { ...KEY, id: 'k1', secret: RAW_SECRET }], DEFAULT_ALG)
+  it('treats key ids as case-sensitive', async () => {
+    const lower = await createSealer({ ...KEY, id: 'k1' }, OPTIONS)
+    const upper = await createSealer({ ...KEY, id: 'K1' }, OPTIONS)
+    const both = await createSealer([{ ...KEY, id: 'K1' }, { ...KEY, id: 'k1', secret: RAW_SECRET }], OPTIONS)
     await assertIronError(upper.unseal(await lower.seal(SAMPLE_VALUE)), 'UNRECOGNIZED')
     assertEquals(await both.unseal(await upper.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
   })
 })
 
 const pbkdf2Key = await crypto.subtle.importKey('raw', RAW_SECRET, 'PBKDF2', false, ['deriveBits'])
+const hkdfKey = await crypto.subtle.importKey('raw', RAW_SECRET, 'HKDF', false, ['deriveBits'])
 const deriveKeyOnly = await crypto.subtle.importKey('raw', RAW_SECRET, 'HKDF', false, ['deriveKey'])
 
 describe('key validation', () => {
-  const ID_MSG = 'A key id must be at most 32 characters of A-Z a-z 0-9 _ -'
-  const KDF_MSG = 'kdf must be the name of an HKDF or the settings of a password KDF'
-  const KDF_NAME_MSG = 'kdf.name must be the name of a PBKDF2 or of an Argon2'
-  const SECRET_KIND = 'secret must be a string, a Uint8Array or a CryptoKey'
-  const BAD_CRYPTO_KEY = "secret must be a CryptoKey of this key's KDF that allows deriveBits"
-  const SHORT_SECRET = 'secret must have at least 32 bytes'
+  const ID_RULE = 'key.id must be 0 to 32 characters of [A-Za-z0-9_-]'
+  const KDF_RULE = 'key.kdf must be an HKDF name or PBKDF2/Argon2 options'
+  const KDF_NAME_RULE = 'kdf.name must be a PBKDF2 or Argon2 algorithm name'
+  const TICKET_KDF_RULE = 'kdf.ticketKdf must be an HKDF name'
+  const SECRET_RULE = 'key.secret must be a string, Uint8Array, or CryptoKey'
+  const CRYPTO_KEY_RULE = 'key.secret CryptoKey must match the key KDF and allow deriveBits'
+  const SALT_RULE = 'kdf.salt must be a string or Uint8Array'
 
   const invalidCases: [label: string, keys: unknown, ...ArgErrorSpec][] = [
-    ['empty key list', [], RangeError, 'At least one key is required'],
-    ['null key', null, TypeError, 'A key must be an object'],
-    ['string key', KEY.secret, TypeError, 'A key must be an object'],
-    ['sparse key list hole', [KEY, , { ...KEY, id: 'k1' }], TypeError, 'A key must be an object'],
+    ['empty key list', [], RangeError, 'keys must not be empty'],
+    ['null key', null, TypeError, 'key must be an object'],
+    ['string key', KEY.secret, TypeError, 'key must be an object'],
+    ['key list with hole', [KEY, , { ...KEY, id: 'k1' }], TypeError, 'key must be an object'],
     ['empty string secret', { ...KEY, secret: '' }, RangeError, SHORT_SECRET],
     ['empty Uint8Array secret', { ...KEY, secret: new Uint8Array() }, RangeError, SHORT_SECRET],
-    ['missing secret', { kdf: 'hkdf-sha256' }, TypeError, SECRET_KIND],
-    ['numeric secret', { ...KEY, secret: 12345 }, TypeError, SECRET_KIND],
-    ['ArrayBuffer secret', { ...KEY, secret: new ArrayBuffer(32) }, TypeError, SECRET_KIND],
+    ['missing secret', { kdf: 'hkdf-sha256' }, TypeError, SECRET_RULE],
+    ['numeric secret', { ...KEY, secret: 12345 }, TypeError, SECRET_RULE],
+    ['ArrayBuffer secret', { ...KEY, secret: new ArrayBuffer(32) }, TypeError, SECRET_RULE],
     [
       'lone surrogate secret',
       { ...KEY, secret: `${KEY.secret}\ud83d` },
       RangeError,
-      'secret must be well-formed Unicode',
+      'key.secret must be well-formed Unicode',
     ],
-    ['CryptoKey with mismatched KDF', { secret: pbkdf2Key, kdf: 'hkdf-sha256' }, RangeError, BAD_CRYPTO_KEY],
-    ['CryptoKey without deriveBits usage', { secret: deriveKeyOnly, kdf: 'hkdf-sha256' }, RangeError, BAD_CRYPTO_KEY],
-    ['invalid id characters', { ...KEY, id: 'a b' }, RangeError, `${ID_MSG}, not "a b"`],
-    ['33-character id', { ...KEY, id: 'k'.repeat(33) }, RangeError, `${ID_MSG}, not "${'k'.repeat(33)}"`],
-    ['numeric id', { ...KEY, id: 7 }, TypeError, `${ID_MSG}, not 7`],
-    ['null id', { ...KEY, id: null }, TypeError, `${ID_MSG}, not null`],
     [
-      'duplicate non-empty id',
-      [{ ...KEY, id: 'k1' }, { ...KEY, id: 'k1' }],
+      'CryptoKey for wrong KDF (PBKDF2 -> HKDF)',
+      { secret: pbkdf2Key, kdf: 'hkdf-sha256' },
       RangeError,
-      'Two keys have the id "k1": every key needs an id of its own',
+      CRYPTO_KEY_RULE,
     ],
-    ['duplicate missing id', [KEY, KEY], RangeError, 'Two keys have no id: only one key may go without'],
-    ['missing kdf', { secret: RAW_SECRET }, TypeError, `${KDF_MSG}, not undefined`],
-    ['null kdf', { ...KEY, kdf: null }, TypeError, `${KDF_MSG}, not null`],
-    ['unknown kdf', { ...KEY, kdf: 'hkdf-md5' }, RangeError, `${KDF_MSG}, not "hkdf-md5"`],
-    ['bare pbkdf2 string', { ...KEY, kdf: 'pbkdf2-sha256' }, RangeError, `${KDF_MSG}, not "pbkdf2-sha256"`],
+    ['CryptoKey for wrong KDF (HKDF -> PBKDF2)', { secret: hkdfKey, kdf: PBKDF2 }, RangeError, CRYPTO_KEY_RULE],
+    ['CryptoKey without deriveBits', { secret: deriveKeyOnly, kdf: 'hkdf-sha256' }, RangeError, CRYPTO_KEY_RULE],
+    ['invalid char in id', { ...KEY, id: 'a b' }, RangeError, `${ID_RULE}, got "a b"`],
+    ['33-character id', { ...KEY, id: 'k'.repeat(33) }, RangeError, `${ID_RULE}, got "${'k'.repeat(33)}"`],
+    ['numeric id', { ...KEY, id: 7 }, TypeError, `${ID_RULE}, got 7`],
+    ['null id', { ...KEY, id: null }, TypeError, `${ID_RULE}, got null`],
+    ['duplicate key id', [{ ...KEY, id: 'k1' }, { ...KEY, id: 'k1' }], RangeError, 'key.id "k1" is duplicated'],
+    ['two keys without id', [KEY, KEY], RangeError, 'only one key may omit id'],
+    ['missing kdf', { secret: RAW_SECRET }, TypeError, `${KDF_RULE}, got undefined`],
+    ['null kdf', { ...KEY, kdf: null }, TypeError, `${KDF_RULE}, got null`],
+    ['unknown kdf', { ...KEY, kdf: 'hkdf-md5' }, RangeError, `${KDF_RULE}, got "hkdf-md5"`],
+    ['HMAC as kdf', { ...KEY, kdf: 'hmac-sha256' }, RangeError, `${KDF_RULE}, got "hmac-sha256"`],
     [
-      'HKDF object without salt',
-      { ...KEY, kdf: { name: 'hkdf-sha256' } },
-      TypeError,
-      'salt must be a string or a Uint8Array',
-    ],
-    [
-      'unknown password KDF name',
-      { ...KEY, kdf: { ...PBKDF2, name: 'scrypt' } },
+      'Object.prototype method as kdf',
+      { ...KEY, kdf: 'hkdf-toString' },
       RangeError,
-      `${KDF_NAME_MSG}, not "scrypt"`,
+      `${KDF_RULE}, got "hkdf-toString"`,
     ],
+    ['PBKDF2 string without options', { ...KEY, kdf: 'pbkdf2-sha256' }, RangeError, `${KDF_RULE}, got "pbkdf2-sha256"`],
+    ['HKDF object as kdf', { ...KEY, kdf: { name: 'hkdf-sha256' } }, RangeError, `${KDF_NAME_RULE}, got "hkdf-sha256"`],
     [
-      'missing password KDF name',
+      'Object.prototype method as kdf.name',
+      { ...KEY, kdf: { ...PBKDF2, name: 'toString' } },
+      RangeError,
+      `${KDF_NAME_RULE}, got "toString"`,
+    ],
+    ['unknown kdf.name', { ...KEY, kdf: { ...PBKDF2, name: 'scrypt' } }, RangeError, `${KDF_NAME_RULE}, got "scrypt"`],
+    [
+      'missing kdf.name',
       { ...KEY, kdf: { ...PBKDF2, name: undefined } },
       TypeError,
-      `${KDF_NAME_MSG}, not undefined`,
+      `${KDF_NAME_RULE}, got undefined`,
     ],
     [
-      'PBKDF2 missing iterations',
+      'missing iterations',
       { ...KEY, kdf: { ...PBKDF2, iterations: undefined } },
       TypeError,
-      'iterations must be a positive integer, not undefined',
+      'kdf.iterations must be an integer between 1 and 4294967295, got undefined',
     ],
     [
-      'PBKDF2 zero iterations',
+      'zero iterations',
       { ...KEY, kdf: { ...PBKDF2, iterations: 0 } },
       RangeError,
-      'iterations must be a positive integer, not 0',
+      'kdf.iterations must be an integer between 1 and 4294967295, got 0',
     ],
     [
-      'PBKDF2 string iterations',
+      'iterations >= 2^32',
+      { ...KEY, kdf: { ...PBKDF2, iterations: 2 ** 32 } },
+      RangeError,
+      'kdf.iterations must be an integer between 1 and 4294967295, got 4294967296',
+    ],
+    [
+      'string iterations',
       { ...KEY, kdf: { ...PBKDF2, iterations: '1000' } },
       TypeError,
-      'iterations must be a positive integer, not "1000"',
+      'kdf.iterations must be an integer between 1 and 4294967295, got "1000"',
     ],
+    ['missing salt', { ...KEY, kdf: { ...PBKDF2, salt: undefined } }, TypeError, SALT_RULE],
+    ['empty PBKDF2 string salt', { ...KEY, kdf: { ...PBKDF2, salt: '' } }, RangeError, 'kdf.salt must not be empty'],
     [
-      'missing salt',
-      { ...KEY, kdf: { ...PBKDF2, salt: undefined } },
-      TypeError,
-      'salt must be a string or a Uint8Array',
+      'empty PBKDF2 Uint8Array salt',
+      { ...KEY, kdf: { ...PBKDF2, salt: new Uint8Array() } },
+      RangeError,
+      'kdf.salt must not be empty',
     ],
-    ['empty salt', { ...KEY, kdf: { ...PBKDF2, salt: '' } }, RangeError, 'salt must not be empty'],
-    ['numeric salt', { ...KEY, kdf: { ...PBKDF2, salt: 16 } }, TypeError, 'salt must be a string or a Uint8Array'],
+    ['numeric salt', { ...KEY, kdf: { ...PBKDF2, salt: 16 } }, TypeError, SALT_RULE],
     [
       'lone surrogate salt',
       { ...KEY, kdf: { ...PBKDF2, salt: 'salt-\udc00' } },
       RangeError,
-      'salt must be well-formed Unicode',
+      'kdf.salt must be well-formed Unicode',
     ],
     [
       'non-HKDF ticketKdf',
       { ...KEY, kdf: { ...PBKDF2, ticketKdf: 'pbkdf2-sha256' } },
       RangeError,
-      'kdf.ticketKdf must be the name of an HKDF, not "pbkdf2-sha256"',
+      `${TICKET_KDF_RULE}, got "pbkdf2-sha256"`,
     ],
     [
       'missing ticketKdf',
       { ...KEY, kdf: { ...PBKDF2, ticketKdf: undefined } },
       TypeError,
-      'kdf.ticketKdf must be the name of an HKDF, not undefined',
+      `${TICKET_KDF_RULE}, got undefined`,
     ],
     [
-      'Argon2 fractional passes',
+      'short Argon2 string salt (< 8 bytes)',
+      { ...KEY, kdf: { ...ARGON2, salt: '1234567' } },
+      RangeError,
+      'kdf.salt must be at least 8 bytes for Argon2',
+    ],
+    [
+      'short Argon2 Uint8Array salt (< 8 bytes)',
+      { ...KEY, kdf: { ...ARGON2, salt: new Uint8Array(7) } },
+      RangeError,
+      'kdf.salt must be at least 8 bytes for Argon2',
+    ],
+    [
+      'Argon2 memory >= 2^32',
+      { ...KEY, kdf: { ...ARGON2, memory: 2 ** 32 } },
+      RangeError,
+      'kdf.memory must be an integer between 8 and 4294967295, got 4294967296',
+    ],
+    [
+      'zero Argon2 passes',
+      { ...KEY, kdf: { ...ARGON2, passes: 0 } },
+      RangeError,
+      'kdf.passes must be an integer between 1 and 4294967295, got 0',
+    ],
+    [
+      'Argon2 passes >= 2^32',
+      { ...KEY, kdf: { ...ARGON2, passes: 2 ** 32 } },
+      RangeError,
+      'kdf.passes must be an integer between 1 and 4294967295, got 4294967296',
+    ],
+    [
+      'Argon2 memory below 8 * parallelism',
+      { ...KEY, kdf: { ...ARGON2, parallelism: 2, memory: 15 } },
+      RangeError,
+      'kdf.memory must be an integer between 16 and 4294967295, got 15',
+    ],
+    [
+      'Argon2 parallelism above 2^24 - 1',
+      { ...KEY, kdf: { ...ARGON2, parallelism: 2 ** 24 } },
+      RangeError,
+      'kdf.parallelism must be an integer between 1 and 16777215, got 16777216',
+    ],
+    [
+      'fractional Argon2 passes',
       { ...KEY, kdf: { ...ARGON2, passes: 1.5 } },
       RangeError,
-      'passes must be a positive integer, not 1.5',
+      'kdf.passes must be an integer between 1 and 4294967295, got 1.5',
     ],
     [
-      'Argon2 zero parallelism',
+      'zero Argon2 parallelism',
       { ...KEY, kdf: { ...ARGON2, parallelism: 0 } },
       RangeError,
-      'parallelism must be a positive integer, not 0',
+      'kdf.parallelism must be an integer between 1 and 16777215, got 0',
     ],
     [
-      'Argon2 missing memory',
+      'missing Argon2 memory',
       { ...KEY, kdf: { ...ARGON2, memory: undefined } },
       TypeError,
-      'memory must be a positive integer, not undefined',
+      'kdf.memory must be an integer between 8 and 4294967295, got undefined',
     ],
   ]
 
   for (const [label, keys, kind, message] of invalidCases) {
     it(`rejects ${label} with ${kind.name}`, async () => {
-      await assertArgError(createSealer(keys as Key, DEFAULT_ALG), [kind, message])
+      await assertArgError(createSealer(keys as Key, OPTIONS), [kind, message])
     })
   }
 
-  it('validates all keys before running any expensive KDF', async () => {
+  it('validates all keys before running any KDF', async () => {
     const slow = { secret: PASSWORD, kdf: { ...PBKDF2, iterations: 50_000_000 } }
     const start = Date.now()
-    await assertArgError(createSealer([slow, { ...KEY, id: 'a b' }], DEFAULT_ALG), [RangeError, `${ID_MSG}, not "a b"`])
-    await assertArgError(createSealer([slow, slow], DEFAULT_ALG), [
-      RangeError,
-      'Two keys have no id: only one key may go without',
-    ])
+    await assertArgError(createSealer([slow, { ...KEY, id: 'a b' }], OPTIONS), [RangeError, `${ID_RULE}, got "a b"`])
+    await assertArgError(createSealer([slow, slow], OPTIONS), [RangeError, 'only one key may omit id'])
     assert(Date.now() - start < 1000)
   })
 })

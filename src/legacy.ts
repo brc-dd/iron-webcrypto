@@ -1,11 +1,14 @@
 /**
- * Seals and unseals legacy `Fe26.2` tickets, compatible with `@hapi/iron` and `iron-webcrypto` v1/v2.
+ * Legacy `Fe26.2` ticket sealing and unsealing compatible with `@hapi/iron` and `iron-webcrypto` v1/v2.
+ *
+ * Intended for reading and migrating existing `Fe26.2` tickets. For new tickets, prefer `createSealer` from
+ * `iron-webcrypto`. Error messages stay aligned with `@hapi/iron` for consumers matching on message strings.
  *
  * @example
  * ```ts
  * import { defaults, seal, unseal } from 'iron-webcrypto/legacy'
  *
- * const password = 'a password of at least 32 characters'
+ * const password = 'a-high-entropy-secret-of-at-least-32-chars'
  * const ticket = await seal({ user: 42 }, password, defaults)
  * const value = await unseal(ticket, password, defaults) // { user: 42 }
  * ```
@@ -25,61 +28,76 @@ import {
   encodeUtf8,
 } from './encoding.ts'
 import { assertWebCrypto, IronError } from './errors.ts'
-import { argError, copyBytes, formatValue, isObject, requireInt } from './validate.ts'
+import { argError, assertInt, copyBytes, formatValue, isObject, MAX_UINT32 } from './validate.ts'
 
 export { IronError, type IronErrorCode } from './errors.ts'
 
-/** Cipher algorithm supported by `Fe26.2`. */
+/** Encryption ciphers supported by `Fe26.2`. */
 export type EncryptionAlgorithm = 'aes-128-ctr' | 'aes-256-cbc'
 
-/** MAC hash algorithm supported by `Fe26.2`. */
+/** Integrity HMAC hash supported by `Fe26.2`. */
 export type IntegrityAlgorithm = 'sha256'
 
-/** Settings for either the encryption or integrity step. */
+/** Configuration for either the encryption or integrity step. PBKDF2 fields are ignored for raw key buffers. */
 export interface SealOptionsSub<
   Algorithm extends EncryptionAlgorithm | IntegrityAlgorithm = EncryptionAlgorithm | IntegrityAlgorithm,
 > {
-  /** Random salt size in bits for PBKDF2 password stretching. */
+  /** Random salt size in bits (`1` to `524_288`, rounded up to whole bytes). Used by `seal` only. */
   readonly saltBits: number
+  /** Cipher (`'aes-256-cbc'` or `'aes-128-ctr'`) or integrity hash (`'sha256'`). */
   readonly algorithm: Algorithm
-  /** PBKDF2 iteration count for text passwords. */
+  /** PBKDF2-HMAC-SHA1 iteration count (`1` to `2^32 - 1`). Runs on every `seal` and `unseal`. */
   readonly iterations: number
-  /** Minimum character length required for text passwords. */
+  /** Minimum accepted length (in UTF-16 code units) for string passwords. */
   readonly minPasswordlength: number
 }
 
-/** Configuration passed to {@link seal} and {@link unseal}. */
+/** Options for {@link seal} and {@link unseal}. Spread {@link defaults} to override individual fields. */
 export interface SealOptions {
+  /** Cipher configuration. */
   readonly encryption: SealOptionsSub<EncryptionAlgorithm>
+  /** HMAC integrity configuration. */
   readonly integrity: SealOptionsSub<IntegrityAlgorithm>
-  /** Ticket lifetime in milliseconds (`0` disables expiration). */
+  /** Ticket lifetime in milliseconds (non-negative integer; `0` disables expiration). Used by `seal` only. */
   readonly ttl: number
-  /** Grace window past expiration in seconds. */
+  /** Clock skew tolerance in seconds (any finite number). Used by `unseal` only. */
   readonly timestampSkewSec: number
   /**
-   * Offset added to `Date.now()` in milliseconds.
+   * Milliseconds added to `Date.now()` before flooring.
    * @default 0
    */
   readonly localtimeOffsetMsec?: number | undefined
-  /** Custom payload serializer. Defaults to strict JSON serialization. */
+  /** Synchronous serializer replacing the default strict JSON encoder. */
   readonly encode?: ((data: unknown) => string) | undefined
-  /** Custom payload deserializer. Defaults to `JSON.parse`. */
+  /** Deserializer (may be async) replacing the default JSON parser. Runs only after authentication and TTL checks. */
   readonly decode?: ((data: string) => unknown) | undefined
 }
 
-/** Text password (stretched via PBKDF2-SHA1) or raw key bytes. */
+/**
+ * String password (stretched with PBKDF2-HMAC-SHA1) or raw key buffer (`Uint8Array`).
+ *
+ * Raw key buffers must be exact cipher key length for encryption (`32` bytes for `aes-256-cbc`, `16` bytes for
+ * `aes-128-ctr`) and at least `32` bytes for integrity.
+ */
 export type Password = Uint8Array | string
 
+/** Structured password forms for rotation and separate encryption/integrity keys. */
 export declare namespace password {
-  /** Single password shared by encryption and integrity, with optional ticket `id`. */
+  /** Single password with an optional `[A-Za-z0-9_]` key ID written into sealed tickets. */
   type Secret = Readonly<{ id?: string | undefined; secret: Password }>
-  /** Separate encryption and integrity passwords, with optional ticket `id`. */
+  /** Separate encryption and integrity passwords with an optional `[A-Za-z0-9_]` key ID. */
   type Specific = Readonly<{ id?: string | undefined; encryption: Password; integrity: Password }>
-  /** Map of password entries keyed by ticket `id` (`default` matches tickets without an `id`). */
+  /**
+   * Map of key IDs to passwords for `unseal` (`default` handles tickets without an ID).
+   * Only own properties are consulted. Never pass a `seal` password object (`{ id, secret }`) directly to `unseal`.
+   */
   type Hash = Readonly<{ [id: string]: Password | Secret | Specific }>
 }
 
-/** Default `@hapi/iron` settings, frozen at both top and nested levels. */
+/**
+ * Frozen `@hapi/iron`-compatible default options (`aes-256-cbc`, `sha256`, 1 PBKDF2 iteration, no TTL, 60s skew).
+ * Copy with object spread to customize.
+ */
 export const defaults: SealOptions & { readonly localtimeOffsetMsec: number } = /* @__PURE__ */ Object.freeze({
   encryption: /* @__PURE__ */ Object.freeze({
     saltBits: 256,
@@ -98,12 +116,12 @@ export const defaults: SealOptions & { readonly localtimeOffsetMsec: number } = 
   localtimeOffsetMsec: 0,
 })
 
-interface LegacyAlgSpec {
-  readonly key: { name: string; hash?: string }
+interface LegacySpec {
+  readonly algorithm: { name: string; hash?: string }
   readonly keyLength: number
 }
 
-interface ParsedStep extends LegacyAlgSpec {
+interface ParsedStep extends LegacySpec {
   readonly password: string | Bytes
   readonly saltBits: number
   readonly iterations: number
@@ -112,66 +130,87 @@ interface ParsedStep extends LegacyAlgSpec {
 type LegacyFields = [
   prefix: string,
   id: string,
-  encryptionSalt: string,
+  cipherSalt: string,
   iv: string,
   ciphertext: string,
   expiration: string,
-  integritySalt: string,
+  macSalt: string,
   hmac: string,
 ]
 
-const CIPHERS: Record<EncryptionAlgorithm, LegacyAlgSpec> = {
-  'aes-128-ctr': { key: { name: 'AES-CTR' }, keyLength: 16 },
-  'aes-256-cbc': { key: { name: 'AES-CBC' }, keyLength: 32 },
+const CIPHERS: Record<EncryptionAlgorithm, LegacySpec> = {
+  'aes-128-ctr': { algorithm: { name: 'AES-CTR' }, keyLength: 16 },
+  'aes-256-cbc': { algorithm: { name: 'AES-CBC' }, keyLength: 32 },
 }
 
-const MACS: Record<IntegrityAlgorithm, LegacyAlgSpec> = {
-  'sha256': { key: { name: 'HMAC', hash: 'SHA-256' }, keyLength: 32 },
+const MACS: Record<IntegrityAlgorithm, LegacySpec> = {
+  'sha256': { algorithm: { name: 'HMAC', hash: 'SHA-256' }, keyLength: 32 },
 }
 
 const IV_BYTES = 16
-const HMAC_BYTES = 32
 // WebCrypto getRandomValues is capped at 65,536 bytes (524,288 bits) per call.
 const MAX_SALT_BITS = 524_288
-const MAX_ITERATIONS = 2 ** 32 - 1
+const LEGACY_ID_RE = /^[A-Za-z0-9_]*$/
+const EXPIRATION_RE = /^[1-9]\d*$/
 
 const parseJsonText = (text: string): unknown => parseJson(() => text)
 
-/** Serializes, encrypts, and signs `value` into an `Fe26.2` ticket. */
+/**
+ * Seals `value` into an `Fe26.2` ticket.
+ *
+ * Rejects with {@link IronError} (`ENCODE` or `UNSUPPORTED`), or `TypeError`/`RangeError` for invalid password or
+ * options.
+ */
 export async function seal(value: unknown, password: password.Hash[string], options: SealOptions): Promise<string> {
   assertWebCrypto()
   const steps = parseSteps(options)
   const { id = '', encryption, integrity } = parsePasswords(password)
-  if (typeof id !== 'string' || !/^\w*$/.test(id)) throw argError(typeof id === 'string', 'Invalid password id')
-
-  const { ttl = 0, localtimeOffsetMsec, encode = stringifyStrict } = options
-  requireInt(ttl, 0, Number.MAX_SAFE_INTEGER, 'Bad options: ttl')
-  const now = parseClock(localtimeOffsetMsec)
-  if (!Number.isSafeInteger(now + ttl)) throw new RangeError('Bad options: ttl')
-  const expiration = ttl > 0 ? String(now + ttl) : ''
-  if (typeof encode !== 'function') throw new TypeError('Bad options: encode')
-
-  const cipher = parseStep(steps.encryption, encryption, CIPHERS, true)
-  const mac = parseStep(steps.integrity, integrity, MACS, true)
-  const payload = encodePayload(() => encode(value))
-
   try {
-    const encSalt = generateSalt(cipher)
-    const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
-    const encKey = await deriveLegacyKey(cipher, encSalt, 'encrypt')
-    const ciphertext = new Uint8Array(await crypto.subtle.encrypt(cipherParams(cipher.key.name, iv), encKey, payload))
-    const base = `Fe26.2*${id}*${encSalt}*${encodeBase64url(iv)}*${encodeBase64url(ciphertext)}*${expiration}`
+    if (typeof id !== 'string' || !LEGACY_ID_RE.test(id)) throw argError(typeof id === 'string', 'Invalid password id')
 
-    const macSalt = generateSalt(mac)
-    const macKey = await deriveLegacyKey(mac, macSalt, 'sign')
-    const hmac = new Uint8Array(await crypto.subtle.sign('HMAC', macKey, encodeUtf8(base)))
-    return `${base}*${macSalt}*${encodeBase64url(hmac)}`
-  } catch (cause) {
-    throw new IronError('UNSUPPORTED', 'This runtime could not seal the ticket', { cause })
+    const { ttl = 0, localtimeOffsetMsec, encode = stringifyStrict } = options
+    assertInt(ttl, 0, Number.MAX_SAFE_INTEGER, 'Bad options: ttl')
+    const now = readClock(localtimeOffsetMsec)
+    if (!Number.isSafeInteger(now + ttl)) throw new RangeError('Bad options: ttl')
+    const expiration = ttl > 0 ? String(now + ttl) : ''
+    if (typeof encode !== 'function') throw new TypeError('Bad options: encode')
+
+    const cipher = parseStep('seal', steps.encryption, encryption, CIPHERS)
+    const mac = parseStep('seal', steps.integrity, integrity, MACS)
+    const payload = encodePayload(() => encode(value))
+
+    try {
+      const cipherSalt = generateSalt(cipher)
+      const cipherKey = await deriveLegacyKey(cipher, cipherSalt, 'encrypt')
+      const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
+      const ciphertext = new Uint8Array(
+        await crypto.subtle.encrypt(cipherParams(cipher.algorithm.name, iv), cipherKey, payload),
+      )
+      const base = `Fe26.2*${id}*${cipherSalt}*${encodeBase64url(iv)}*${encodeBase64url(ciphertext)}*${expiration}`
+
+      const macSalt = generateSalt(mac)
+      const macKey = await deriveLegacyKey(mac, macSalt, 'sign')
+      const hmac = new Uint8Array(await crypto.subtle.sign('HMAC', macKey, encodeUtf8(base)))
+      return `${base}*${macSalt}*${encodeBase64url(hmac)}`
+    } catch (cause) {
+      throw new IronError('UNSUPPORTED', 'Failed to seal ticket', { cause })
+    }
+  } finally {
+    clearPassword(encryption)
+    clearPassword(integrity)
   }
 }
 
-/** Verifies, decrypts, and decodes an `Fe26.2` ticket. */
+/**
+ * Unseals an `Fe26.2` ticket.
+ *
+ * Accepts a single {@link Password} (applied to any ticket ID) or a {@link password.Hash} map keyed by ID (`default`
+ * for tickets without an ID). Enforces no maximum ticket length; callers accepting untrusted input should bound input
+ * length before calling `unseal`.
+ *
+ * Rejects with {@link IronError} preserving `@hapi/iron` messages (`MALFORMED`, `UNRECOGNIZED`, `INTEGRITY`,
+ * `EXPIRED`, `DECODE`, or `UNSUPPORTED`), or `TypeError`/`RangeError` for invalid password or options.
+ */
 export async function unseal(
   ticket: string,
   password: Password | password.Hash,
@@ -183,75 +222,75 @@ export async function unseal(
   if (typeof timestampSkewSec !== 'number' || !Number.isFinite(timestampSkewSec)) {
     throw argError(typeof timestampSkewSec === 'number', 'Bad options: timestampSkewSec')
   }
-  const now = parseClock(localtimeOffsetMsec)
+  const now = readClock(localtimeOffsetMsec)
   if (typeof decode !== 'function') throw new TypeError('Bad options: decode')
 
   const fields = typeof ticket === 'string' ? ticket.split('*') : []
   if (fields.length !== 8) throw new IronError('MALFORMED', 'Incorrect number of sealed components')
-  const [prefix, id, encSalt, iv, ciphertext, expiration, macSalt, hmac] = fields as LegacyFields
+  const [prefix, id, cipherSalt, iv, ciphertext, expiration, macSalt, hmac] = fields as LegacyFields
   if (prefix !== 'Fe26.2') throw new IronError('MALFORMED', 'Wrong mac prefix')
-  if (expiration !== '' && !/^[1-9]\d*$/.test(expiration)) throw new IronError('MALFORMED', 'Invalid expiration')
+  if (expiration !== '' && !EXPIRATION_RE.test(expiration)) throw new IronError('MALFORMED', 'Invalid expiration')
 
   const { encryption, integrity } = parsePasswords(lookupPassword(password, id))
-  const mac = parseStep(steps.integrity, integrity, MACS, false)
-  const cipher = parseStep(steps.encryption, encryption, CIPHERS, false)
-
-  // Require canonical 32-byte base64url HMAC and empty salt for raw keys so tickets have one canonical spelling.
-  const tag = decodeCanonicalBase64url(hmac)
-  let valid = false
   try {
-    valid = tag?.length === HMAC_BYTES && (typeof mac.password === 'string' || macSalt === '') &&
-      await crypto.subtle.verify(
-        'HMAC',
-        await deriveLegacyKey(mac, macSalt, 'verify'),
-        tag,
-        encodeUtf8(fields.slice(0, 6).join('*')),
-      )
-  } catch {
-    // Treat runtime verification failures identically to invalid HMACs.
-  }
-  if (!valid) throw new IronError('INTEGRITY', 'Bad hmac value')
+    const mac = parseStep('unseal', steps.integrity, integrity, MACS)
+    const cipher = parseStep('unseal', steps.encryption, encryption, CIPHERS)
 
-  if (expiration !== '' && Number(expiration) <= now - timestampSkewSec * 1000) {
-    throw new IronError('EXPIRED', 'Expired seal')
-  }
+    // Enforce canonical 32-byte HMAC encoding and an empty macSalt for raw key buffers (macSalt is outside the HMAC).
+    const tag = decodeCanonicalBase64url(hmac)
+    let valid = false
+    if (tag && tag.length === mac.keyLength && (typeof mac.password === 'string' || macSalt === '')) {
+      try {
+        const base = fields.slice(0, 6).join('*')
+        const macKey = await deriveLegacyKey(mac, macSalt, 'verify')
+        valid = await crypto.subtle.verify('HMAC', macKey, tag, encodeUtf8(base))
+      } catch {
+        // Treat WebCrypto errors as authentication failures.
+      }
+    }
+    if (!valid) throw new IronError('INTEGRITY', 'Bad hmac value')
 
-  let payload: ArrayBuffer
-  try {
-    const encKey = await deriveLegacyKey(cipher, encSalt, 'decrypt')
-    payload = await crypto.subtle.decrypt(
-      cipherParams(cipher.key.name, decodeBase64url(iv)),
-      encKey,
-      decodeBase64url(ciphertext),
-    )
-  } catch {
-    throw new IronError('INTEGRITY', 'Bad encrypted value')
-  }
+    if (expiration !== '' && Number(expiration) <= now - timestampSkewSec * 1000) {
+      throw new IronError('EXPIRED', 'Expired seal')
+    }
 
-  try {
-    return await decode(decodeUtf8(new Uint8Array(payload)))
-  } catch (cause) {
-    throw new IronError('DECODE', 'Failed parsing sealed object JSON', { cause })
+    let plaintext: ArrayBuffer
+    try {
+      const cipherKey = await deriveLegacyKey(cipher, cipherSalt, 'decrypt')
+      const params = cipherParams(cipher.algorithm.name, decodeBase64url(iv))
+      plaintext = await crypto.subtle.decrypt(params, cipherKey, decodeBase64url(ciphertext))
+    } catch {
+      throw new IronError('INTEGRITY', 'Bad encrypted value')
+    }
+
+    try {
+      return await decode(decodeUtf8(new Uint8Array(plaintext)))
+    } catch (cause) {
+      throw new IronError('DECODE', 'Failed parsing sealed object JSON', { cause })
+    }
+  } finally {
+    clearPassword(encryption)
+    clearPassword(integrity)
   }
 }
 
-function parseSteps(options: SealOptions): Pick<SealOptions, 'encryption' | 'integrity'> {
+function parseSteps(options: unknown): { encryption: Record<string, unknown>; integrity: Record<string, unknown> } {
   if (!isObject(options)) throw new TypeError('Bad options')
   const { encryption, integrity } = options
   if (!isObject(encryption) || !isObject(integrity)) throw new TypeError('Bad options')
   return { encryption, integrity }
 }
 
-function parseClock(offset = 0): number {
+function readClock(offset = 0): number {
   const now = typeof offset === 'number' ? Math.floor(Date.now() + offset) : NaN
   if (now >= 0 && now < 2 ** 53) return now
   throw argError(typeof offset === 'number', 'Bad options: localtimeOffsetMsec')
 }
 
-function lookupPassword(password: Password | password.Hash, id: string): password.Hash[string] | undefined {
+function lookupPassword(password: Password | password.Hash, id: string): unknown {
   if (!isObject(password)) return password
   const name = id || 'default'
-  const entry = Object.hasOwn(password, name) ? (password as password.Hash)[name] : undefined
+  const entry = Object.hasOwn(password, name) ? password[name] : undefined
   if (!entry) throw new IronError('UNRECOGNIZED', `Cannot find password: ${name}`)
   return entry
 }
@@ -261,13 +300,18 @@ function parsePasswords(password: unknown): { id: unknown; encryption: string | 
     const single = parsePasswordValue(password)
     return { id: undefined, encryption: single, integrity: single }
   }
-  if ('secret' in password) {
-    const { id, secret } = password as password.Secret
-    const single = parsePasswordValue(secret)
+  const { id } = password
+  if (Object.hasOwn(password, 'secret')) {
+    const single = parsePasswordValue(password.secret)
     return { id, encryption: single, integrity: single }
   }
-  const { id, encryption, integrity } = password as password.Specific
-  return { id, encryption: parsePasswordValue(encryption), integrity: parsePasswordValue(integrity) }
+  const encryption = parsePasswordValue(password.encryption)
+  try {
+    return { id, encryption, integrity: parsePasswordValue(password.integrity) }
+  } catch (error) {
+    clearPassword(encryption)
+    throw error
+  }
 }
 
 function parsePasswordValue(password: unknown): string | Bytes {
@@ -277,13 +321,13 @@ function parsePasswordValue(password: unknown): string | Bytes {
 }
 
 function parseStep(
-  step: SealOptionsSub,
+  op: 'seal' | 'unseal',
+  step: Record<string, unknown>,
   password: string | Bytes,
-  algorithms: Record<string, LegacyAlgSpec>,
-  sealing: boolean,
+  specs: Record<string, LegacySpec>,
 ): ParsedStep {
   const { algorithm: name } = step
-  const spec = typeof name === 'string' && Object.hasOwn(algorithms, name) ? algorithms[name] : undefined
+  const spec = typeof name === 'string' && Object.hasOwn(specs, name) ? specs[name] : undefined
   if (!spec) {
     throw argError(
       typeof name === 'string',
@@ -293,30 +337,28 @@ function parseStep(
 
   if (typeof password !== 'string') {
     if (password.length < spec.keyLength) throw new RangeError('Key buffer (password) too small')
-    // WebCrypto infers AES key size from the buffer length, so reject oversized AES keys.
-    if (spec.key.name !== 'HMAC' && password.length > spec.keyLength) {
+    // WebCrypto selects AES-128/192/256 by key length, so an oversized encryption buffer would change the cipher.
+    if (spec.algorithm.name !== 'HMAC' && password.length > spec.keyLength) {
       throw new RangeError('Key buffer (password) too large')
     }
     return { ...spec, password, saltBits: 0, iterations: 0 }
   }
 
   const { minPasswordlength, iterations } = step
-  const minLen = requireInt(minPasswordlength, 0, Number.MAX_SAFE_INTEGER, 'Bad options: minPasswordlength')
-  if (password.length < minLen) throw new RangeError(`Password string too short (min ${minLen} characters required)`)
+  assertInt(minPasswordlength, 0, Number.MAX_SAFE_INTEGER, 'Bad options: minPasswordlength')
+  if (password.length < minPasswordlength) {
+    throw new RangeError(`Password string too short (min ${minPasswordlength} characters required)`)
+  }
 
   let saltBits = 0
-  if (sealing) {
-    const { saltBits: rawSaltBits } = step
+  if (op === 'seal') {
+    const rawSaltBits = step.saltBits
     if (!rawSaltBits) throw argError(typeof rawSaltBits === 'number', 'Missing salt and saltBits options')
-    saltBits = requireInt(rawSaltBits, 1, MAX_SALT_BITS, 'Bad options: saltBits')
+    assertInt(rawSaltBits, 1, MAX_SALT_BITS, 'Bad options: saltBits')
+    saltBits = rawSaltBits
   }
-
-  return {
-    ...spec,
-    password,
-    saltBits,
-    iterations: requireInt(iterations, 1, MAX_ITERATIONS, 'Bad options: iterations'),
-  }
+  assertInt(iterations, 1, MAX_UINT32, 'Bad options: iterations')
+  return { ...spec, password, saltBits, iterations }
 }
 
 function generateSalt({ password, saltBits }: ParsedStep): string {
@@ -325,24 +367,35 @@ function generateSalt({ password, saltBits }: ParsedStep): string {
 }
 
 async function deriveLegacyKey(step: ParsedStep, salt: string, usage: KeyUsage): Promise<CryptoKey> {
-  const { key, keyLength, password, iterations } = step
-  if (typeof password !== 'string') return await crypto.subtle.importKey('raw', password, key, false, [usage])
-  const base = await crypto.subtle.importKey('raw', encodeUtf8(password), 'PBKDF2', false, ['deriveKey'])
+  const { algorithm, keyLength, password, iterations } = step
+  if (typeof password !== 'string') return await crypto.subtle.importKey('raw', password, algorithm, false, [usage])
+  const passwordBytes = encodeUtf8(password)
+  let passwordKey: CryptoKey
+  try {
+    passwordKey = await crypto.subtle.importKey('raw', passwordBytes, 'PBKDF2', false, ['deriveKey'])
+  } finally {
+    passwordBytes.fill(0)
+  }
   return await crypto.subtle.deriveKey(
     { name: 'PBKDF2', hash: 'SHA-1', salt: encodeUtf8(salt), iterations },
-    base,
-    { ...key, length: keyLength * 8 },
+    passwordKey,
+    { ...algorithm, length: keyLength * 8 },
     false,
     [usage],
   )
 }
 
 function encodePayload(encode: () => string): Bytes {
+  let text: unknown
   try {
-    const text = encode()
-    if (typeof text === 'string') return encodeUtf8(text)
+    text = encode()
   } catch (cause) {
     throw new IronError('ENCODE', 'Data is not JSON serializable', { cause })
   }
-  throw new IronError('ENCODE', 'Data is not JSON serializable')
+  if (typeof text !== 'string') throw new IronError('ENCODE', 'Data is not JSON serializable')
+  return encodeUtf8(text)
+}
+
+function clearPassword(value: string | Bytes): void {
+  if (value instanceof Uint8Array) value.fill(0)
 }

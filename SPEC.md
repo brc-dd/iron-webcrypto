@@ -1,364 +1,334 @@
-# The Fe26.3 ticket format
+# Iron Ticket Format Specification (`Fe26.3` and `Fe26.2`)
 
-This document describes two text formats for a sealed ticket: a value that is encrypted and authenticated under a secret key, with an optional expiration. Fe26.3 is the format of iron-webcrypto version 3. Fe26.2 is the format of `@hapi/iron` and of iron-webcrypto versions 1 and 2, and section 10 describes it, because version 3 still seals and unseals it.
+This document formally specifies the **Fe26.3** authenticated encryption ticket format and documents the interoperable legacy **Fe26.2** format originally defined by `@hapi/iron`.
 
-The document names no programming language. Two implementations that follow it open each other's tickets when they hold the same key, the same algorithm and the same associated data. [README.md](README.md) is the guide to the package. The functions and options of the package are not described here.
+This specification is language-agnostic. Any two conformant implementations holding the same key configuration, algorithm set, and associated data MUST interoperate on sealing and unsealing.
 
-## 1. Conventions
+## 1. Terminology and Conventions
 
-- Bytes are written in lowercase hex. `a || b` is `a` followed by `b`.
-- `BE32(n)` and `BE64(n)` are the number `n` in 4 and in 8 bytes, the most significant byte first.
-- `UTF8(t)` is the text `t` encoded as UTF-8. In Fe26.3, text that goes into a key or into the associated data has to be well-formed Unicode, with no surrogate that stands alone.
-- base64url is the alphabet of RFC 4648, section 5, without padding. A base64url text is canonical when it is exactly what encoding its bytes gives: no padding, no other character, and the unused bits of its last character are zero.
-- An implementation follows the rules of this document so that others open its tickets, and so that it refuses what they refuse. A sentence that names iron-webcrypto describes the package and not the format.
-- A reader reports a failure in its own way. This document names each failure by the code that iron-webcrypto gives it, such as `MALFORMED`.
-- The length of a ticket is counted in UTF-16 code units. For a ticket that a sealer wrote, that is its number of characters and of bytes.
+- **Notation:**
+  - `a || b` denotes byte-string concatenation of `a` followed by `b`.
+  - `BE32(n)` and `BE64(n)` denote the unsigned integer `n` encoded in 4 and 8 bytes, respectively, in big-endian byte order.
+  - `UTF8(s)` denotes the UTF-8 byte sequence of Unicode string `s`.
+  - `len(x)` denotes the length of byte string `x` in bytes.
+  - Raw byte literals are written in lowercase hexadecimal.
+- **Unicode well-formedness:** In `Fe26.3`, every string input contributing to secrets, salts, or associated data MUST be well-formed Unicode (containing no unpaired UTF-16 surrogates).
+- **Base64url:** Defined by [RFC 4648 §5](https://www.rfc-editor.org/rfc/rfc4648#section-5) without padding (`=`). A base64url string `s` is **canonical** if and only if decoding `s` succeeds and re-encoding the resulting bytes as unpadded base64url produces `s` verbatim (meaning all characters belong to `[A-Za-z0-9_-]`, `len(s) mod 4 != 1`, and all trailing unused bits in the final character are zero).
+- **Error identifiers:** Abstract failure conditions are denoted by symbolic names (`MALFORMED`, `UNRECOGNIZED`, `INTEGRITY`, `EXPIRED`, `DECODE`, `ENCODE`, `UNSUPPORTED`). Implementations map these to idiomatic errors.
+- **Length measurement:** Ticket length limits are measured in characters (ASCII code points / bytes for any syntactically valid ticket).
 
-## 2. The ticket
+## 2. `Fe26.3` Wire Format
 
-A ticket is six fields that are joined by `*`:
+An `Fe26.3` ticket consists of six fields delimited by `*` (`0x2A`):
 
 ```text
-Fe26.3*<key id>*<algorithm code>*<expiration>*<nonce>*<body>
-Fe26.3*k1*A256CBC.HS256*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*AuTWHQJrlHXwEJo3ULyua-Zo9Hfw1EW6w61c_cNXQH2vcsccuYj7BcwtpBuDWlNDHgM_pWBIRfMgaW-8uzdEOw
+Fe26.3*<key-id>*<alg-code>*<expiration>*<nonce>*<body>
 ```
 
-| Field          | Form                                                                                                           | Meaning                                                                             |
-| -------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Prefix         | `Fe26.3`                                                                                                       | The format.                                                                         |
-| Key id         | 0 to 32 characters of `A-Z a-z 0-9 _ -`                                                                        | Which key sealed the ticket. It is empty for the key that has no id.                |
-| Algorithm code | A code of section 3. A reader takes any text without `*` in this field and looks it up in step 3 of section 8. | Which algorithm sealed the ticket.                                                  |
-| Expiration     | Empty, or 1 to 16 digits `0-9`, the first of them not `0`                                                      | Milliseconds since 1970-01-01T00:00:00Z. Empty means that the ticket never expires. |
-| Nonce          | 32 characters of the base64url alphabet                                                                        | 24 random bytes, fresh for every ticket.                                            |
-| Body           | One or more characters, canonical base64url                                                                    | The encrypted payload and what authenticates it (section 7).                        |
+Example:
 
-The header of a ticket is its first five fields with their separators: all the text before the last `*`.
+```text
+Fe26.3*k1*A256CBC.HS256*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*2yO6twiUSuAEpUmdDM5dbob4Cyzxk24RwTu3PLHgqkvFgFTJ3l8gkVFD0uHmjFAFQRtJDhusKvIBMf3pI9nQRg
+```
 
-A ticket that a sealer wrote has only the characters `A-Z a-z 0-9 - _ . *`. A sealer has a longest ticket that it seals and unseals, 65,536 characters unless it is set up otherwise.
+| Index | Field          | Grammar / Constraints                                                         | Semantics                                                                        |
+| ----- | -------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| 0     | Prefix         | Literal `Fe26.3`                                                              | Protocol version identifier.                                                     |
+| 1     | `<key-id>`     | `[A-Za-z0-9_-]{0,32}`                                                         | Case-sensitive identifier of the sealing key; empty for an unnamed key.          |
+| 2     | `<alg-code>`   | `[A-Za-z0-9._-]+`                                                             | Wire code of the cipher suite (Section 3).                                       |
+| 3     | `<expiration>` | Empty, or `[1-9][0-9]{0,15}` with integer value `< 2^53` (`9007199254740992`) | Expiration timestamp in milliseconds since `1970-01-01T00:00:00Z`; empty = none. |
+| 4     | `<nonce>`      | `[A-Za-z0-9_-]{32}`                                                           | Unpadded base64url encoding of 24 random bytes (192 bits; always canonical).     |
+| 5     | `<body>`       | Non-empty canonical base64url (`[A-Za-z0-9_-]+`)                              | Construction-specific encrypted and authenticated body (Section 7).              |
 
-These rules leave a ticket exactly one text. Every field of the header is authenticated as text, and the body has one canonical encoding. No padding, no other spelling of the body and no extra character gives a second text that unseals.
+- The **header** is the exact substring preceding the final `*` (fields 0 through 4 with their delimiters).
+- Every valid `Fe26.3` ticket uses exclusively the character set `[A-Za-z0-9._-*]`.
+- Implementations SHOULD enforce a configurable maximum ticket length (default: `65,536` characters) on both sealing and unsealing.
+- **Uniqueness:** Because the header is authenticated as exact UTF-8 text and `<body>` MUST be canonical base64url, each sealed ticket has exactly one valid textual representation.
 
 ## 3. Algorithms
 
-An algorithm is an AEAD, or a cipher with a MAC. There are 7 AEADs and 6 times 9 pairs, 61 algorithms in all.
+`Fe26.3` defines 61 cipher suites: 7 AEAD algorithms and 54 Encrypt-then-MAC (EtM) combinations (6 ciphers × 9 MACs). Implementations MAY support a subset of suites and MUST reject unsupported configurations.
 
-| AEAD                | Code      | Primitive                    | Key      | IV       | Tag      |
-| ------------------- | --------- | ---------------------------- | -------- | -------- | -------- |
-| `aes-128-gcm`       | `A128GCM` | AES-GCM                      | 16 bytes | 12 bytes | 16 bytes |
-| `aes-192-gcm`       | `A192GCM` | AES-GCM                      | 24 bytes | 12 bytes | 16 bytes |
-| `aes-256-gcm`       | `A256GCM` | AES-GCM                      | 32 bytes | 12 bytes | 16 bytes |
-| `aes-128-ocb`       | `A128OCB` | AES-OCB (RFC 7253)           | 16 bytes | 12 bytes | 16 bytes |
-| `aes-192-ocb`       | `A192OCB` | AES-OCB (RFC 7253)           | 24 bytes | 12 bytes | 16 bytes |
-| `aes-256-ocb`       | `A256OCB` | AES-OCB (RFC 7253)           | 32 bytes | 12 bytes | 16 bytes |
-| `chacha20-poly1305` | `C20P`    | ChaCha20-Poly1305 (RFC 8439) | 32 bytes | 12 bytes | 16 bytes |
+### 3.1 AEAD Algorithms
 
-| Cipher        | Code      | Primitive                    | Key      | IV       |
-| ------------- | --------- | ---------------------------- | -------- | -------- |
-| `aes-128-ctr` | `A128CTR` | AES-CTR                      | 16 bytes | 16 bytes |
-| `aes-192-ctr` | `A192CTR` | AES-CTR                      | 24 bytes | 16 bytes |
-| `aes-256-ctr` | `A256CTR` | AES-CTR                      | 32 bytes | 16 bytes |
-| `aes-128-cbc` | `A128CBC` | AES-CBC with PKCS #7 padding | 16 bytes | 16 bytes |
-| `aes-192-cbc` | `A192CBC` | AES-CBC with PKCS #7 padding | 24 bytes | 16 bytes |
-| `aes-256-cbc` | `A256CBC` | AES-CBC with PKCS #7 padding | 32 bytes | 16 bytes |
+All AEAD algorithms use a 12-byte IV (nonce) and a 16-byte (128-bit) authentication tag.
 
-| MAC             | Code      | Primitive          | Key      | Tag      |
-| --------------- | --------- | ------------------ | -------- | -------- |
-| `hmac-sha1`     | `HS1`     | HMAC with SHA-1    | 20 bytes | 20 bytes |
-| `hmac-sha256`   | `HS256`   | HMAC with SHA-256  | 32 bytes | 32 bytes |
-| `hmac-sha384`   | `HS384`   | HMAC with SHA-384  | 48 bytes | 48 bytes |
-| `hmac-sha512`   | `HS512`   | HMAC with SHA-512  | 64 bytes | 64 bytes |
-| `hmac-sha3-256` | `HS3-256` | HMAC with SHA3-256 | 32 bytes | 32 bytes |
-| `hmac-sha3-384` | `HS3-384` | HMAC with SHA3-384 | 48 bytes | 48 bytes |
-| `hmac-sha3-512` | `HS3-512` | HMAC with SHA3-512 | 64 bytes | 64 bytes |
-| `kmac128`       | `K128`    | KMAC128            | 16 bytes | 32 bytes |
-| `kmac256`       | `K256`    | KMAC256            | 32 bytes | 32 bytes |
+| Name                | Wire Code | Primitive                     | Key Length | IV Length | Tag Length |
+| ------------------- | --------- | ----------------------------- | ---------- | --------- | ---------- |
+| `aes-128-gcm`       | `A128GCM` | AES-128-GCM (NIST SP 800-38D) | 16 bytes   | 12 bytes  | 16 bytes   |
+| `aes-192-gcm`       | `A192GCM` | AES-192-GCM (NIST SP 800-38D) | 24 bytes   | 12 bytes  | 16 bytes   |
+| `aes-256-gcm`       | `A256GCM` | AES-256-GCM (NIST SP 800-38D) | 32 bytes   | 12 bytes  | 16 bytes   |
+| `aes-128-ocb`       | `A128OCB` | AES-128-OCB (RFC 7253)        | 16 bytes   | 12 bytes  | 16 bytes   |
+| `aes-192-ocb`       | `A192OCB` | AES-192-OCB (RFC 7253)        | 24 bytes   | 12 bytes  | 16 bytes   |
+| `aes-256-ocb`       | `A256OCB` | AES-256-OCB (RFC 7253)        | 32 bytes   | 12 bytes  | 16 bytes   |
+| `chacha20-poly1305` | `C20P`    | ChaCha20-Poly1305 (RFC 8439)  | 32 bytes   | 12 bytes  | 16 bytes   |
 
-A cipher with a MAC is named `<cipher>+<mac>`, and its code is `<cipher code>.<mac code>`. So `aes-256-cbc+hmac-sha256` has the code `A256CBC.HS256`.
+### 3.2 Encrypt-then-MAC Ciphers and MACs
 
-In AES-CTR the IV is the first counter block, and the whole block counts up as one number of 128 bits. KMAC is KMAC128 or KMAC256 of NIST SP 800-185, not the variant with an output of any length. It has an output of 256 bits and the customization string `UTF8("Fe26.3")`.
+An Encrypt-then-MAC suite is named `<cipher>+<mac>` and encoded on the wire as `<cipher-code>.<mac-code>` (for example, `aes-256-cbc+hmac-sha256` -> `A256CBC.HS256`).
 
-An implementation does not need every algorithm. A reader that lacks the algorithm of a ticket cannot open it. iron-webcrypto tries every key with every algorithm when a sealer is created, and reports what the runtime cannot run as `UNSUPPORTED`.
+| Cipher        | Wire Code | Primitive                                          | Key Length | IV Length |
+| ------------- | --------- | -------------------------------------------------- | ---------- | --------- |
+| `aes-128-ctr` | `A128CTR` | AES-128-CTR (NIST SP 800-38A, 128-bit counter)     | 16 bytes   | 16 bytes  |
+| `aes-192-ctr` | `A192CTR` | AES-192-CTR (NIST SP 800-38A, 128-bit counter)     | 24 bytes   | 16 bytes  |
+| `aes-256-ctr` | `A256CTR` | AES-256-CTR (NIST SP 800-38A, 128-bit counter)     | 32 bytes   | 16 bytes  |
+| `aes-128-cbc` | `A128CBC` | AES-128-CBC with PKCS #7 padding (NIST SP 800-38A) | 16 bytes   | 16 bytes  |
+| `aes-192-cbc` | `A192CBC` | AES-192-CBC with PKCS #7 padding (NIST SP 800-38A) | 24 bytes   | 16 bytes  |
+| `aes-256-cbc` | `A256CBC` | AES-256-CBC with PKCS #7 padding (NIST SP 800-38A) | 32 bytes   | 16 bytes  |
 
-## 4. Keys
+| MAC             | Wire Code | Primitive                                                  | Key Length | Tag Length |
+| --------------- | --------- | ---------------------------------------------------------- | ---------- | ---------- |
+| `hmac-sha1`     | `HS1`     | HMAC-SHA-1 (FIPS 198-1, FIPS 180-4)                        | 20 bytes   | 20 bytes   |
+| `hmac-sha256`   | `HS256`   | HMAC-SHA-256 (FIPS 198-1, FIPS 180-4)                      | 32 bytes   | 32 bytes   |
+| `hmac-sha384`   | `HS384`   | HMAC-SHA-384 (FIPS 198-1, FIPS 180-4)                      | 48 bytes   | 48 bytes   |
+| `hmac-sha512`   | `HS512`   | HMAC-SHA-512 (FIPS 198-1, FIPS 180-4)                      | 64 bytes   | 64 bytes   |
+| `hmac-sha3-256` | `HS3-256` | HMAC-SHA3-256 (FIPS 198-1, FIPS 202)                       | 32 bytes   | 32 bytes   |
+| `hmac-sha3-384` | `HS3-384` | HMAC-SHA3-384 (FIPS 198-1, FIPS 202)                       | 48 bytes   | 48 bytes   |
+| `hmac-sha3-512` | `HS3-512` | HMAC-SHA3-512 (FIPS 198-1, FIPS 202)                       | 64 bytes   | 64 bytes   |
+| `kmac128`       | `K128`    | KMAC128 (NIST SP 800-185, `L = 256`, `S = UTF8("Fe26.3")`) | 16 bytes   | 32 bytes   |
+| `kmac256`       | `K256`    | KMAC256 (NIST SP 800-185, `L = 256`, `S = UTF8("Fe26.3")`) | 32 bytes   | 32 bytes   |
 
-A key is a secret, a key derivation function (KDF) and an optional id. A ticket carries the id and nothing else of the key. Both sides have to be set up with the same secret and the same KDF.
+- In AES-CTR, the 16-byte IV initializes the full 128-bit big-endian counter block, which increments modulo `2^128` per block.
+- KMAC MUST use the fixed-output KMAC128/KMAC256 variant (not KMACXOF) with 256-bit output (`L = 256`) and customization string `UTF8("Fe26.3")`.
 
-**The secret** is 32 bytes or more. A secret that is text stands for `UTF8(text)`, and the 32 bytes are counted after that encoding. Text is never decoded from hex or base64.
+## 4. Keys and Master Key Derivation
 
-**The KDF** turns the secret into the master key, and names the hash of the HKDF that section 6 uses.
+A key configuration comprises an optional `<key-id>`, a secret byte string `S` (`len(S) >= 32`), and a KDF specification. If the secret is supplied as text, `S = UTF8(text)` with no normalization and no hex/base64 decoding.
 
-| KDF                                                                                                                                           | Master key                                                                                                           | Hash of the HKDF |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `hkdf-<hash>`                                                                                                                                 | The secret itself.                                                                                                   | `<hash>`         |
-| `pbkdf2-<hash>` with a salt, a number of iterations and a ticket KDF `hkdf-<hash2>`                                                           | 32 bytes of PBKDF2 with HMAC and `<hash>`, over the secret as the password.                                          | `<hash2>`        |
-| `argon2d`, `argon2i` or `argon2id` with a salt, a memory size in kibibytes, a number of passes, a parallelism and a ticket KDF `hkdf-<hash2>` | 32 bytes of that Argon2, version 0x13, over the secret as the password, with no secret value and no associated data. | `<hash2>`        |
+The KDF derives a **master key** `MK` and selects the hash `H_ticket` used for per-ticket HKDF (Section 6). Permitted hash identifiers are `sha1`, `sha256`, `sha384`, `sha512`, `sha3-256`, `sha3-384`, and `sha3-512`.
 
-A hash is `sha1`, `sha256`, `sha384`, `sha512`, `sha3-256`, `sha3-384` or `sha3-512`: SHA-1, the SHA-2 functions of those sizes, and the SHA-3 functions of those sizes. A salt is one byte or more, and a salt that is text stands for `UTF8(text)`. An implementation of Argon2 commonly refuses a salt under 8 bytes. iron-webcrypto reports what its runtime refuses as `UNSUPPORTED`.
+| KDF Configuration                                                                                                                                                                         | Master Key `MK`                                                                                                                                | Ticket HKDF Hash |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `hkdf-<hash>`                                                                                                                                                                             | `MK = S`                                                                                                                                       | `<hash>`         |
+| `pbkdf2-<hash>` with `salt` (`len >= 1`), `iterations` (`1..2^32 - 1`), `ticketKdf = hkdf-<h2>`                                                                                           | `MK = PBKDF2-HMAC-<hash>(password = S, salt, iterations, dkLen = 32)` (RFC 8018 §5.2)                                                          | `<h2>`           |
+| `argon2d` / `argon2i` / `argon2id` with `salt` (`len >= 8`), `memory` (`8 * parallelism..2^32 - 1` KiB), `passes` (`1..2^32 - 1`), `parallelism` (`1..2^24 - 1`), `ticketKdf = hkdf-<h2>` | `MK = Argon2(variant, version = 0x13, P = S, S = salt, m = memory, t = passes, p = parallelism, K = empty, X = empty, T = 32)` (RFC 9106 §3.1) | `<h2>`           |
 
-With `hkdf-<hash>` the secret has to be random. HKDF does not make a guessable secret harder to guess.
+A 32-byte `MK` derived by PBKDF2 or Argon2 is cryptographically equivalent to configuring `MK` directly with `hkdf-<h2>`.
 
-A master key from PBKDF2 or Argon2, given as the secret of `hkdf-<hash2>`, is the same key: it seals the same tickets.
+## 5. Associated Data Framing
 
-## 5. Associated data
-
-The associated data of a ticket is its header and a list of parts. A part is a byte string that both sides know and the ticket does not carry. A part that is text stands for `UTF8(text)`. The list can be empty.
+Associated data binds the ticket header and an ordered sequence of zero or more external AAD byte strings `[P_1, P_2, ..., P_k]` (each with `len(P_i) < 2^32`):
 
 ```text
-AD = UTF8(header) || 00 || BE32(length of part 1) || part 1 || BE32(length of part 2) || part 2 ...
+AD = UTF8(header) || 0x00 || BE32(len(P_1)) || P_1 || BE32(len(P_2)) || P_2 || ... || BE32(len(P_k)) || P_k
 ```
 
-A part is shorter than 2^32 bytes. A part of no bytes still counts, as `00000000`. The zero byte and the lengths make sure that two different lists never give the same `AD`: the header has no zero byte, and every part is behind its length.
+Because `header` consists exclusively of printable ASCII characters (never containing `0x00`) and each external part is length-prefixed with a 4-byte unsigned big-endian integer, the encoding is injective: no two distinct `(header, [P_1, ..., P_k])` tuples produce the same `AD`. An empty part `P_i = ""` encodes as `00000000` and is distinct from omitting the part.
 
-iron-webcrypto takes parts from the sealer and from the call. The parts of the sealer come first.
+## 6. Per-Ticket Key Derivation
 
-## 6. The key material of a ticket
-
-Every ticket has key material of its own. It comes from the master key and the associated data, through HKDF (RFC 5869) with the hash that section 4 names:
+Each ticket derives fresh keying material `OKM` via HKDF ([RFC 5869](https://www.rfc-editor.org/rfc/rfc5869)) using `H_ticket`, `MK` as input keying material (`IKM`), the 24-byte raw ticket `nonce` as `salt` (RFC 5869 §3.1), and the SHA-256 digest of `AD` as `info`:
 
 ```text
 info = SHA-256(AD)
-OKM  = HKDF(hash, IKM = master key, salt = empty, info = info, L bytes)
+OKM  = HKDF(H_ticket, IKM = MK, salt = nonce, info = info, L)
 ```
 
-`info` is always the SHA-256 digest, whatever the hash of the HKDF is. The salt has no bytes.
+`info` always uses `SHA-256` (32 bytes) regardless of `H_ticket`, ensuring bounded `info` length across cryptographic libraries that restrict HKDF `info` size.
 
-| Algorithm           | `L`                       | The key material, in order                                |
-| ------------------- | ------------------------- | --------------------------------------------------------- |
-| An AEAD             | key + 12 + 32             | The key, the IV of 12 bytes, the check value of 32 bytes. |
-| A cipher with a MAC | cipher key + MAC key + 16 | The cipher key, the MAC key, the IV of 16 bytes.          |
+| Construction     | Total Length `L`                | Key Material Partition (in byte order)                                    |
+| ---------------- | ------------------------------- | ------------------------------------------------------------------------- |
+| AEAD             | `keyLen + 12 + 32`              | `key` (`keyLen`) \|\| `iv` (`12`) \|\| `check` (`32`)                     |
+| Encrypt-then-MAC | `cipherKeyLen + macKeyLen + 16` | `cipherKey` (`cipherKeyLen`) \|\| `macKey` (`macKeyLen`) \|\| `iv` (`16`) |
 
-The header holds the nonce, so no two tickets share key material. The parts are in the associated data, so a ticket that is sealed with one list of parts has other keys than a ticket with another list.
+## 7. Sealing Procedure (`Fe26.3`)
 
-## 7. Sealing
+Inputs: primary key `(keyId, MK, H_ticket)`, primary suite, payload byte string `M`, external AAD parts `[P_1, ..., P_k]`, lifetime `ttl >= 0`, clock `now`, and `maxLength`.
 
-A sealer takes a key, an algorithm, the payload as bytes, the list of parts, and a lifetime in milliseconds or none.
+1. If `ttl > 0`, compute `expiresAt = now + ttl`. Reject if `expiresAt >= 2^53`; otherwise set `expiration` to the base-10 string of `expiresAt`. If `ttl == 0`, set `expiration = ""`.
+2. Compute the exact resulting ticket length from `header` length and construction body length. If it exceeds `maxLength`, reject with `ENCODE`.
+3. Sample 24 cryptographically secure random bytes as `nonce` and form:
+   ```text
+   header = "Fe26.3*" || keyId || "*" || algCode || "*" || expiration || "*" || base64url(nonce)
+   ```
+4. Construct `AD` (Section 5) and derive `OKM` (Section 6).
+5. Compute `body`:
+   - **AEAD:**
+     ```text
+     body = check || AEAD-Encrypt(key, iv, plaintext = M, aad = AD)
+     ```
+     where `AEAD-Encrypt` outputs `ciphertext || tag` (16-byte tag).
+   - **Encrypt-then-MAC:**
+     ```text
+     C    = Cipher-Encrypt(cipherKey, iv, M)
+     tag  = MAC(macKey, AD || C || BE64(8 * len(AD)))
+     body = C || tag
+     ```
+     (MAC framing follows [RFC 7518 §5.2.2.1](https://www.rfc-editor.org/rfc/rfc7518#section-5.2.2.1)).
+6. Output `header || "*" || base64url(body)`.
 
-1. With a lifetime above 0, the expiration is the clock plus the lifetime, in milliseconds, written in decimal. It has to be below 2^53. Without a lifetime the field is empty.
-2. Take 24 random bytes as the nonce, and write the header.
-3. Build `AD` (section 5) and derive the key material (section 6).
-4. Compute the body with the construction of the algorithm.
-5. The ticket is the header, a `*`, and the body in base64url.
-6. A ticket that is longer than the longest ticket of the sealer is not given out.
+## 8. Unsealing Procedure (`Fe26.3`)
 
-**With an AEAD**, the body is the check value, then the ciphertext, then the tag:
+Inputs: candidate `ticket`, configured suites, configured keys, external AAD parts `[P_1, ..., P_k]`, clock `now`, `clockTolerance >= 0`, and `maxLength`.
+
+Checks MUST execute in the following strict precedence order; the first failure terminates processing:
+
+| Step | Verification                                                                                                     | Error Code     |
+| ---- | ---------------------------------------------------------------------------------------------------------------- | -------------- |
+| 1    | `ticket` is a string, `len(ticket) <= maxLength`, matches Section 2 grammar, and `expiration < 2^53` if present. | `MALFORMED`    |
+| 2    | `<body>` decodes as canonical base64url.                                                                         | `MALFORMED`    |
+| 3    | `<alg-code>` matches a configured suite.                                                                         | `UNRECOGNIZED` |
+| 4    | `<key-id>` matches a configured key.                                                                             | `UNRECOGNIZED` |
+| 5    | Decode 24-byte `nonce`, build `AD`, derive `OKM`, authenticate and decrypt `body` (below).                       | `INTEGRITY`    |
+| 6    | If `expiration` is non-empty, verify `Number(expiration) > now - clockTolerance`.                                | `EXPIRED`      |
+| 7    | Decode payload bytes `M` according to application/codec semantics (Section 9).                                   | `DECODE`       |
+
+Step 5 construction details:
+
+- **AEAD:** Verify `len(body) >= 48` (32-byte check value + 16-byte tag) and compare `body[0..32]` to `check` in constant time. If unequal, fail with `INTEGRITY` without decrypting. Otherwise run `AEAD-Decrypt(key, iv, body[32..], AD)`.
+- **Encrypt-then-MAC:** Verify `len(body) >= tagLen`, split `C = body[0..len-tagLen]` and `tag = body[len-tagLen..]`, verify `MAC(macKey, AD || C || BE64(8 * len(AD))) == tag` in constant time, and only then run `Cipher-Decrypt(cipherKey, iv, C)`.
+- Any cryptographic, length, check-value, tag, or padding error in Step 5 MUST collapse to the single error `INTEGRITY` with no diagnostic detail.
+
+**Rotation detection:** Given an authentic ticket, it was sealed with a specific `(keyId, algCode)` pair if and only if it begins with `Fe26.3*<keyId>*<algCode>*`.
+
+## 9. Payload Semantics
+
+`Fe26.3` treats the payload as an opaque byte sequence. Applications agree on payload encoding (e.g., UTF-8 compact JSON per [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259), CBOR, or Protobuf). When using UTF-8 JSON, decoders SHOULD enforce strict UTF-8 without stripping a leading BOM (`0xEF 0xBB 0xBF`).
+
+## 10. Legacy `Fe26.2` Format
+
+`Fe26.2` is the legacy ticket format defined by `@hapi/iron`. A ticket consists of eight `*`-delimited fields:
 
 ```text
-body = check value || AEAD-Encrypt(key, IV, plaintext = payload, associated data = AD)
+Fe26.2*<id>*<enc-salt>*<iv>*<ciphertext>*<expiration>*<mac-salt>*<hmac>
 ```
 
-**With a cipher and a MAC**, the body is the ciphertext, then the tag. The MAC covers the associated data, the ciphertext, and the length of the associated data in bits:
+| Index | Field          | Form                                                                                       |
+| ----- | -------------- | ------------------------------------------------------------------------------------------ |
+| 0     | Prefix         | Literal `Fe26.2`                                                                           |
+| 1     | `<id>`         | Sealed as `[A-Za-z0-9_]*`; unsealing accepts any string without `*`.                       |
+| 2     | `<enc-salt>`   | Lowercase hex random bytes (default 256 bits) for string passwords; empty for key buffers. |
+| 3     | `<iv>`         | Unpadded base64url of 16 random bytes.                                                     |
+| 4     | `<ciphertext>` | Unpadded base64url of encrypted payload.                                                   |
+| 5     | `<expiration>` | Empty, or `[1-9][0-9]*` (Unix epoch milliseconds).                                         |
+| 6     | `<mac-salt>`   | Lowercase hex random bytes (default 256 bits) for string passwords; empty for key buffers. |
+| 7     | `<hmac>`       | Canonical unpadded base64url of 32-byte HMAC-SHA-256 tag.                                  |
 
-```text
-C    = Encrypt(cipher key, IV, payload)
-tag  = MAC(MAC key, AD || C || BE64(8 * length of AD))
-body = C || tag
-```
+### 10.1 Cryptography (`Fe26.2`)
 
-## 8. Unsealing
+- **Key derivation:** Encryption and integrity steps each take a string password or a raw key buffer:
+  - String password: `PBKDF2-HMAC-SHA1(UTF8(password), UTF8(salt), iterations, keyLen)`.
+  - Raw key buffer: used directly without PBKDF2. Encryption buffers MUST equal exact cipher key length (32 bytes for `aes-256-cbc`, 16 bytes for `aes-128-ctr`). Integrity buffers MUST be at least 32 bytes.
+- **Encryption:** `aes-256-cbc` (PKCS #7 padding) or `aes-128-ctr` (128-bit counter) over `UTF8(payloadText)`.
+- **Integrity:**
+  ```text
+  base   = "Fe26.2*" || id || "*" || enc-salt || "*" || iv || "*" || ciphertext || "*" || expiration
+  hmac   = HMAC-SHA-256(integrityKey, UTF8(base))
+  ticket = base || "*" || mac-salt || "*" || base64url(hmac)
+  ```
 
-A reader has a list of keys and a list of algorithms that it accepts. The steps run in this order, and the first failure decides.
+### 10.2 Unsealing Order (`Fe26.2`)
 
-| Step | Check                                                                                                                                                                   | Failure        |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| 1    | The ticket is text, it is not longer than the longest ticket of the reader, and it matches the grammar of section 2.                                                    | `MALFORMED`    |
-| 2    | The body is canonical base64url.                                                                                                                                        | `MALFORMED`    |
-| 3    | The algorithm code is the code of an algorithm in the reader's list.                                                                                                    | `UNRECOGNIZED` |
-| 4    | The key id is the id of a key in the reader's list.                                                                                                                     | `UNRECOGNIZED` |
-| 5    | Build `AD` from the header of the ticket and the reader's parts, and derive the key material. Authenticate and decrypt the body with the construction of the algorithm. | `INTEGRITY`    |
-| 6    | A ticket with an expiration is not expired: the expiration is greater than the clock less the tolerance.                                                                | `EXPIRED`      |
-| 7    | Decode the payload (section 9).                                                                                                                                         | `DECODE`       |
+1. Split on `*`; require 8 fields (`MALFORMED`: `Incorrect number of sealed components`).
+2. Verify prefix is `Fe26.2` (`MALFORMED`: `Wrong mac prefix`).
+3. Verify `<expiration>` is empty or matches `^[1-9][0-9]*$` (`MALFORMED`: `Invalid expiration`).
+4. Resolve password for `<id>` (using `default` when `<id>` is empty in a password map) (`UNRECOGNIZED`: `Cannot find password: <id|default>`).
+5. Require canonical base64url `<hmac>`, require `<mac-salt> == ""` when the integrity password is a raw key buffer (since `<mac-salt>` is outside `base`), and verify `HMAC-SHA-256(integrityKey, UTF8(base))` in constant time (`INTEGRITY`: `Bad hmac value`).
+6. If `<expiration>` is non-empty, verify `Number(expiration) > now - timestampSkewSec * 1000` (`EXPIRED`: `Expired seal`).
+7. Derive encryption key from `<enc-salt>`, decode `<iv>` and `<ciphertext>` (unpadded base64url), and decrypt (`INTEGRITY`: `Bad encrypted value`).
+8. Decode plaintext as strict UTF-8 (preserving any leading BOM) and parse payload (`DECODE`: `Failed parsing sealed object JSON`).
 
-**With an AEAD**, the reader compares the first 32 bytes of the body with the check value, in constant time. If they differ, the ticket fails, and nothing is decrypted. If they are equal, the reader decrypts the rest with the key, the IV and `AD`.
+## 11. Security Considerations
 
-**With a cipher and a MAC**, the last bytes of the body are the tag. The reader verifies the tag over `AD`, the ciphertext and the length, in constant time, and decrypts only after that.
+1. **Confidentiality and integrity:** Without the secret key, tickets reveal neither plaintext nor allow forgery or modification. Metadata in the header (`<key-id>`, `<alg-code>`, `<expiration>`, `<nonce>`) and approximate payload length (exact for AEAD/CTR, 16-byte padded for CBC) are public.
+2. **Per-ticket key derivation and multi-user limits:** Every ticket derives fresh encryption/MAC keys from a 192-bit random `nonce` via salted HKDF-Extract (`salt = nonce`) and `info = SHA-256(AD)`. Across `q` tickets under one master key, nonce collision probability is bounded by `q^2 / 2^193`, eliminating per-key AEAD invocation limits (such as AES-GCM's `2^32` random-IV limit).
+3. **Key and full commitment (RFC 9771 §4.3.2–4.3.3):** AES-GCM, AES-OCB, and ChaCha20-Poly1305 are not natively key-committing. Prepending the 32-byte HKDF-derived `check` value binds the body to `(MK, nonce, AD)`, while the AEAD tag binds the plaintext under `(key, iv, AD)`. Finding two distinct `(MK, AD)` pairs colliding on `check` requires ~`2^128` derivations (or ~`2^80` with `hkdf-sha1`), achieving CMT-4 commitment up to the hash/check birthday bound. Encrypt-then-MAC achieves commitment through the MAC over `(AD, C)` (with collision resistance bounded by ~`2^80` when using 160-bit `hmac-sha1` tags, or ~`2^128`+ for 256-bit or wider tags).
+4. **SHA-1 deprecation:** `hkdf-sha1` caps effective key strength at 160 bits and reduces commitment birthday resistance to ~`2^80`; `hmac-sha1` likewise bounds Encrypt-then-MAC commitment collision resistance to ~`2^80` due to its 160-bit tag. `sha1` exists solely for constrained interoperability; use SHA-256 or stronger for new deployments.
+5. **PBKDF2 key-equivalence caveat:** Because HMAC pads keys shorter than the hash block size with `0x00` bytes and hashes keys longer than the block size, two passphrases differing only by trailing `0x00` bytes—or a long passphrase and its digest—derive identical PBKDF2 master keys. HKDF and Argon2 do not exhibit this property.
+6. **Oracle and timing resistance:** `MALFORMED` and `UNRECOGNIZED` occur before authentication and reveal only configured `<key-id>` and `<alg-code>` values. Authentication executes before expiration checking so forged tickets cannot probe server clocks. All Step 5 failures collapse into a single `INTEGRITY` error. Although a wrong `check` value short-circuits before AEAD decryption, forging a valid `check` value already requires knowing the per-ticket `OKM` (with which arbitrary tickets can be forged directly), so this timing difference discloses no secret information.
+7. **Status:** `Fe26.3` has not undergone an independent third-party cryptographic audit.
 
-- Step 5 has one failure for everything: a body that is too short, a check value or a tag that does not match, padding that is wrong, and a fault of the cryptographic library. A reader cannot tell them apart from outside, and that is on purpose.
-- The clock is compared only for a ticket that has authenticated. So `EXPIRED` means a genuine ticket that is out of date, and nobody reads the reader's clock by sending altered tickets.
-- The tolerance is 60,000 milliseconds in iron-webcrypto unless the sealer is set up otherwise. It makes room for two clocks that differ.
-- The expiration is not checked against 2^53. A ticket whose expiration is larger authenticates only if a sealer wrote it, and section 7 does not write one.
-- A ticket was sealed with a certain key and algorithm exactly when it starts with `Fe26.3*<key id>*<algorithm code>*`. For a ticket that has unsealed, this comparison tells whether it is due to be sealed again after a rotation.
+## 12. Test Vectors
 
-## 9. The payload
+Byte values are lowercase hexadecimal; strings are UTF-8. Complete machine-readable test suites are located in `tests/fixtures/fe26.3.json` (30 vectors generated independently with OpenSSL) and `tests/fixtures/fe26.2.json` (15 vectors sealed by `@hapi/iron` 7.0.1 and `iron-webcrypto` 2.0.0).
 
-The format seals bytes. What the bytes mean is up to the two sides.
-
-Unless it is given another codec, iron-webcrypto seals a value as `UTF8` of its JSON text (RFC 8259), with no white space between the tokens. It refuses a value that JSON text cannot hold as it is, such as a number that is not finite or a date, and it leaves out a property that has no value. On the way back it accepts well-formed UTF-8 only, and it does not skip a byte-order mark, so a payload that starts with one fails as `DECODE`.
-
-## 10. Fe26.2
-
-Fe26.2 is the format of `@hapi/iron`. A ticket is eight fields that are joined by `*`:
-
-```text
-Fe26.2*<id>*<encryption salt>*<IV>*<ciphertext>*<expiration>*<integrity salt>*<HMAC>
-```
-
-| Field           | Form                                                                                            | Meaning                                                                                                                                                               |
-| --------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Prefix          | `Fe26.2`                                                                                        | The format.                                                                                                                                                           |
-| Id              | A sealer writes characters of `A-Z a-z 0-9 _`, or nothing. A reader takes any text without `*`. | Which password sealed the ticket.                                                                                                                                     |
-| Encryption salt | Text, or empty                                                                                  | The salt of the encryption key. A sealer writes random bytes in lowercase hex, 32 bytes unless it is set up otherwise. Empty when the encryption key is a key buffer. |
-| IV              | base64url                                                                                       | 16 random bytes.                                                                                                                                                      |
-| Ciphertext      | base64url                                                                                       | The encrypted payload.                                                                                                                                                |
-| Expiration      | Empty, or digits `0-9`, the first of them not `0`                                               | Milliseconds since 1970-01-01T00:00:00Z.                                                                                                                              |
-| Integrity salt  | Text, or empty                                                                                  | The salt of the integrity key, written like the encryption salt. Empty when the integrity key is a key buffer.                                                        |
-| HMAC            | Canonical base64url of 32 bytes                                                                 | The HMAC over the first six fields.                                                                                                                                   |
-
-**Keys.** Sealing has two steps, encryption and integrity, and each step has a password. A password is text or a key buffer.
-
-- Text is stretched with PBKDF2 with HMAC and SHA-1. The password is `UTF8(text)`. The salt is `UTF8` of the salt field as it stands in the ticket. An empty field gives a salt of no bytes. The number of iterations is a setting of each step, 1 unless it is set otherwise. The key has 32 bytes for `aes-256-cbc` and for the HMAC, and 16 bytes for `aes-128-ctr`.
-- A key buffer is the key itself, and the salt field of its step plays no part. For encryption it has exactly the size of the key. For integrity it has 32 bytes or more.
-
-Fe26.2 has no rule about well-formed text. A surrogate that stands alone in a password is encoded as U+FFFD.
-
-iron-webcrypto and `@hapi/iron` refuse a text password that is shorter than a setting, 32 UTF-16 code units unless it is set otherwise. A password that a reader cannot use is a mistake in the reader's setup and not a failure of the ticket. iron-webcrypto reports it after step 4 of the table, before it looks at the HMAC.
-
-**Encryption** is `aes-256-cbc`, which is AES-CBC with PKCS #7 padding, or `aes-128-ctr`, which is AES-CTR with the IV as the first counter block of 128 bits. The plaintext is `UTF8` of the payload text, which is JSON unless the two sides agree on something else.
-
-**Integrity** is HMAC with SHA-256 over the text of the first six fields with their separators:
-
-```text
-base   = "Fe26.2*" || id || "*" || encryption salt || "*" || IV || "*" || ciphertext || "*" || expiration
-HMAC   = HMAC-SHA-256(integrity key, UTF8(base))
-ticket = base || "*" || integrity salt || "*" || base64url(HMAC)
-```
-
-**Sealing.** The clock is the system clock plus an offset in milliseconds, rounded down. With a lifetime above 0, the expiration is the clock plus the lifetime. The sealer takes fresh random salts and a fresh random IV for every ticket.
-
-**Unsealing.** The steps run in this order. The last column has the message of iron-webcrypto, which is the message of `@hapi/iron` where that has one, and the code.
-
-| Step | Check                                                                                                                                                                                                                                                   | Failure                                                                                 |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| 1    | The ticket is text and has eight fields when it is split at every `*`.                                                                                                                                                                                  | `Incorrect number of sealed components`, `MALFORMED`                                    |
-| 2    | The prefix is `Fe26.2`.                                                                                                                                                                                                                                 | `Wrong mac prefix`, `MALFORMED`                                                         |
-| 3    | The expiration is empty, or digits of which the first is not `0`.                                                                                                                                                                                       | `Invalid expiration`, `MALFORMED`                                                       |
-| 4    | The reader has a password for the id. A reader that holds one password uses it for every id. A reader that holds a set of passwords by id takes the entry of the id, and the entry `default` for a ticket without an id.                                | `Cannot find password: <id>`, with `default` for a ticket without an id, `UNRECOGNIZED` |
-| 5    | The HMAC field is canonical base64url of 32 bytes. If the integrity password is a key buffer, the integrity salt is empty. The HMAC of `base`, rebuilt from the text of the ticket's own first six fields, equals the field, compared in constant time. | `Bad hmac value`, `INTEGRITY`                                                           |
-| 6    | A ticket with an expiration is not expired: the expiration is greater than the clock less the tolerance.                                                                                                                                                | `Expired seal`, `EXPIRED`                                                               |
-| 7    | Derive the encryption key with the salt in the ticket, decode the IV and the ciphertext, and decrypt.                                                                                                                                                   | `Bad encrypted value`, `INTEGRITY`                                                      |
-| 8    | The plaintext is well-formed UTF-8, with a byte-order mark left in place, and the payload text parses.                                                                                                                                                  | `Failed parsing sealed object JSON`, `DECODE`                                           |
-
-- Nothing on the encryption side happens before the HMAC has verified.
-- The clock is the one of sealing. The tolerance is a setting in seconds, 60 unless it is set otherwise. It can have a fraction and can be negative. The comparison is made in double-precision numbers, so an expiration of more than 16 digits loses precision, and one far beyond that never expires.
-- A reader takes an IV and a ciphertext in canonical base64url. What else it takes is not fixed. iron-webcrypto takes unused bits that are set in the last character. Where the runtime has a base64 decoder of its own, it also takes white space and the right padding. Both fields are under the HMAC as text, so only a holder of the integrity key can spell them another way. An IV that is not 16 bytes fails in step 7.
-- The id is not checked against its form. It is under the HMAC, and it only selects the password.
-- Fe26.2 has no longest ticket.
-
-**Where iron-webcrypto is stricter than `@hapi/iron`.** It checks the HMAC before the expiration. It asks for a canonical HMAC field, an empty integrity salt with a key buffer, and an expiration that does not start with `0`. It refuses a key buffer for encryption that is longer than the key, and plaintext that is not UTF-8.
-
-## 11. Security considerations
-
-**What a ticket protects.** Without the key, nobody reads the payload, and nobody makes or changes a ticket that unseals. A ticket does not hide its key id, its algorithm, its expiration or the length of its payload. The length is exact with an AEAD or AES-CTR, and exact to 16 bytes with AES-CBC. A ticket is a bearer token. Whoever holds it can present it until it expires, as often as they like.
-
-**One key for one ticket.** The key material of a ticket depends on 24 random bytes. So the limits on how much one key can encrypt do not add up over tickets. A key is rotated because it can have leaked, not because it was used often. Two of `q` tickets under one master key share a nonce with a probability of about `q^2 / 2^193`.
-
-**Associated data.** The parts are in the key derivation and in what the algorithm authenticates. A ticket sealed with one list of parts fails with another, before anything is decrypted.
-
-**Commitment.** AES-GCM, AES-OCB and ChaCha20-Poly1305 do not commit to their key: with two keys of their choice, someone can build one ciphertext that both keys accept (RFC 9771, section 4.3.3). The check value closes that gap. It is 32 bytes of the same HKDF output as the key, and a body is accepted only when it starts with the check value of the reader's own key material. Two unrelated keys share a check value with a probability of 2^-256. Someone who chooses both keys needs about 2^128 derivations to find two that share one, when the hash of the HKDF has 256 bits or more. A cipher with a MAC commits through the MAC.
-
-**Weaker choices.** With `hkdf-sha1` no key has more than 160 bits of strength, and the cost of finding two keys that share a check value falls with it. SHA-1 is in the list for systems that have to use it.
-
-**Passwords.** PBKDF2 and Argon2 run once for a sealer and not for every ticket, so their cost can be high. HMAC, and so PBKDF2, takes some different passwords as one key. A password and the same password followed by a zero byte are such a pair. A password that is longer than the block of the hash, and the hash of that password, are another. Such a pair opens each other's tickets. HKDF and Argon2 have no such pairs.
-
-**Errors and timing.** `MALFORMED` and `UNRECOGNIZED` are decided before authentication. Anyone can cause them, and they tell which key ids and algorithms a reader lists. `INTEGRITY` is the same for a forged ticket, a wrong key, other parts and a failing cryptographic library, and it carries no detail. A wrong check value returns before the decryption runs, so it fails faster than a wrong tag. Reaching the tag check takes the key material, and with the key material a ticket can be forged outright, so the difference tells nothing. iron-webcrypto compares the check value in constant time itself. It leaves the verification of a MAC and of an AEAD's tag to the cryptographic library.
-
-**Fe26.2.** The format has no associated data. With the default of one PBKDF2 iteration, a text password has to be random. PBKDF2 runs for every ticket, twice. The HMAC covers the ciphertext and not the encryption key. One key buffer for both steps makes one key serve two purposes. Use Fe26.2 for the tickets that exist, and Fe26.3 for new ones.
-
-**Review.** Fe26.3 has not had an independent security review.
-
-## 12. Test vectors
-
-The values are in hex unless they are text. Each ticket is a row of the fixtures of the repository, and anyone can make it again from the inputs.
-
-**An AEAD.** `aes-256-gcm`, a key without an id, no parts, no expiration.
+### 12.1 `Fe26.3` AEAD (`aes-256-gcm`, `hkdf-sha256`, no ID, no AAD, no expiration)
 
 ```text
 secret            000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
-KDF               hkdf-sha256
+kdf               hkdf-sha256
 payload           {"hello":"world"}
 nonce             a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7
 header            Fe26.3**A256GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3
 AD                466532362e332a2a4132353647434d2a2a6f4b47696f36536c7071656f71617172724b32757237437873724f307462613300
 info              6f2c9f0baee8c2add12ca4620436a6e95b7bb90e6c2ca5477106c7b86e9057a2
-key               38f0d3f8e8706b46a7ee47ba6cf350d8cae847ebba99a89f760c511f7698d5ee
-IV                55049e9bec3793f8a32a76fd
-check value       cbc3e17318ae8ccca11cdbc3a00d48d08e4a4edca6176a061176b8375be52ee0
-ciphertext, tag   10d88724d43eaae71a3ffe1eb1c95af3c4ac67e25d3ff611f6fb7b3c1d4cfd919b
-ticket            Fe26.3**A256GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*y8PhcxiujMyhHNvDoA1I0I5KTtymF2oGEXa4N1vlLuAQ2Ick1D6q5xo__h6xyVrzxKxn4l0_9hH2-3s8HUz9kZs
+key               c4d56d1d94de83731e64d56aea65e77863239d5ce45db4dfa5622cfbe6cc0f80
+iv                7574c19ef44bf7375f45fdf6
+check             514c9ac5f1a0c88e70473443727c65c9311c330017d09e420873aa49edd17f37
+ciphertext || tag 17c40e9c702467cdb14eeda68ed042a34a1084f384d64a532090fd6d8da0c4d07f
+ticket            Fe26.3**A256GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*UUyaxfGgyI5wRzRDcnxlyTEcMwAX0J5CCHOqSe3RfzcXxA6ccCRnzbFO7aaO0EKjShCE84TWSlMgkP1tjaDE0H8
 ```
 
-**A cipher with a MAC.** `aes-256-cbc+hmac-sha256`, the key id `k1`, one part `session`, an expiration. The secret, the KDF, the payload and the nonce are those of the first vector.
+### 12.2 `Fe26.3` Encrypt-then-MAC (`aes-256-cbc+hmac-sha256`, ID `k1`, AAD `["session"]`, expiration `1767229200000`)
+
+Uses the same `secret`, `kdf`, `payload`, and `nonce` as Vector 12.1.
 
 ```text
 header            Fe26.3*k1*A256CBC.HS256*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3
 AD                466532362e332a6b312a413235364342432e48533235362a313736373232393230303030302a6f4b47696f36536c7071656f71617172724b32757237437873724f3074626133000000000773657373696f6e
 info              3296b8ee97e78baed040c59a2a50687dd141b54839bd943f0dfc4bfcdd858398
-cipher key        50c8e87aee459251082624b387221d790ca23e75ebaedd4c49f3a70189dd89b8
-MAC key           f79ea05445c3b5fb65210bac92449b778b30be65d734f075e6a3ecdc745924e0
-IV                bae4019c95d2a078e117ec740e4b22d3
-ciphertext        02e4d61d026b9475f0109a3750bcae6be668f477f0d445bac3ad5cfdc357407d
-length of AD      0000000000000290
-tag               af72c71cb988fb05cc2da41b835a53431e033fa5604845f320696fbcbb37443b
-ticket            Fe26.3*k1*A256CBC.HS256*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*AuTWHQJrlHXwEJo3ULyua-Zo9Hfw1EW6w61c_cNXQH2vcsccuYj7BcwtpBuDWlNDHgM_pWBIRfMgaW-8uzdEOw
+cipherKey         6776096fa028810c9ab46a5161cf0d3d1eb3cbf810ab6d10581a52b8fa77ebf4
+macKey            488cac9936da01dc4af922282b349ba78dc001886561d4a2a0d3fa0e0438d532
+iv                26434046f9824554126a72723da1a252
+ciphertext        db23bab708944ae004a5499d0cce5d6e86f80b2cf1936e11c13bb73cb1e0aa4b
+BE64(8 * len(AD)) 0000000000000290
+tag               c58054c9de5f20915143d2e1e68c5005411b490e1bac2af20131fde923d9d046
+ticket            Fe26.3*k1*A256CBC.HS256*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*2yO6twiUSuAEpUmdDM5dbob4Cyzxk24RwTu3PLHgqkvFgFTJ3l8gkVFD0uHmjFAFQRtJDhusKvIBMf3pI9nQRg
 ```
 
-**A passphrase.** `pbkdf2-sha256` with 1,000 iterations and the ticket KDF `hkdf-sha256`, then `aes-256-gcm` as in the first vector. The header, `AD` and `info` are those of the first vector.
+### 12.3 `Fe26.3` Passphrase (`pbkdf2-sha256`, 1,000 iterations, `ticketKdf = hkdf-sha256`, `aes-256-gcm`)
+
+Uses the same `payload`, `nonce`, `header`, `AD`, and `info` as Vector 12.1.
 
 ```text
-secret            correct horse battery staple and more
+secret            purple monkey dishwasher on a unicycle
 salt              f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff
-master key        4d2138a7310351031a21a111bb2d489d66eb0ef87bf3591ebd0f45fc5775683c
-key               21b577704e0dfba53f000a48b5143bf5c0ff62440711c90f93512e91a1259032
-IV                a9a6408e52263e849cbfb996
-check value       a4bc9b7f4a1140239fbcba6f3aa154f084f63f0b4b24d1a82ed8f400b5f1ae38
-ciphertext, tag   987b9bd6c70e1c5d01b845fe8d71301796d5ee7049d08b25eadbad62b4b86e3332
-ticket            Fe26.3**A256GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*pLybf0oRQCOfvLpvOqFU8IT2PwtLJNGoLtj0ALXxrjiYe5vWxw4cXQG4Rf6NcTAXltXucEnQiyXq261itLhuMzI
+masterKey         02cb3a22f7bd15a762238463872ec89c52c50d3ee717618269fc0fc286010ebf
+key               66de4958baf150c48a70c53cf29b104dde5b33d209155b8b8fb5320b954dc287
+iv                e439a6de5057c7c6a5e0437e
+check             5a8b07c38b3a74b060c754e780713666d0ee83c00ac02ce3e46af1b2d0d95d79
+ciphertext || tag 00271c9a7a81ad6b87eda004f5190caeaf0eba70d9103da511781401681d8a62fd
+ticket            Fe26.3**A256GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*WosHw4s6dLBgx1TngHE2ZtDug8AKwCzj5GrxstDZXXkAJxyaeoGta4ftoAT1GQyurw66cNkQPaUReBQBaB2KYv0
 ```
 
-**Fe26.2 with a text password.** Sealed by `@hapi/iron` 7.0.1 with its defaults: `aes-256-cbc` and one iteration.
+### 12.4 `Fe26.2` Legacy (`@hapi/iron` 7.0.1 defaults, string password)
 
 ```text
 password          some_not_random_password_that_is_also_long_enough
-encryption salt   2063f5ffce53fd0077b237c7faca2a3ab02f656fd95848ca22016488adbd119d
-encryption key    40f670cae32c4d4670587a02a0401fd33ae221b020b87fdb5026499ca1a14bd3
-IV                7c43d41c565328bc07847ac54cce6b32
+enc-salt          2063f5ffce53fd0077b237c7faca2a3ab02f656fd95848ca22016488adbd119d
+enc-key           40f670cae32c4d4670587a02a0401fd33ae221b020b87fdb5026499ca1a14bd3
+iv                7c43d41c565328bc07847ac54cce6b32
 ciphertext        921201b07d5970b942252f1aef124fff86e0d4b5d370d96447aef8ead2f1d34cbbee2b56b4bebe38b30cdef637e12088
-integrity salt    3327526e2f4fb5e33a73abb0af7fa07e54f4da3d5e7e619ade44ded17d772894
-integrity key     e8404033ca38667418c09b6e324c56d4fd5db1fbec7106202bd75b3eda790ce1
-HMAC              446260594221ece48806884a5842f7522fc86a9064cbaf7fb5e12c816037a3ea
+mac-salt          3327526e2f4fb5e33a73abb0af7fa07e54f4da3d5e7e619ade44ded17d772894
+mac-key           e8404033ca38667418c09b6e324c56d4fd5db1fbec7106202bd75b3eda790ce1
+hmac              446260594221ece48806884a5842f7522fc86a9064cbaf7fb5e12c816037a3ea
 payload           {"a":1,"b":2,"c":[3,4,5],"d":{"e":"f"}}
 ticket            Fe26.2**2063f5ffce53fd0077b237c7faca2a3ab02f656fd95848ca22016488adbd119d*fEPUHFZTKLwHhHrFTM5rMg*khIBsH1ZcLlCJS8a7xJP_4bg1LXTcNlkR6746tLx00y77itWtL6-OLMM3vY34SCI**3327526e2f4fb5e33a73abb0af7fa07e54f4da3d5e7e619ade44ded17d772894*RGJgWUIh7OSIBohKWEL3Ui_IapBky69_teEsgWA3o-o
 ```
 
-**Fe26.2 with a key buffer.** Sealed by `@hapi/iron` 7.0.1. One key buffer of 32 bytes serves both steps, so both salts are empty.
+### 12.5 `Fe26.2` Legacy (`@hapi/iron` 7.0.1, 32-byte raw key buffer)
 
 ```text
-key buffer        000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
-IV                d59522c1e857e8152c12e5a716605ea3
+key-buffer        000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+iv                d59522c1e857e8152c12e5a716605ea3
 ciphertext        e6fcc76efae5c267ae6862ccf0ef80c806970c01cde443de4769cb71f679fa0145bfb59f6e35eb97ec6887496c67d397
-HMAC              2f5b3fc13bf777a90bf1c30e7765b76905897a773f701b4eff91ead71a9d34a1
+hmac              2f5b3fc13bf777a90bf1c30e7765b76905897a773f701b4eff91ead71a9d34a1
 payload           {"a":1,"b":2,"c":[3,4,5],"d":{"e":"f"}}
 ticket            Fe26.2***1ZUiwehX6BUsEuWnFmBeow*5vzHbvrlwmeuaGLM8O-AyAaXDAHN5EPeR2nLcfZ5-gFFv7WfbjXrl-xoh0lsZ9OX***L1s_wTv3d6kL8cMOd2W3aQWJenc_cBtO_5Hq1xqdNKE
 ```
 
-**The other tickets.** `tests/fixtures/fe26.3.json` has 29 tickets and `tests/fixtures/fe26.2.json` has 15.
+## 13. Normative and Informative References
 
-| File                             | A row holds                                                                                                                                                                                                                                                                                                                                                | Where the tickets come from                                      |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `fe26.3.json`, the first 22 rows | The algorithm, the key, the parts as `aad` (one text stands for a list of one part), the clock as `now`, the ticket and the value. The nonce is `a0` to `b7`. The lifetime is the expiration less `now`.                                                                                                                                                   | Computed outside the package, with PyCryptodome and argon2-cffi. |
-| `fe26.3.json`, the last 7 rows   | The algorithm, the key with the id `kat`, the ticket and the payload in hex. The nonce is in the ticket. They cover an empty payload and the padding of AES-CBC.                                                                                                                                                                                           | The same.                                                        |
-| `fe26.2.json`                    | Who sealed the ticket, the password, what a reader has to set otherwise than the defaults as `options`, the ticket and the value. The password is text, a key buffer, or a set by id whose entry can have one password for each step. Two rows have a clock as `now`, one hour before their expiration. One row has an expiration above 2^53 and no clock. | 9 sealed by `@hapi/iron` 7.0.1, 6 by iron-webcrypto 2.0.0.       |
-
-In both files, `{ "hex": "..." }` stands for bytes.
-
-## 13. References
-
-- RFC 4648, The Base16, Base32, and Base64 Data Encodings.
-- RFC 5869, HMAC-based Extract-and-Expand Key Derivation Function (HKDF).
-- RFC 8018, PKCS #5: Password-Based Cryptography Specification Version 2.1, for PBKDF2.
-- RFC 9106, Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications.
-- RFC 7518, JSON Web Algorithms, section 5.2.2.1, for the input of the MAC.
-- RFC 9771, Properties of AEAD Algorithms, section 4.3.3, for commitment.
-- NIST SP 800-38A for AES-CBC and AES-CTR, and NIST SP 800-38D for AES-GCM.
-- RFC 7253 for AES-OCB, and RFC 8439 for ChaCha20-Poly1305.
-- FIPS 198-1 for HMAC, FIPS 180-4 for SHA-1 and SHA-2, FIPS 202 for SHA-3, and NIST SP 800-185 for KMAC.
-- RFC 8259, The JavaScript Object Notation (JSON) Data Interchange Format.
+- [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648) — The Base16, Base32, and Base64 Data Encodings (Section 5: Base64url).
+- [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869) — HMAC-based Extract-and-Expand Key Derivation Function (HKDF) (Section 3.1: Salt).
+- [RFC 7253](https://www.rfc-editor.org/rfc/rfc7253) — The OCB Authenticated-Encryption Algorithm.
+- [RFC 7518](https://www.rfc-editor.org/rfc/rfc7518) — JSON Web Algorithms (JWA) (Section 5.2.2.1: MAC input framing).
+- [RFC 8018](https://www.rfc-editor.org/rfc/rfc8018) — PKCS #5: Password-Based Cryptography Specification Version 2.1 (Section 5.2: PBKDF2).
+- [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259) — The JavaScript Object Notation (JSON) Data Interchange Format.
+- [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439) — ChaCha20 and Poly1305 for IETF Protocols.
+- [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106) — Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications (Sections 3.1 and 4).
+- [RFC 9771](https://www.rfc-editor.org/rfc/rfc9771) — Properties of Authenticated Encryption with Associated Data (AEAD) Algorithms (Sections 4.3.2–4.3.3: Commitment).
+- [NIST SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final) — Recommendation for Block Cipher Modes of Operation (CBC, CTR).
+- [NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) — Recommendation for Block Cipher Modes of Operation: Galois/Counter Mode (GCM).
+- [NIST SP 800-185](https://csrc.nist.gov/pubs/sp/800/185/final) — SHA-3 Derived Functions: cSHAKE, KMAC, TupleHash and ParallelHash.
+- [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) (SHA-1, SHA-2), [FIPS 198-1](https://csrc.nist.gov/pubs/fips/198-1/final) (HMAC), and [FIPS 202](https://csrc.nist.gov/pubs/fips/202/final) (SHA-3).

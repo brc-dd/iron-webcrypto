@@ -26,6 +26,5 @@ jobs:
       - run: |
           deno task build
           cd dist
-          npm publish
-          deno install
           deno publish
+          npm publish

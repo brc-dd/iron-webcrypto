@@ -1,9 +1,18 @@
-import { assertEquals, assertStrictEquals, assertThrows } from '@std/assert'
+import { assertEquals, assertInstanceOf, assertStrictEquals, assertThrows } from '@std/assert'
 import { describe, it } from 'cross-bdd'
 import { type Codec, createSealer, json } from 'iron-webcrypto'
-import { assertIronError, bytesCodec, flipFirstChar, KEY, NOW, SAMPLE_VALUE, utf8 } from './helpers.ts'
+import {
+  assertIronError,
+  bytesCodec,
+  flipFirstChar,
+  KEY,
+  NOW,
+  OPTIONS,
+  replaceField,
+  SAMPLE_VALUE,
+  utf8,
+} from './helpers.ts'
 
-const OPTIONS = { algorithm: 'aes-256-gcm', now: () => NOW } as const
 const sealer = await createSealer(KEY, OPTIONS)
 const rawSealer = await createSealer(KEY, { ...OPTIONS, codec: bytesCodec })
 
@@ -13,17 +22,27 @@ class Point {
 class SubArray extends Array {}
 const cyclic: Record<string, unknown> = {}
 cyclic.self = cyclic
+const cyclicArray: unknown[] = []
+cyclicArray.push(cyclicArray)
 const shared = { x: 1 }
 
 describe('json codec', () => {
-  it('is the default codec and is frozen', async () => {
-    assertStrictEquals(Object.isFrozen(json), true)
+  it('is used by default when codec is omitted', async () => {
     const explicit = await createSealer(KEY, { ...OPTIONS, codec: json })
     assertEquals(await explicit.unseal(await sealer.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
   })
 
+  it('is frozen', () => {
+    assertStrictEquals(Object.isFrozen(json), true)
+  })
+
   it('encodes compact UTF-8 JSON', () => {
     assertEquals(json.encode({ a: 1, b: ['é', null] }), utf8('{"a":1,"b":["é",null]}'))
+  })
+
+  it('serializes -0 as 0 and preserves lone surrogates via JSON escaping', async () => {
+    assertEquals(json.encode(-0), utf8('0'))
+    assertStrictEquals(await sealer.unseal(await sealer.seal('\ud83d')), '\ud83d')
   })
 
   const accepted: [label: string, value: unknown][] = [
@@ -33,7 +52,8 @@ describe('json codec', () => {
     ['Unicode string with quotes and asterisk', 'naïve 🚀 "quoted" *'],
     ['empty array', []],
     ['nested structures', { a: [1, [2, { b: null }]], c: { d: {} } }],
-    ['shared (non-cyclic) object references', [shared, shared]],
+    ['shared DAG reference', [shared, shared]],
+    ['non-function toJSON property', { toJSON: 42 }],
   ]
   for (const [label, value] of accepted) {
     it(`round-trips ${label}`, async () => {
@@ -41,30 +61,65 @@ describe('json codec', () => {
     })
   }
 
-  it('omits object properties whose value is undefined', async () => {
+  it('round-trips null-prototype object as a plain object', async () => {
+    const input = Object.assign(Object.create(null), { a: 1 })
+    assertEquals(await sealer.unseal(await sealer.seal(input)), { a: 1 })
+  })
+
+  it('preserves __proto__ as an ordinary own property on encode and decode', async () => {
+    const payload = utf8('{"__proto__":{"admin":true}}')
+    const decoded = await sealer.unseal(await rawSealer.seal(payload)) as Record<string, unknown>
+    assertStrictEquals(Object.getPrototypeOf(decoded), Object.prototype)
+    assertEquals(Object.keys(decoded), ['__proto__'])
+    assertEquals(Object.getOwnPropertyDescriptor(decoded, '__proto__')?.value, { admin: true })
+
+    const reEncoded = await sealer.unseal(await sealer.seal(decoded)) as Record<string, unknown>
+    assertEquals(Object.getOwnPropertyDescriptor(reEncoded, '__proto__')?.value, { admin: true })
+  })
+
+  it('omits undefined own object properties in any position', async () => {
     assertEquals(await sealer.unseal(await sealer.seal({ a: 1, b: undefined })), { a: 1 })
+    assertEquals(await sealer.unseal(await sealer.seal({ a: undefined, b: 1 })), { b: 1 })
+    assertEquals(await sealer.unseal(await sealer.seal({ a: 1, b: undefined, c: 2 })), { a: 1, c: 2 })
+    assertEquals(await sealer.unseal(await sealer.seal({ a: undefined })), {})
+  })
+
+  it('reads each property of an encoded object at most once', () => {
+    let reads = 0
+    const obj = {
+      get a() {
+        reads++
+        return 1
+      },
+    }
+    assertEquals(json.encode(obj), utf8('{"a":1}'))
+    assertStrictEquals(reads, 1)
   })
 
   const rejected: [label: string, value: unknown][] = [
     ['undefined', undefined],
     ['NaN', NaN],
     ['Infinity', Infinity],
+    ['-Infinity', -Infinity],
     ['bigint', 1n],
     ['function', () => 1],
     ['symbol', Symbol('x')],
     ['Date', new Date(0)],
     ['Map', new Map()],
     ['class instance', new Point()],
-    ['undefined in array', [1, undefined]],
-    ['sparse array hole', [1, , 3]],
-    ['array subclass', SubArray.of(1, 2)],
+    ['boxed Number', new Number(1)],
+    ['undefined array element', [1, undefined]],
+    ['sparse array', [1, , 3]],
+    ['Array subclass', SubArray.of(1, 2)],
     ['array with extra property', Object.assign([1, 2], { total: 3 })],
-    ['array with hole and extra property', Object.assign([1, , 3], { extra: 1 })],
+    ['sparse array with extra property', Object.assign([1, , 3], { extra: 1 })],
     ['array with toJSON', Object.assign([1, 2], { toJSON: () => 'replaced' })],
-    ['object with toJSON', { toJSON: () => 'replaced' }],
-    ['symbol property key', { [Symbol('x')]: 1 }],
+    ['object with toJSON method', { toJSON: () => 'replaced' }],
+    ['null-prototype object with toJSON method', Object.assign(Object.create(null), { toJSON: () => 'replaced' })],
+    ['symbol-keyed property', { [Symbol('x')]: 1 }],
     ['non-enumerable property', Object.defineProperty({}, 'hidden', { value: 1 })],
-    ['cyclic object', cyclic],
+    ['circular object', cyclic],
+    ['circular array', cyclicArray],
     ['nested NaN', { a: [1, { b: [2, NaN] }] }],
     ['nested function', [{ a: { b: () => 1 } }]],
     ['nested symbol key', { a: [{ [Symbol('x')]: 1 }] }],
@@ -75,8 +130,9 @@ describe('json codec', () => {
     })
   }
 
-  it('throws TypeError when encoding unsupported values directly', () => {
-    assertThrows(() => json.encode(new Date(0)), TypeError, 'The value is not JSON serializable')
+  it('throws TypeError directly from json.encode on unsupported values', () => {
+    assertThrows(() => json.encode(new Date(0)), TypeError, 'Value is not JSON-serializable')
+    assertThrows(() => json.encode(cyclic), TypeError, 'Value contains a circular reference')
   })
 
   const undecodable: [label: string, payload: Uint8Array][] = [
@@ -85,40 +141,31 @@ describe('json codec', () => {
     ['JSON prefixed with UTF-8 BOM', new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x7d])],
   ]
   for (const [label, payload] of undecodable) {
-    it(`rejects ${label} with DECODE`, async () => {
-      await assertIronError(sealer.unseal(await rawSealer.seal(payload)), 'DECODE')
+    it(`rejects ${label} with DECODE and hides payload in cause`, async () => {
+      const error = await assertIronError(sealer.unseal(await rawSealer.seal(payload)), 'DECODE')
+      assertInstanceOf(error.cause, SyntaxError)
+      assertEquals([error.cause.message, error.cause.cause], ['Payload is not valid JSON', undefined])
     })
   }
-
-  it('uses a fixed SyntaxError message without leaking payload bytes', async () => {
-    const secretPayload = utf8('secret-payload')
-    for (
-      const bad of [secretPayload, new Uint8Array([0x22, 0xff, 0x22]), 'text' as unknown as Uint8Array<ArrayBuffer>]
-    ) {
-      assertEquals(assertThrows(() => json.decode(bad), SyntaxError).message, 'The payload is not JSON')
-    }
-    const err = await assertIronError(sealer.unseal(await rawSealer.seal(secretPayload)), 'DECODE')
-    assertEquals((err.cause as Error).message, 'The payload is not JSON')
-  })
 })
 
-describe('custom codec', () => {
-  it('round-trips raw bytes and isolates subarray views on decode', async () => {
-    const view = new Uint8Array(new Uint8Array([9, 9, 1, 2, 3, 9]).buffer, 2, 3)
-    const out = await rawSealer.unseal(await rawSealer.seal(view)) as Uint8Array
-    assertEquals(out, new Uint8Array([1, 2, 3]))
-    assertEquals([out.byteOffset, out.buffer.byteLength], [0, 3])
+describe('custom codecs', () => {
+  it('receive a payload backed by an exact-sized buffer', async () => {
+    const view = new Uint8Array([9, 9, 1, 2, 3, 9]).subarray(2, 5)
+    const payload = await rawSealer.unseal(await rawSealer.seal(view)) as Uint8Array
+    assertEquals(payload, new Uint8Array([1, 2, 3]))
+    assertEquals([payload.byteOffset, payload.buffer.byteLength], [0, 3])
   })
 
-  it('copies encoded bytes immediately so encoders can safely reuse buffers', async () => {
-    const scratch = new Uint8Array(4)
-    const reusing: Codec = { encode: (v) => scratch.fill(v as number), decode: (p) => p[0] }
-    const s = await createSealer(KEY, { ...OPTIONS, codec: reusing })
-    const [t1, t2] = await Promise.all([s.seal(1), s.seal(2)])
-    assertEquals([await s.unseal(t1), await s.unseal(t2)], [1, 2])
+  it('can reuse a single encode buffer across concurrent calls', async () => {
+    const sharedBuf = new Uint8Array(4)
+    const codec: Codec = { encode: (v) => sharedBuf.fill(v as number), decode: (p) => p[0] }
+    const custom = await createSealer(KEY, { ...OPTIONS, codec })
+    const tickets = await Promise.all([custom.seal(1), custom.seal(2)])
+    assertEquals(await Promise.all(tickets.map((t) => custom.unseal(t))), [1, 2])
   })
 
-  it('preserves `this` binding on codec methods', async () => {
+  it('bind `this` to the codec instance', async () => {
     class PrefixCodec implements Codec {
       prefix = 'v1:'
       encode(value: unknown) {
@@ -128,77 +175,75 @@ describe('custom codec', () => {
         return new TextDecoder().decode(payload).slice(this.prefix.length)
       }
     }
-    const s = await createSealer(KEY, { ...OPTIONS, codec: new PrefixCodec() })
-    assertEquals(await s.unseal(await s.seal('hello')), 'hello')
+    const custom = await createSealer(KEY, { ...OPTIONS, codec: new PrefixCodec() })
+    assertEquals(await custom.unseal(await custom.seal('hello')), 'hello')
   })
 
-  it('supports async decode and wraps rejections as DECODE', async () => {
-    const asyncOk = await createSealer(KEY, {
-      ...OPTIONS,
-      codec: { encode: json.encode, decode: (p) => Promise.resolve(json.decode(p)) },
-    })
-    assertEquals(await asyncOk.unseal(await sealer.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
-
-    const asyncFail = await createSealer(KEY, {
-      ...OPTIONS,
-      codec: { encode: json.encode, decode: () => Promise.reject(new Error('boom')) },
-    })
-    await assertIronError(asyncFail.unseal(await sealer.seal(SAMPLE_VALUE)), 'DECODE')
+  it('support async decode', async () => {
+    const codec: Codec = { encode: json.encode, decode: (p) => Promise.resolve(json.decode(p)) }
+    const custom = await createSealer(KEY, { ...OPTIONS, codec })
+    assertEquals(await custom.unseal(await sealer.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
   })
 
-  it('rejects non-Uint8Array or Promise return values from encode with ENCODE', async () => {
-    const stringCodec = { encode: JSON.stringify, decode: JSON.parse } as unknown as Codec
-    const promiseCodec = {
-      encode: (v: unknown) => Promise.resolve(json.encode(v)),
-      decode: json.decode,
-    } as unknown as Codec
-    for (const codec of [stringCodec, promiseCodec]) {
-      const s = await createSealer(KEY, { ...OPTIONS, codec })
-      await assertIronError(s.seal(SAMPLE_VALUE), 'ENCODE')
+  const fakeBytes = Object.assign(Object.create(Uint8Array.prototype), {
+    *[Symbol.iterator]() {
+      yield* new Uint8Array(4)
+    },
+  })
+  const badEncoders: [label: string, encode: (value: unknown) => unknown][] = [
+    ['string', (value) => JSON.stringify(value)],
+    ['promise', (value) => Promise.resolve(json.encode(value))],
+    ['Object.create(Uint8Array.prototype) with iterator', () => fakeBytes],
+    ['detached Uint8Array', () => {
+      const buf = new Uint8Array(4)
+      structuredClone(buf.buffer, { transfer: [buf.buffer] })
+      return buf
+    }],
+  ]
+  for (const [label, encode] of badEncoders) {
+    it(`rejects encode returning ${label} with ENCODE`, async () => {
+      const broken = await createSealer(KEY, { ...OPTIONS, codec: { encode, decode: json.decode } as Codec })
+      await assertIronError(broken.seal(SAMPLE_VALUE), 'ENCODE')
+    })
+  }
+
+  it('wraps thrown or rejected codec errors with cause preserved', async () => {
+    const thrown = new Error('codec boom')
+    const fail = () => {
+      throw thrown
     }
-  })
+    const ticket = await sealer.seal(SAMPLE_VALUE)
+    const throwing = await createSealer(KEY, { ...OPTIONS, codec: { encode: fail, decode: fail } })
+    assertStrictEquals((await assertIronError(throwing.seal(SAMPLE_VALUE), 'ENCODE')).cause, thrown)
+    assertStrictEquals((await assertIronError(throwing.unseal(ticket), 'DECODE')).cause, thrown)
 
-  it('preserves thrown errors as cause on ENCODE and DECODE', async () => {
-    const boom = new Error('codec failure')
-    const s = await createSealer(KEY, {
+    const rejecting = await createSealer(KEY, {
       ...OPTIONS,
-      codec: {
-        encode: () => {
-          throw boom
-        },
-        decode: () => {
-          throw boom
-        },
-      },
+      codec: { encode: json.encode, decode: () => Promise.reject(thrown) },
     })
-    assertStrictEquals((await assertIronError(s.seal(SAMPLE_VALUE), 'ENCODE')).cause, boom)
-    assertStrictEquals((await assertIronError(s.unseal(await sealer.seal(SAMPLE_VALUE)), 'DECODE')).cause, boom)
+    assertStrictEquals((await assertIronError(rejecting.unseal(ticket), 'DECODE')).cause, thrown)
   })
 
-  it('invokes decode only after authentication and expiration checks pass', async () => {
+  it('invokes decode only for authentic, unexpired tickets', async () => {
     let calls = 0
     let now = NOW
-    const s = await createSealer(KEY, {
-      algorithm: 'aes-256-gcm',
-      ttl: 1000,
-      clockTolerance: 0,
-      now: () => now,
-      codec: {
-        encode: json.encode,
-        decode: (p) => {
-          calls++
-          return json.decode(p)
-        },
+    const codec: Codec = {
+      encode: json.encode,
+      decode: (payload) => {
+        calls++
+        return json.decode(payload)
       },
-    })
-    const ticket = await s.seal(SAMPLE_VALUE)
-    const bodyStart = ticket.lastIndexOf('*') + 1
-    const tampered = ticket.slice(0, bodyStart) + flipFirstChar(ticket.slice(bodyStart))
+    }
+    const counting = await createSealer(KEY, { ...OPTIONS, ttl: 1000, clockTolerance: 0, now: () => now, codec })
+    const rawCounting = await createSealer(KEY, { ...OPTIONS, ttl: 1000, now: () => now, codec: bytesCodec })
+    const ticket = await counting.seal(SAMPLE_VALUE)
+    const invalidJsonTicket = await rawCounting.seal(utf8('not json'))
 
-    assertEquals(await s.unseal(ticket), SAMPLE_VALUE)
-    await assertIronError(s.unseal(tampered), 'INTEGRITY')
+    assertEquals(await counting.unseal(ticket), SAMPLE_VALUE)
+    await assertIronError(counting.unseal(replaceField(ticket, 5, flipFirstChar)), 'INTEGRITY')
     now += 1000
-    await assertIronError(s.unseal(ticket), 'EXPIRED')
-    assertEquals(calls, 1)
+    await assertIronError(counting.unseal(ticket), 'EXPIRED')
+    await assertIronError(counting.unseal(invalidJsonTicket), 'EXPIRED')
+    assertStrictEquals(calls, 1)
   })
 })

@@ -1,11 +1,15 @@
 {
   "name": "iron-webcrypto",
   "version": "2.0.0",
-  "description": "a cryptographic utility for sealing-unsealing a JSON object using symmetric key encryption with message integrity verification",
+  "description": "Encrypted, authenticated stateless tickets built on WebCrypto (Fe26.3), with a legacy entry for @hapi/iron (Fe26.2).",
   "keywords": [
+    "aead",
     "authentication",
-    "data integrity",
+    "cookies",
     "encryption",
+    "iron",
+    "sessions",
+    "tokens",
     "webcrypto"
   ],
   "repository": {
@@ -28,7 +32,8 @@
     "test": "deno test --shuffle",
     "test:watch": "deno task test --watch",
     "type": "deno check src/**/*.ts tests/**/*.ts",
-    "check:only": "deno task format:fail && deno task lint:fail && deno task type",
+    "doc:fail": "deno doc --lint src/index.ts src/legacy.ts",
+    "check:only": "deno task format:fail && deno task lint:fail && deno task type && deno task doc:fail",
     "check": "deno task check:only && deno task test",
     "build": "deno task run !/build.ts --jsr=@brc-dd/iron",
     "release": "deno task run !/release.ts",

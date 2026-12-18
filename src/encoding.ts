@@ -1,30 +1,30 @@
-/** A `Uint8Array` backed by a dedicated `ArrayBuffer`, matching WebCrypto's input type. */
+/** `Uint8Array` backed by a non-shared `ArrayBuffer`, as required by WebCrypto. */
 export type Bytes = Uint8Array<ArrayBuffer>
 
 const utf8Encoder = /* @__PURE__ */ new TextEncoder()
 const utf8Decoder = /* @__PURE__ */ new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
-// Pure-JS fallbacks for runtimes without native Uint8Array base64/hex methods (Node 22 & 24).
+// Lookup tables used by the O(1) canonical check and pure-JS fallbacks (e.g. Node.js 22 and 24).
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const B64_CODES = /* @__PURE__ */ Uint8Array.from(B64_ALPHABET, (ch) => ch.charCodeAt(0))
-// Invalid ASCII codes store -1 -> 255 in Uint8Array, setting bit 6/7 for branchless validation.
+// Characters outside the alphabet map to -1 (stored as 255), detected via bit 6/7 in decodeBase64url.
 const B64_VALUES = /* @__PURE__ */ Uint8Array.from(
   { length: 128 },
   (_, code) => B64_ALPHABET.indexOf(String.fromCharCode(code)),
 )
-const HEX_BYTES = /* @__PURE__ */ Array.from({ length: 256 }, (_, b) => b.toString(16).padStart(2, '0'))
+const HEX_TABLE = /* @__PURE__ */ Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, '0'))
 
 /** Encodes a string as UTF-8 bytes. */
 export function encodeUtf8(text: string): Bytes {
   return utf8Encoder.encode(text)
 }
 
-/** Decodes strict UTF-8 bytes without stripping a leading BOM. Throws `TypeError` on invalid UTF-8. */
+/** Decodes UTF-8 bytes without stripping a leading BOM. Throws `TypeError` on invalid UTF-8. */
 export function decodeUtf8(bytes: Uint8Array): string {
   return utf8Decoder.decode(bytes)
 }
 
-/** Encodes bytes as unpadded base64url. */
+/** Encodes bytes as unpadded base64url (RFC 4648 §5). */
 export function encodeBase64url(bytes: Uint8Array): string {
   if (bytes.toBase64) return bytes.toBase64({ alphabet: 'base64url', omitPadding: true })
 
@@ -51,15 +51,18 @@ export function encodeBase64url(bytes: Uint8Array): string {
   return decodeUtf8(out)
 }
 
-/** Decodes base64url text, ignoring unused trailing bits. Throws `SyntaxError` on invalid input. */
+/** Decodes unpadded base64url, ignoring unused trailing bits. Throws `SyntaxError` on invalid input. */
 export function decodeBase64url(text: string): Bytes {
-  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(text, { alphabet: 'base64url' })
+  if (Uint8Array.fromBase64) {
+    if (/[^A-Za-z0-9_-]/.test(text)) throw new SyntaxError('Invalid base64url string')
+    return Uint8Array.fromBase64(text, { alphabet: 'base64url' })
+  }
 
   const len = text.length
   if (len % 4 === 1) throw new SyntaxError('Invalid base64url string')
 
   const out = new Uint8Array(Math.floor((len * 3) / 4))
-  // Pad to a multiple of 4 with 'A' (zero bits); TypedArray ignores writes past `out.length`.
+  // Pad to a multiple of 4 with 'A' (0 bits); excess writes past out.length are ignored by TypedArray.
   const padded = text + 'AAA'.slice(0, -len & 3)
   let invalid = 0
 
@@ -82,15 +85,22 @@ export function decodeBase64url(text: string): Bytes {
   return out
 }
 
-/** Decodes unpadded base64url only when `text` is the unique canonical encoding of its bytes. */
+/** Decodes unpadded base64url only if it is in canonical form (no non-zero trailing bits). */
 export function decodeCanonicalBase64url(text: string): Bytes | undefined {
-  try {
-    const bytes = decodeBase64url(text)
-    if (encodeBase64url(bytes) === text) return bytes
-  } catch {
-    // Not valid base64url.
+  const rem = text.length & 3
+  if (rem === 1) return undefined
+  if (rem !== 0) {
+    // 2 trailing chars leave 4 unused low bits (mask 0x0f); 3 trailing chars leave 2 unused low bits (mask 0x03).
+    const last = text.charCodeAt(text.length - 1)
+    if (last > 127) return undefined
+    const val = B64_VALUES[last]!
+    if (val > 63 || (val & (rem === 2 ? 0x0f : 0x03)) !== 0) return undefined
   }
-  return undefined
+  try {
+    return decodeBase64url(text)
+  } catch {
+    return undefined
+  }
 }
 
 /** Encodes bytes as lowercase hexadecimal. */
@@ -98,19 +108,14 @@ export function encodeHex(bytes: Uint8Array): string {
   if (bytes.toHex) return bytes.toHex()
 
   let out = ''
-  for (let i = 0; i < bytes.length; i++) out += HEX_BYTES[bytes[i]!]
+  for (let i = 0; i < bytes.length; i++) out += HEX_TABLE[bytes[i]!]
   return out
 }
 
-/** Concatenates byte arrays into a newly allocated buffer. */
-export function concat(...parts: Uint8Array[]): Bytes {
-  let total = 0
-  for (const part of parts) total += part.length
-  const out = new Uint8Array(total)
-  let offset = 0
-  for (const part of parts) {
-    out.set(part, offset)
-    offset += part.length
-  }
-  return out
+/** Compares two byte arrays in constant time (after verifying equal lengths). */
+export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!
+  return diff === 0
 }

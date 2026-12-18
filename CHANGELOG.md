@@ -2,7 +2,7 @@
 
 ### ⚠ BREAKING CHANGES
 
-- Refer [migration guide](https://github.com/brc-dd/iron-webcrypto#from-iron-webcrypto-v1-to-v2) for details.
+- Refer [migration guide](https://github.com/brc-dd/iron-webcrypto/blob/v2.0.0/README.md#from-iron-webcrypto-v1-to-v2) for details.
 
 ### Features
 

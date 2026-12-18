@@ -1,4 +1,4 @@
-import { assertEquals, assertRejects } from '@std/assert'
+import { assertEquals, assertInstanceOf, assertRejects } from '@std/assert'
 import {
   type Aead,
   type Algorithm,
@@ -16,15 +16,21 @@ import {
 export type ArgErrorSpec = [kind: typeof TypeError | typeof RangeError, message: string]
 
 export const NOW = 1_800_000_000_000
-export const KEY: Key = { secret: 'a secret that only the tests know', kdf: 'hkdf-sha256' }
-export const SAMPLE_VALUE = { user: 42, roles: ['admin', 'ünïcödé'], nested: { ok: true, nothing: null } }
-export const DEFAULT_ALG = { algorithm: 'aes-256-gcm' } as const
+export const KEY: Key = { secret: 'a-high-entropy-test-secret-32-bytes!', kdf: 'hkdf-sha256' }
+export const OPTIONS = { algorithm: 'aes-256-gcm' } as const
+export const SAMPLE_VALUE = { user: 42, roles: ['admin', 'ünïcödé'], nested: { ok: true, empty: null } }
 export const PASSWORD = 'some_not_random_password_that_is_also_long_enough'
 
-export const PBKDF2 = { name: 'pbkdf2-sha256', salt: 'a public salt', iterations: 2, ticketKdf: 'hkdf-sha256' } as const
+export const PBKDF2 = {
+  name: 'pbkdf2-sha256',
+  salt: 'public-test-salt',
+  iterations: 2,
+  ticketKdf: 'hkdf-sha256',
+} as const
+
 export const ARGON2 = {
   name: 'argon2id',
-  salt: 'a public salt',
+  salt: 'public-test-salt',
   memory: 8,
   passes: 1,
   parallelism: 1,
@@ -33,10 +39,10 @@ export const ARGON2 = {
 
 export const HASHES = ['sha1', 'sha256', 'sha384', 'sha512', 'sha3-256', 'sha3-384', 'sha3-512'] as const
 
-/** Payload sizes spanning AES block boundaries (16B) and base64 3-byte group boundaries. */
+/** Byte lengths around AES block boundaries (16) and base64 chunk boundaries (3). */
 export const SMALL_SIZES = [0, 1, 2, 3, 4, 15, 16, 17, 31, 32, 33, 47, 48, 49]
 
-/** Payload sizes spanning 32 KiB / 64 KiB chunk boundaries and > 1 MiB. */
+/** Byte lengths around 32 KiB, 64 KiB, and 1 MiB. */
 export const LARGE_SIZES = [32_767, 32_768, 32_769, 65_535, 65_536, 65_537, 1_048_577]
 
 const AEAD_CODES: Record<Aead, string> = {
@@ -70,7 +76,6 @@ const MAC_CODES: Record<Mac, string> = {
   'kmac256': 'K256',
 }
 
-/** Expected ticket header code for every supported Fe26.3 algorithm. */
 export const ALGORITHM_CODES: Record<Algorithm, string> = {
   ...AEAD_CODES,
   ...Object.fromEntries(
@@ -83,7 +88,7 @@ export const ALGORITHM_CODES: Record<Algorithm, string> = {
 export const ALGORITHMS = Object.keys(ALGORITHM_CODES) as Algorithm[]
 export const AEAD_ALGORITHMS = Object.keys(AEAD_CODES) as Aead[]
 
-/** Pass-through byte codec for testing raw binary payloads. */
+/** Pass-through byte codec for binary payload tests. */
 export const bytesCodec: Codec = {
   encode: (value) => value as Uint8Array,
   decode: (payload) => payload,
@@ -91,79 +96,73 @@ export const bytesCodec: Codec = {
 
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const encoder = new TextEncoder()
-const capabilityCache = new Map<string, Promise<boolean>>()
+const probeCache = new Map<string, Promise<boolean>>()
 
-/** Asserts that `promise` rejects with an `IronError` matching `code` (and optional exact `message`). */
 export async function assertIronError(
   promise: Promise<unknown>,
   code: IronErrorCode,
   message?: string,
 ): Promise<IronError> {
-  const err = await assertRejects(() => promise, IronError)
-  assertEquals(err.code, code)
-  if (message !== undefined) assertEquals(err.message, message)
-  return err
+  const error = await assertRejects(() => promise, IronError)
+  assertEquals(error.code, code)
+  if (message !== undefined) assertEquals(error.message, message)
+  return error
 }
 
-/** Asserts that `promise` rejects with the exact `TypeError`/`RangeError` class and message. */
 export async function assertArgError(promise: Promise<unknown>, [kind, message]: ArgErrorSpec): Promise<Error> {
-  const err = await assertRejects(() => promise, Error)
-  assertEquals([err.constructor.name, err.message], [kind.name, message])
-  return err
+  const error = await assertRejects(() => promise, Error)
+  assertEquals([error.constructor.name, error.message], [kind.name, message])
+  return error
 }
 
 export function utf8(text: string): Uint8Array<ArrayBuffer> {
   return encoder.encode(text)
 }
 
-/** Generates deterministic non-repeating-period bytes (`i % 251`) to catch truncation or shifts. */
+/** Deterministic non-block-aligned byte pattern (period 251). */
 export function countingBytes(length: number): Uint8Array<ArrayBuffer> {
   return Uint8Array.from({ length }, (_, i) => i % 251)
 }
 
-/** Replaces the first character of `text` with a different base64url character. */
 export function flipFirstChar(text: string): string {
   return `${text[0] === 'A' ? 'B' : 'A'}${text.slice(1)}`
 }
 
-/** Replaces a single `*`-delimited field of a ticket. */
 export function replaceField(ticket: string, index: number, replace: (field: string) => string): string {
   return ticket.split('*').map((field, i) => (i === index ? replace(field) : field)).join('*')
 }
 
-/** Toggles the lowest bit of the last base64url char (creates a non-canonical spelling when `length % 4 !== 0`). */
+/** Toggles the LSB of the last base64url character to produce a non-canonical encoding when unused bits exist. */
 export function nonCanonicalBase64url(field: string): string {
   return field.slice(0, -1) + B64_ALPHABET[B64_ALPHABET.indexOf(field.at(-1)!) ^ 1]
 }
 
-/** Recursively replaces `{ hex: string }` placeholders in JSON fixtures with `Uint8Array` instances. */
+/** Recursively converts `{ hex: "..." }` fixture objects into `Uint8Array` instances. */
 export function reviveHex<T>(value: unknown): T {
   if (typeof value !== 'object' || value === null) return value as T
   if (Array.isArray(value)) return value.map((item) => reviveHex(item)) as T
   const entries = Object.entries(value)
   if (entries.length === 1 && entries[0]?.[0] === 'hex') {
     const hex = entries[0][1] as string
-    return Uint8Array.from(hex.match(/../g) ?? [], (b) => parseInt(b, 16)) as T
+    return Uint8Array.from(hex.match(/../g) ?? [], (byte) => parseInt(byte, 16)) as T
   }
   return Object.fromEntries(entries.map(([k, v]) => [k, reviveHex(v)])) as T
 }
 
-/**
- * Runs `fn` with a sealer if this runtime natively supports all configured primitives;
- * otherwise verifies `createSealer` rejects with `IronError('UNSUPPORTED')`.
- */
+/** Runs `test` when the runtime supports all primitives; otherwise asserts `createSealer` rejects with `UNSUPPORTED`. */
 export async function withSealer(
   keys: Key | readonly [Key, ...Key[]],
   options: SealerOptions,
-  fn: (sealer: Sealer) => Promise<void>,
+  test: (sealer: Sealer) => Promise<void>,
 ): Promise<void> {
   if (await runtimeSupports(keys, options.algorithm)) {
-    return await fn(await createSealer(keys, options))
+    return await test(await createSealer(keys, options))
   }
-  await assertIronError(createSealer(keys, options), 'UNSUPPORTED')
+  const error = await assertIronError(createSealer(keys, options), 'UNSUPPORTED')
+  assertInstanceOf(error.cause, Error)
 }
 
-async function runtimeSupports(
+export async function runtimeSupports(
   keys: Key | readonly Key[],
   algorithms: Algorithm | readonly Algorithm[],
 ): Promise<boolean> {
@@ -171,58 +170,74 @@ async function runtimeSupports(
   for (const { kdf } of [keys].flat()) {
     primitives.push(...(typeof kdf === 'string' ? [kdf] : [kdf.name, kdf.ticketKdf]))
   }
-  const results = await Promise.all(primitives.map(probePrimitive))
-  return !results.includes(false)
+  const supported = await Promise.all(primitives.map(probePrimitive))
+  return !supported.includes(false)
 }
 
 function probePrimitive(name: string): Promise<boolean> {
-  let cached = capabilityCache.get(name)
+  let cached = probeCache.get(name)
   if (!cached) {
     cached = runPrimitive(name).then(() => true, () => false)
-    capabilityCache.set(name, cached)
+    probeCache.set(name, cached)
   }
   return cached
 }
 
+const RAW_SECRET_NAMES = new Set([
+  'AES-OCB',
+  'ChaCha20-Poly1305',
+  'KMAC128',
+  'KMAC256',
+  'Argon2d',
+  'Argon2i',
+  'Argon2id',
+])
+
+/** Independently probes WebCrypto for a single cipher, MAC, or KDF primitive using production parameters. */
 async function runPrimitive(name: string): Promise<unknown> {
   const { subtle } = crypto
-  const zeros = (n: number) => new Uint8Array(n)
+  const zeros = (length: number) => new Uint8Array(length)
   const hash = name.slice(name.indexOf('-') + 1).replace(/^sha(?!3-)/, 'SHA-').toUpperCase()
-  const importAny = (alg: AlgorithmIdentifier | HmacImportParams, len: number, usage: KeyUsage) =>
-    subtle.importKey('raw', zeros(len), alg, false, [usage])
-      .catch(() => subtle.importKey('raw-secret', zeros(len), alg, false, [usage]))
+  const importKey = (algorithm: string | { name: string }, length: number, usage: KeyUsage) => {
+    const algName = typeof algorithm === 'string' ? algorithm : algorithm.name
+    const format = RAW_SECRET_NAMES.has(algName) ? 'raw-secret' : 'raw'
+    return subtle.importKey(format, zeros(length), algorithm, false, [usage])
+  }
 
   const aes = /^aes-(\d+)-(gcm|ocb|ctr|cbc)$/.exec(name)
   if (aes || name === 'chacha20-poly1305') {
-    const alg = aes ? `AES-${aes[2]!.toUpperCase()}` : 'ChaCha20-Poly1305'
-    const key = await importAny(alg, aes ? Number(aes[1]) / 8 : 32, 'encrypt')
-    const params = alg === 'AES-CTR'
-      ? { name: alg, counter: zeros(16), length: 128 }
-      : { name: alg, iv: zeros(alg === 'AES-CBC' ? 16 : 12) }
+    const cipher = aes ? `AES-${aes[2]!.toUpperCase()}` : 'ChaCha20-Poly1305'
+    const key = await importKey(cipher, aes ? Number(aes[1]) / 8 : 32, 'encrypt')
+    const params = cipher === 'AES-CTR'
+      ? { name: cipher, counter: zeros(16), length: 128 }
+      : cipher === 'AES-CBC'
+      ? { name: cipher, iv: zeros(16) }
+      : { name: cipher, iv: zeros(12), additionalData: utf8('Fe26.3'), tagLength: 128 }
     return await subtle.encrypt(params, key, zeros(1))
   }
   if (name.startsWith('hmac-')) {
-    return await subtle.sign('HMAC', await importAny({ name: 'HMAC', hash }, 32, 'sign'), zeros(1))
+    return await subtle.sign('HMAC', await importKey({ name: 'HMAC', hash } as { name: string }, 32, 'sign'), zeros(1))
   }
   if (name.startsWith('kmac')) {
-    const alg = { name: name.toUpperCase(), outputLength: 256 }
-    return await subtle.sign(alg, await importAny(alg, 32, 'sign'), zeros(1))
+    const algorithm = { name: name.toUpperCase(), outputLength: 256, customization: utf8('Fe26.3') }
+    const keyLen = name === 'kmac128' ? 16 : 32
+    return await subtle.sign(algorithm, await importKey(algorithm, keyLen, 'sign'), zeros(1))
   }
   if (name.startsWith('hkdf-')) {
     return await subtle.deriveBits(
-      { name: 'HKDF', hash, salt: zeros(0), info: zeros(0) },
-      await importAny('HKDF', 32, 'deriveBits'),
+      { name: 'HKDF', hash, salt: zeros(24), info: zeros(32) },
+      await importKey('HKDF', 32, 'deriveBits'),
       256,
     )
   }
   if (name.startsWith('pbkdf2-')) {
     return await subtle.deriveBits(
       { name: 'PBKDF2', hash, salt: zeros(8), iterations: 1 },
-      await importAny('PBKDF2', 32, 'deriveBits'),
+      await importKey('PBKDF2', 32, 'deriveBits'),
       256,
     )
   }
-  const alg = name.replace('argon', 'Argon')
-  const params = { name: alg, nonce: zeros(8), memory: 8, passes: 1, parallelism: 1 }
-  return await subtle.deriveBits(params, await importAny(alg, 32, 'deriveBits'), 256)
+  const argon2 = name.replace('argon', 'Argon')
+  const params = { name: argon2, nonce: zeros(8), memory: 8, passes: 1, parallelism: 1 }
+  return await subtle.deriveBits(params, await importKey(argon2, 32, 'deriveBits'), 256)
 }

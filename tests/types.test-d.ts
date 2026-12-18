@@ -1,31 +1,51 @@
 import {
+  type Aad,
   type Algorithm,
+  type Argon2Options,
+  type createSealer,
   type Hash,
   json,
   type Key,
+  type Sealer,
   type SealerOptions,
   type SealOptions,
   type UnsealOptions,
 } from 'iron-webcrypto'
-import { defaults, type password, type SealOptions as LegacyOptions } from 'iron-webcrypto/legacy'
+import {
+  defaults,
+  type EncryptionAlgorithm,
+  type IntegrityAlgorithm,
+  type password,
+  type SealOptions as LegacyOptions,
+  type unseal,
+} from 'iron-webcrypto/legacy'
 import { ARGON2, type HASHES, PASSWORD, PBKDF2 } from './helpers.ts'
 
 function expectType<T>(_value: T): void {}
 
-// Public Hash union matches test HASHES list exactly.
+// Keep Hash, Argon2, and legacy algorithm unions aligned.
 expectType<Hash extends (typeof HASHES)[number] ? true : false>(true)
 expectType<(typeof HASHES)[number] extends Hash ? true : false>(true)
+expectType<Argon2Options['name'] extends 'argon2d' | 'argon2i' | 'argon2id' ? true : false>(true)
+expectType<EncryptionAlgorithm extends 'aes-128-ctr' | 'aes-256-cbc' ? true : false>(true)
+expectType<IntegrityAlgorithm extends 'sha256' ? true : false>(true)
 
-// Valid configurations.
+// Public return and input types must never leak `any`.
+type IsAny<T> = 0 extends 1 & T ? true : false
+expectType<IsAny<Awaited<ReturnType<Sealer['unseal']>>>>(false)
+expectType<IsAny<Awaited<ReturnType<typeof unseal>>>>(false)
+expectType<IsAny<Aad>>(false)
+
+// Valid usage
 expectType<Algorithm>('chacha20-poly1305')
 expectType<Algorithm>('aes-128-ctr+kmac256')
 expectType<SealerOptions>({ algorithm: ['chacha20-poly1305', 'aes-256-cbc+hmac-sha3-512'] })
 expectType<SealerOptions>({ algorithm: 'aes-256-gcm', ttl: 60_000, maxLength: 4096 })
 expectType<Key>({ secret: new Uint8Array(32), kdf: 'hkdf-sha3-256' })
-expectType<Key>({ secret: 'a password', kdf: ARGON2 })
+expectType<Key>({ secret: 'a passphrase', kdf: ARGON2 })
 expectType<LegacyOptions>(defaults)
 
-// Optional properties accept explicit undefined under exactOptionalPropertyTypes.
+// Optional properties accept explicit `undefined` under exactOptionalPropertyTypes.
 expectType<SealerOptions>({
   algorithm: 'aes-256-gcm',
   ttl: undefined,
@@ -42,29 +62,33 @@ expectType<LegacyOptions>({ ...defaults, localtimeOffsetMsec: undefined, encode:
 expectType<password.Secret>({ id: undefined, secret: PASSWORD })
 expectType<password.Specific>({ id: undefined, encryption: PASSWORD, integrity: PASSWORD })
 
-// Legacy localtimeOffsetMsec is optional on SealOptions but concrete number on defaults.
+// Legacy localtimeOffsetMsec is optional on SealOptions and required as number on defaults.
 const { localtimeOffsetMsec: _offset, ...withoutOffset } = defaults
 expectType<LegacyOptions>(withoutOffset)
 expectType<number>(defaults.localtimeOffsetMsec)
 
-// Invalid configurations rejected at compile time.
-// @ts-expect-error unauthenticated cipher requires a MAC
+// Invalid usage rejected at compile time
+// @ts-expect-error cipher requires a MAC
 expectType<Algorithm>('aes-256-cbc')
-// @ts-expect-error AEAD takes no suffix
-expectType<Algorithm>('aes-256-gcm+commit')
+// @ts-expect-error AEAD cannot take a suffix
+expectType<Algorithm>('aes-256-gcm+hmac-sha256')
 // @ts-expect-error algorithm is required
 expectType<SealerOptions>({})
 // @ts-expect-error algorithm list must be non-empty
 expectType<SealerOptions>({ algorithm: [] })
+// @ts-expect-error key list must be non-empty
+expectType<Parameters<typeof createSealer>[0]>([])
+// @ts-expect-error ttl must be a number
+expectType<SealerOptions>({ algorithm: 'aes-256-gcm', ttl: '1h' })
 // @ts-expect-error maxLength must be a number
 expectType<SealerOptions>({ algorithm: 'aes-256-gcm', maxLength: '4096' })
-// @ts-expect-error password KDF requires an options object
-expectType<Key>({ secret: 'a password', kdf: 'pbkdf2-sha256' })
-// @ts-expect-error ticketKdf must be an HKDF
-expectType<Key>({ secret: 'a password', kdf: { ...PBKDF2, ticketKdf: 'pbkdf2-sha256' } })
-// @ts-expect-error default codec is readonly
+// @ts-expect-error passphrase KDF requires options object
+expectType<Key>({ secret: 'a passphrase', kdf: 'pbkdf2-sha256' })
+// @ts-expect-error ticketKdf must be an HKDF name
+expectType<Key>({ secret: 'a passphrase', kdf: { ...PBKDF2, ticketKdf: 'pbkdf2-sha256' } })
+// @ts-expect-error json codec is readonly
 json.decode = () => 1
 // @ts-expect-error legacy defaults are readonly
 defaults.ttl = 1
-// @ts-expect-error ttl and timestampSkewSec are required on LegacyOptions
+// @ts-expect-error legacy ttl and timestampSkewSec are required
 expectType<LegacyOptions>({ encryption: defaults.encryption, integrity: defaults.integrity })
