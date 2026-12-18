@@ -8,7 +8,7 @@ import { decodeUtf8, encodeUtf8 } from './encoding.ts'
  * @example Custom permissive JSON codec
  * ```ts
  * const encoder = new TextEncoder()
- * const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+ * const decoder = new TextDecoder('utf-8', { fatal: true }) // strips a leading BOM
  *
  * const permissiveJson: Codec = {
  *   encode: (value) => {
@@ -37,10 +37,10 @@ export interface Codec {
  * Default strict JSON UTF-8 codec.
  *
  * Accepts only values that round-trip cleanly through JSON: `null`, booleans, finite numbers, strings, dense plain
- * arrays, and plain objects (including `Object.create(null)`). Undefined own object properties are omitted, and `-0`
- * serializes as `0`. Values that `JSON.stringify` would silently coerce or drop (`NaN`, `Infinity`, `Date`, `Map`,
- * class instances, sparse arrays, symbol keys, non-enumerable properties, or objects with a `toJSON` method) are
- * rejected with a `TypeError`.
+ * arrays, and plain objects (`Object.create(null)` is accepted but decodes as an ordinary object). Undefined own
+ * object properties are omitted, and `-0` serializes as `0`. Values that `JSON.stringify` would silently coerce or
+ * drop (`NaN`, `Infinity`, `Date`, `Map`, class instances, sparse arrays, symbol keys, non-enumerable object
+ * properties, or objects with a `toJSON` method) are rejected with a `TypeError`.
  *
  * `decode` requires valid UTF-8 without a leading BOM and valid JSON. Any failure throws a generic `SyntaxError`
  * without quoting payload bytes. Properties named `__proto__` are preserved as ordinary own properties.
@@ -89,9 +89,6 @@ function serializeJson(value: unknown, ancestors?: Set<object>): string {
     if (proto !== Array.prototype || Reflect.ownKeys(value).length !== len + 1) {
       throw new TypeError('Value is not JSON-serializable')
     }
-    if (!Object.hasOwn(value, 'toJSON') && typeof (value as { toJSON?: unknown }).toJSON === 'function') {
-      throw new TypeError('Value is not JSON-serializable')
-    }
     seen.add(value)
     try {
       let out = '['
@@ -112,9 +109,6 @@ function serializeJson(value: unknown, ancestors?: Set<object>): string {
 
   const keys = Object.keys(value)
   if (keys.length !== Reflect.ownKeys(value).length) {
-    throw new TypeError('Value is not JSON-serializable')
-  }
-  if (!Object.hasOwn(value, 'toJSON') && typeof (value as { toJSON?: unknown }).toJSON === 'function') {
     throw new TypeError('Value is not JSON-serializable')
   }
 

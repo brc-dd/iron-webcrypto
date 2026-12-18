@@ -30,7 +30,7 @@ Under the trust boundaries below, an `Fe26.3` ticket provides:
 1. **Confidentiality:** An adversary without the secret key cannot recover the plaintext payload.
 2. **Integrity and authenticity:** An adversary without the secret key cannot forge a valid ticket or modify any header field, associated data, or body bytes of an existing ticket.
 3. **Context binding:** A ticket sealed with one ordered list of `aad` parts will not unseal under any different list of `aad` parts.
-4. **Key and full commitment:** A ticket body commits to its key, nonce, associated data, and plaintext (via a 256-bit HKDF check value for AEAD suites and via the MAC for Encrypt-then-MAC suites; see [SPEC.md §11](SPEC.md#11-security-considerations)).
+4. **Key and full commitment:** A ticket body commits to its key, nonce, associated data, and plaintext (via a 256-bit HKDF check value for AEAD suites and via the 256-bit+ MAC and 32-byte+ MAC key for Encrypt-then-MAC suites; see [SPEC.md §11](SPEC.md#11-security-considerations)), achieving ~`2^128` collision resistance across every suite.
 5. **Canonical uniqueness:** Each authentic ticket has a single valid textual encoding. Non-canonical base64url variants are rejected before authentication, preventing revocation-list bypass via re-encoding.
 6. **Expiration enforcement:** Authentic tickets with an expiration are rejected once `now - clockTolerance >= expiration`.
 
@@ -39,14 +39,14 @@ Under the trust boundaries below, an `Fe26.3` ticket provides:
 Only the **ticket string** passed to `unseal` is treated as untrusted input:
 
 - Ticket length is bounded against `maxLength` prior to regular-expression matching or decoding.
-- Only `<alg-code>` and `<key-id>` are read before cryptographic authentication.
-- Expiration checks and payload decoding execute strictly after authentication succeeds.
+- Before any cryptography, `unseal` checks the ticket grammar, rejects an `<expiration>` of `2^53` or more with `MALFORMED`, and requires the body to be canonical base64url. Only `<alg-code>` and `<key-id>` are looked up in the configuration.
+- The expiration is compared with the clock, and the payload decoded, only after authentication succeeds.
 
 The host process, caller configuration, and WebCrypto runtime are trusted:
 
-- **Caller configuration:** Keys, options, codecs, and clocks are assumed to originate from trusted application code. Arguments are read and validated once before the first `await` using standard property access. Defense against a polluted `Object.prototype` is out of scope, except for `iron-webcrypto/legacy` password maps, which inspect own properties only.
+- **Caller configuration:** Keys, options, codecs, and clocks are assumed to originate from trusted application code. Arguments are read and validated once before the first `await` using standard property access. Defense against a polluted `Object.prototype` is out of scope. In `iron-webcrypto/legacy` password maps, only the key-ID lookup restricts to own properties; the resolved entry itself uses standard property access for `@hapi/iron` compatibility.
 - **Custom hooks:** Return values from `codec.decode` are passed back to the caller unchecked. Callers are responsible for schema validation and sanitizing `__proto__` properties before deep-merging decoded objects.
-- **Realm boundary:** Binary inputs must be `Uint8Array` instances from the current JavaScript realm. Cross-realm typed arrays (for example, from `node:vm`) are rejected.
+- **Realm boundary:** `Uint8Array` values (inputs and custom `codec.encode` return values), `CryptoKey` secrets, and plain objects and arrays serialized by the default JSON codec must come from the current JavaScript realm (`Object.prototype` or `null` for plain objects, `Array.prototype` for arrays); cross-realm instances are rejected.
 - **WebCrypto:** The runtime's `crypto.subtle` and `crypto.getRandomValues` implementations are trusted for primitive correctness, constant-time MAC and AEAD verification, CSPRNG quality, and copying imported key bytes.
 
 ### Non-Goals and Limitations
@@ -56,7 +56,6 @@ The host process, caller configuration, and WebCrypto runtime are trusted:
 - **Key compromise:** Possession of a key's secret permits arbitrary unsealing and forging (with arbitrary expirations) for as long as that key remains configured. Compromised keys must be removed immediately without re-sealing their tickets.
 - **Weak secrets with HKDF:** `hkdf-*` does not strengthen low-entropy passphrases. Use high-entropy random secrets (`>= 32` bytes) with HKDF, or stretch passphrases with PBKDF2 or Argon2.
 - **PBKDF2 key equivalence:** Under HMAC/PBKDF2, passphrases differing only by trailing `0x00` bytes (or a passphrase longer than the hash block size and its digest) derive identical master keys.
-- **SHA-1 ceiling:** Using `hkdf-sha1` caps effective key strength at 160 bits and commitment collision resistance at ~`2^80`. Using `hmac-sha1` in Encrypt-then-MAC suites likewise caps commitment collision resistance at ~`2^80` due to its 160-bit tag.
 
 ## Error Exposure and Side Channels
 

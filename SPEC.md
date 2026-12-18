@@ -42,13 +42,13 @@ Fe26.3*k1*A256CBC.HS256*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*2yO6twiUS
 | 5     | `<body>`       | Non-empty canonical base64url (`[A-Za-z0-9_-]+`)                              | Construction-specific encrypted and authenticated body (Section 7).              |
 
 - The **header** is the exact substring preceding the final `*` (fields 0 through 4 with their delimiters).
-- Every valid `Fe26.3` ticket uses exclusively the character set `[A-Za-z0-9._-*]`.
+- Every valid `Fe26.3` ticket uses exclusively the character set `[A-Za-z0-9._*-]`.
 - Implementations SHOULD enforce a configurable maximum ticket length (default: `65,536` characters) during both sealing and unsealing.
 - **Canonical uniqueness:** Because the header is authenticated as exact UTF-8 octets and `<body>` MUST be canonical base64url, each sealed ticket has a unique textual representation.
 
 ## 3. Algorithms
 
-`Fe26.3` defines 61 cipher suites: 7 AEAD algorithms and 54 Encrypt-then-MAC (EtM) combinations (6 ciphers × 9 MACs). Implementations MAY support a subset of suites and MUST reject unsupported configurations.
+`Fe26.3` defines 55 cipher suites: 7 AEAD algorithms and 48 Encrypt-then-MAC (EtM) combinations (6 ciphers × 8 MACs). Implementations MAY support a subset of suites and MUST reject unsupported configurations.
 
 ### 3.1 AEAD Algorithms
 
@@ -79,14 +79,13 @@ An Encrypt-then-MAC suite is named `<cipher>+<mac>` and encoded on the wire as `
 
 | MAC             | Wire Code | Primitive                                                  | Key Length | Tag Length |
 | --------------- | --------- | ---------------------------------------------------------- | ---------- | ---------- |
-| `hmac-sha1`     | `HS1`     | HMAC-SHA-1 (FIPS 198-1, FIPS 180-4)                        | 20 octets  | 20 octets  |
 | `hmac-sha256`   | `HS256`   | HMAC-SHA-256 (FIPS 198-1, FIPS 180-4)                      | 32 octets  | 32 octets  |
 | `hmac-sha384`   | `HS384`   | HMAC-SHA-384 (FIPS 198-1, FIPS 180-4)                      | 48 octets  | 48 octets  |
 | `hmac-sha512`   | `HS512`   | HMAC-SHA-512 (FIPS 198-1, FIPS 180-4)                      | 64 octets  | 64 octets  |
 | `hmac-sha3-256` | `HS3-256` | HMAC-SHA3-256 (FIPS 198-1, FIPS 202)                       | 32 octets  | 32 octets  |
 | `hmac-sha3-384` | `HS3-384` | HMAC-SHA3-384 (FIPS 198-1, FIPS 202)                       | 48 octets  | 48 octets  |
 | `hmac-sha3-512` | `HS3-512` | HMAC-SHA3-512 (FIPS 198-1, FIPS 202)                       | 64 octets  | 64 octets  |
-| `kmac128`       | `K128`    | KMAC128 (NIST SP 800-185, `L = 256`, `S = UTF8("Fe26.3")`) | 16 octets  | 32 octets  |
+| `kmac128`       | `K128`    | KMAC128 (NIST SP 800-185, `L = 256`, `S = UTF8("Fe26.3")`) | 32 octets  | 32 octets  |
 | `kmac256`       | `K256`    | KMAC256 (NIST SP 800-185, `L = 256`, `S = UTF8("Fe26.3")`) | 32 octets  | 32 octets  |
 
 - In AES-CTR, the 16-octet IV initializes the full 128-bit big-endian counter block, which increments modulo `2^128` per block.
@@ -96,7 +95,7 @@ An Encrypt-then-MAC suite is named `<cipher>+<mac>` and encoded on the wire as `
 
 A key configuration comprises an optional `<key-id>`, a secret byte string `S` (`len(S) >= 32`), and a KDF specification. When a secret is provided as text, `S = UTF8(text)` verbatim, with no Unicode normalization and no hex or base64 decoding.
 
-The KDF derives a **master key** `MK` and selects the hash `H_ticket` used for per-ticket HKDF (Section 6). Permitted hash identifiers are `sha1`, `sha256`, `sha384`, `sha512`, `sha3-256`, `sha3-384`, and `sha3-512`.
+The KDF derives a **master key** `MK` and selects the hash `H_ticket` used for per-ticket HKDF (Section 6). Permitted hash identifiers are `sha256`, `sha384`, `sha512`, `sha3-256`, `sha3-384`, and `sha3-512`.
 
 | KDF Configuration                                                                                                                                                                         | Master Key `MK`                                                                                                                                | Ticket HKDF Hash |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
@@ -208,7 +207,7 @@ Fe26.2*<id>*<enc-salt>*<iv>*<ciphertext>*<expiration>*<mac-salt>*<hmac>
 ### 10.1 Cryptography (`Fe26.2`)
 
 - **Key derivation:** Encryption and integrity steps each accept a text password or a raw key buffer:
-  - Text password: `PBKDF2-HMAC-SHA1(UTF8(password), UTF8(salt), iterations, key_len)`.
+  - Text password: `PBKDF2-HMAC-SHA1(UTF8(password), UTF8(salt), iterations, key_len)`. Text passwords MUST meet the configured minimum length (default: `32` characters); during unsealing, a too-short password is a configuration error checked after Step 4 and before HMAC verification. Unlike `Fe26.3`, `Fe26.2` does not require well-formed Unicode in passwords; ill-formed code units are replaced with `U+FFFD` (`ef bf bd`) during UTF-8 encoding for `@hapi/iron` compatibility.
   - Raw key buffer: used directly without PBKDF2. Encryption buffers MUST equal the exact cipher key length (32 octets for `aes-256-cbc`, 16 octets for `aes-128-ctr`). Integrity buffers MUST be at least 32 octets.
 - **Encryption:** `aes-256-cbc` (PKCS #7 padding) or `aes-128-ctr` (128-bit counter) over `UTF8(payload_text)`.
 - **Integrity:**
@@ -223,25 +222,34 @@ Fe26.2*<id>*<enc-salt>*<iv>*<ciphertext>*<expiration>*<mac-salt>*<hmac>
 1. Split on `*`; require 8 fields (`MALFORMED`: `Incorrect number of sealed components`).
 2. Verify prefix is `Fe26.2` (`MALFORMED`: `Wrong mac prefix`).
 3. Verify `<expiration>` is empty or matches `^[1-9][0-9]*$` (`MALFORMED`: `Invalid expiration`).
-4. Resolve password for `<id>` (using `default` when `<id>` is empty in a password map) (`UNRECOGNIZED`: `Cannot find password: <id|default>`).
+4. Resolve password for `<id>` (`UNRECOGNIZED`: `Cannot find password: <id|default>`). A verifier configured with a single password (rather than a map) applies it to every `<id>`; a verifier configured with a password map looks up `<id>` directly, or `default` when `<id>` is empty.
 5. Require canonical 32-octet base64url `<hmac>`, require `<mac-salt> == ""` when the integrity password is a raw key buffer (since `<mac-salt>` is outside `base`), and verify `HMAC-SHA-256(integrity_key, UTF8(base))` in constant time (`INTEGRITY`: `Bad hmac value`).
 6. If `<expiration>` is non-empty, verify `int(expiration) > now - clock_skew_sec * 1000` (`EXPIRED`: `Expired seal`).
 7. Derive encryption key from `<enc-salt>`, decode `<iv>` and `<ciphertext>` (unpadded base64url), and decrypt (`INTEGRITY`: `Bad encrypted value`).
 8. Decode plaintext as strict UTF-8 (preserving any leading BOM) and parse payload (`DECODE`: `Failed parsing sealed object JSON`).
 
+`<iv>` and `<ciphertext>` are covered by the HMAC as text, so only a holder of the integrity key can alter their encoding. Characters outside the base64url alphabet (including `=` padding and whitespace) MUST fail at Step 7; non-zero trailing bits in the final base64url character MAY be accepted for compatibility with `@hapi/iron`.
+
+Compared with `@hapi/iron` 7.0.1, this specification enforces five stricter requirements:
+
+- Password resolution and HMAC verification execute before expiration checking (`@hapi/iron` checks expiration first).
+- `<mac-salt>` MUST be empty when the integrity password is a raw key buffer.
+- `<expiration>` MUST NOT contain a leading `0`.
+- `<iv>` and `<ciphertext>` MUST contain only unpadded base64url characters (`[A-Za-z0-9_-]`), rejecting `=` padding and whitespace.
+- Decrypted plaintext MUST be well-formed UTF-8 (`@hapi/iron` substitutes `U+FFFD`).
+
 ## 11. Security Considerations
 
 1. **Confidentiality and integrity:** Without the secret key, tickets conceal the payload and prevent forgery or modification. Header metadata (`<key-id>`, `<alg-code>`, `<expiration>`, `<nonce>`) and payload length (exact for AEAD/CTR, 16-octet block-padded for CBC) are public.
 2. **Per-ticket key derivation and invocation bounds:** Every ticket derives fresh encryption and MAC keys from a 192-bit random `nonce` via salted HKDF-Extract (`salt = nonce`) and `info = SHA-256(AD)`. Across `q` tickets under one master key, nonce collision probability is bounded by `q^2 / 2^193`, avoiding per-key AEAD invocation ceilings such as AES-GCM's `2^32` random-IV bound.
-3. **Key and full commitment (RFC 9771 §4.3.2–4.3.3):** AES-GCM, AES-OCB, and ChaCha20-Poly1305 are not natively key-committing. Prepending the 32-octet HKDF-derived `check` value binds the body to `(MK, nonce, AD)`, while the AEAD tag binds the plaintext under `(key, iv, AD)`. Finding two distinct `(MK, AD)` pairs colliding on `check` requires ~`2^128` derivations (or ~`2^80` with `hkdf-sha1`), achieving CMT-4 commitment up to the hash/check birthday bound. Encrypt-then-MAC achieves commitment through the MAC over `(AD, C)` (with collision resistance bounded by ~`2^80` for 160-bit `hmac-sha1` tags, or ~`2^128`+ for 256-bit or wider tags).
-4. **SHA-1 ceiling:** `hkdf-sha1` caps effective key strength at 160 bits and reduces commitment birthday resistance to ~`2^80`; `hmac-sha1` likewise bounds Encrypt-then-MAC commitment collision resistance to ~`2^80` due to its 160-bit tag. `sha1` exists solely for constrained interoperability; new deployments SHOULD use SHA-256 or stronger.
-5. **PBKDF2 key equivalence:** Because HMAC pads keys shorter than the hash block size with `0x00` octets and hashes keys longer than the block size, two passphrases differing only by trailing `0x00` octets (or a long passphrase and its digest) derive identical PBKDF2 master keys. HKDF and Argon2 do not share this property.
-6. **Oracle and timing resistance:** `MALFORMED` and `UNRECOGNIZED` occur prior to authentication and reveal only configured `<key-id>` and `<alg-code>` values. Authentication executes before expiration checking so forged tickets cannot probe verifier clocks. All Step 5 failures collapse into a single `INTEGRITY` error. Although a mismatched `check` value short-circuits before AEAD decryption, computing a valid `check` value already requires the per-ticket `OKM` (with which arbitrary tickets can be forged directly), so this timing difference reveals no secret information.
-7. **Audit status:** `Fe26.3` has not undergone an independent third-party cryptographic audit.
+3. **Key and full commitment (RFC 9771 §4.3.2–4.3.3):** AES-GCM, AES-OCB, and ChaCha20-Poly1305 are not natively key-committing. Prepending the 32-octet HKDF-derived `check` value binds the body to `(MK, nonce, AD)`, while the AEAD tag binds the plaintext under `(key, iv, AD)`. Finding two distinct `(MK, AD)` pairs colliding on `check` requires ~`2^128` derivations, achieving CMT-4 commitment up to the 256-bit check birthday bound. Encrypt-then-MAC achieves commitment through the MAC over `(AD, C)`; every supported MAC uses a key and tag of at least 32 octets, providing ~`2^128` or greater commitment resistance.
+4. **PBKDF2 key equivalence:** Because HMAC pads keys shorter than the hash block size with `0x00` octets and hashes keys longer than the block size, two passphrases differing only by trailing `0x00` octets (or a long passphrase and its digest) derive identical PBKDF2 master keys. HKDF and Argon2 do not share this property.
+5. **Oracle and timing resistance:** `MALFORMED` and `UNRECOGNIZED` occur prior to authentication and reveal only configured `<key-id>` and `<alg-code>` values. Authentication executes before expiration checking so forged tickets cannot probe verifier clocks. All Step 5 failures collapse into a single `INTEGRITY` error. Although a mismatched `check` value short-circuits before AEAD decryption, computing a valid `check` value already requires the per-ticket `OKM` (with which arbitrary tickets can be forged directly), so this timing difference reveals no secret information.
+6. **Audit status:** `Fe26.3` has not undergone an independent third-party cryptographic audit.
 
 ## 12. Test Vectors
 
-Byte values are lowercase hexadecimal; strings are UTF-8. Additional machine-readable test vectors are provided in `tests/fixtures/fe26.3.json` (30 `Fe26.3` vectors) and `tests/fixtures/fe26.2.json` (15 `Fe26.2` vectors).
+Byte values are lowercase hexadecimal; strings are UTF-8. Additional machine-readable test vectors are provided in `tests/fixtures/fe26.3.json` (29 `Fe26.3` vectors) and `tests/fixtures/fe26.2.json` (15 `Fe26.2` vectors).
 
 ### 12.1 `Fe26.3` AEAD (`aes-256-gcm`, `hkdf-sha256`, no ID, no AAD, no expiration)
 

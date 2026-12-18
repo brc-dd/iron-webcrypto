@@ -139,6 +139,26 @@ describe('secrets', () => {
     })
   })
 
+  it('accepts a non-zero byteOffset subarray and SharedArrayBuffer-backed Uint8Array secret', async () => {
+    const padded = new Uint8Array(RAW_SECRET.length + 16).fill(0xff)
+    padded.set(RAW_SECRET, 8)
+    await assertSameKey(
+      { secret: padded.subarray(8, 8 + RAW_SECRET.length), kdf: 'hkdf-sha256' },
+      { secret: RAW_SECRET, kdf: 'hkdf-sha256' },
+    )
+    const shared = new Uint8Array(new SharedArrayBuffer(RAW_SECRET.length))
+    shared.set(RAW_SECRET)
+    await assertSameKey({ secret: shared, kdf: 'hkdf-sha256' }, { secret: RAW_SECRET, kdf: 'hkdf-sha256' })
+  })
+
+  it('rejects a Proxy wrapping a real CryptoKey', async () => {
+    const cryptoKey = await crypto.subtle.importKey('raw', RAW_SECRET, 'HKDF', false, ['deriveBits'])
+    await assertArgError(createSealer({ secret: new Proxy(cryptoKey, {}), kdf: 'hkdf-sha256' }, OPTIONS), [
+      TypeError,
+      'key.secret must be a string, Uint8Array, or CryptoKey',
+    ])
+  })
+
   const lengthCases: [label: string, secret: string | Uint8Array, ok: boolean][] = [
     ['32 bytes', new Uint8Array(32).fill(1), true],
     ['31 bytes', new Uint8Array(31).fill(1), false],
@@ -249,6 +269,7 @@ describe('key validation', () => {
     ['missing kdf', { secret: RAW_SECRET }, TypeError, `${KDF_RULE}, got undefined`],
     ['null kdf', { ...KEY, kdf: null }, TypeError, `${KDF_RULE}, got null`],
     ['unknown kdf', { ...KEY, kdf: 'hkdf-md5' }, RangeError, `${KDF_RULE}, got "hkdf-md5"`],
+    ['removed sha1 hkdf', { ...KEY, kdf: 'hkdf-sha1' }, RangeError, `${KDF_RULE}, got "hkdf-sha1"`],
     ['HMAC as kdf', { ...KEY, kdf: 'hmac-sha256' }, RangeError, `${KDF_RULE}, got "hmac-sha256"`],
     [
       'Object.prototype method as kdf',
@@ -265,6 +286,18 @@ describe('key validation', () => {
       `${KDF_NAME_RULE}, got "toString"`,
     ],
     ['unknown kdf.name', { ...KEY, kdf: { ...PBKDF2, name: 'scrypt' } }, RangeError, `${KDF_NAME_RULE}, got "scrypt"`],
+    [
+      'removed sha1 pbkdf2',
+      { ...KEY, kdf: { ...PBKDF2, name: 'pbkdf2-sha1' } },
+      RangeError,
+      `${KDF_NAME_RULE}, got "pbkdf2-sha1"`,
+    ],
+    [
+      'removed sha1 ticketKdf',
+      { ...KEY, kdf: { ...PBKDF2, ticketKdf: 'hkdf-sha1' } },
+      RangeError,
+      'kdf.ticketKdf must be an HKDF name, got "hkdf-sha1"',
+    ],
     [
       'missing kdf.name',
       { ...KEY, kdf: { ...PBKDF2, name: undefined } },

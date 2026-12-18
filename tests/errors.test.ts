@@ -1,4 +1,4 @@
-import { assert, assertEquals, assertMatch, assertRejects } from '@std/assert'
+import { assert, assertEquals, assertInstanceOf, assertMatch, assertRejects } from '@std/assert'
 import { describe, it } from 'cross-bdd'
 import { createSealer, IronError, type Key, type SealerOptions } from 'iron-webcrypto'
 import { defaults, seal, type SealOptions, unseal } from 'iron-webcrypto/legacy'
@@ -7,10 +7,12 @@ import {
   assertIronError,
   bytesCodec,
   KEY,
+  nonCanonicalBase64url,
   NOW,
   OPTIONS,
   PASSWORD,
   PBKDF2,
+  replaceField,
   runtimeSupports,
   SAMPLE_VALUE,
   utf8,
@@ -27,6 +29,13 @@ function mustNotRun(): never {
 function detachedBytes(): Uint8Array {
   const view = new Uint8Array(32).fill(7)
   structuredClone(view.buffer, { transfer: [view.buffer] })
+  return view
+}
+
+function outOfBoundsResizableBytes(): Uint8Array {
+  const buffer = new ArrayBuffer(48, { maxByteLength: 64 })
+  const view = new Uint8Array(buffer, 16, 32).fill(7)
+  buffer.resize(8)
   return view
 }
 
@@ -55,6 +64,11 @@ const SAMPLE_TYPES: Record<string, () => unknown> = {
       },
     }),
   'detached Uint8Array': detachedBytes,
+  'out-of-bounds resizable Uint8Array': outOfBoundsResizableBytes,
+  'Float64Array with the Uint8Array prototype': () =>
+    Object.setPrototypeOf(new Float64Array(32).fill(0.5), Uint8Array.prototype),
+  'object with the CryptoKey prototype': () =>
+    Object.create(CryptoKey.prototype, { algorithm: { value: { name: 'HKDF' } }, usages: { value: ['deriveBits'] } }),
 }
 
 type TypePredicate = (value: unknown) => boolean
@@ -64,8 +78,19 @@ const isNumber: TypePredicate = (v) => typeof v === 'number'
 const isFunction: TypePredicate = (v) => typeof v === 'function'
 const isArray: TypePredicate = (v) => Array.isArray(v)
 const isObject: TypePredicate = (v) =>
-  typeof v === 'object' && v !== null && !Array.isArray(v) && !ArrayBuffer.isView(v)
-const isBytes: TypePredicate = (v) => ArrayBuffer.isView(v) && v instanceof Uint8Array && v.length > 0
+  typeof v === 'object' &&
+  v !== null &&
+  !Array.isArray(v) &&
+  !ArrayBuffer.isView(v) &&
+  !(v instanceof Uint8Array) &&
+  !(v instanceof ArrayBuffer)
+const isBytes: TypePredicate = (v) => {
+  try {
+    return Object.prototype.toString.call(v) === '[object Uint8Array]' && (v as Uint8Array).length > 0
+  } catch {
+    return false
+  }
+}
 const anyOf = (...checks: TypePredicate[]): TypePredicate => (v) => checks.some((check) => check(v))
 
 type Slot = [accepts: TypePredicate, message: RegExp, invoke: (value: unknown) => Promise<unknown>]
@@ -356,6 +381,21 @@ describe('error messages and secret redaction', () => {
     )
   })
 
+  it('reports unseal of a ticket longer than maxLength', async () => {
+    const tight = await create({ id: 'k1' }, { ttl: 1000, now: () => NOW, maxLength: ticket.length - 1 })
+    await assertIronError(tight.unseal(ticket), 'MALFORMED', 'Ticket length exceeds maxLength')
+  })
+
+  it('checks maxLength before the ticket grammar', async () => {
+    const tight = await create({ id: 'k1' }, { ttl: 1000, now: () => NOW, maxLength: ticket.length - 1 })
+    await assertIronError(tight.unseal(`${ticket}*`), 'MALFORMED', 'Ticket length exceeds maxLength')
+  })
+
+  it('checks the body encoding before the algorithm code', async () => {
+    const input = replaceField(ticket.replace('A256GCM', 'X256.TEST'), 5, nonCanonicalBase64url)
+    await assertIronError(sealer.unseal(input), 'MALFORMED', 'Malformed Fe26.3 ticket')
+  })
+
   const optionalPrimitives: [label: string, name: string, key: Key, options?: SealerOptions][] = [
     ['HKDF', 'hkdf-sha3-256', { ...KEY, kdf: 'hkdf-sha3-256' }],
     ['ticketKdf', 'hkdf-sha3-256', { ...KEY, kdf: { ...PBKDF2, ticketKdf: 'hkdf-sha3-256' } }],
@@ -368,7 +408,10 @@ describe('error messages and secret redaction', () => {
       const supported = await runtimeSupports(key, options.algorithm)
       const creating = createSealer(key, options)
       if (supported) await creating
-      else await assertIronError(creating, 'UNSUPPORTED', `Runtime does not support ${name}`)
+      else {
+        const error = await assertIronError(creating, 'UNSUPPORTED', `Runtime does not support ${name}`)
+        assertInstanceOf(error.cause, Error)
+      }
     })
   }
 

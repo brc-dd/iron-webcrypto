@@ -24,11 +24,11 @@ import { ARGON2, type HASHES, PASSWORD, PBKDF2 } from './helpers.ts'
 function expectType<T>(_value: T): void {}
 
 // Keep Hash, Argon2, and legacy algorithm unions aligned.
-expectType<Hash extends (typeof HASHES)[number] ? true : false>(true)
-expectType<(typeof HASHES)[number] extends Hash ? true : false>(true)
-expectType<Argon2Options['name'] extends 'argon2d' | 'argon2i' | 'argon2id' ? true : false>(true)
-expectType<EncryptionAlgorithm extends 'aes-128-ctr' | 'aes-256-cbc' ? true : false>(true)
-expectType<IntegrityAlgorithm extends 'sha256' ? true : false>(true)
+type Equals<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
+expectType<Equals<Hash, (typeof HASHES)[number]>>(true)
+expectType<Equals<Argon2Options['name'], 'argon2d' | 'argon2i' | 'argon2id'>>(true)
+expectType<Equals<EncryptionAlgorithm, 'aes-128-ctr' | 'aes-256-cbc'>>(true)
+expectType<Equals<IntegrityAlgorithm, 'sha256'>>(true)
 
 // Public return and input types must never leak `any`.
 type IsAny<T> = 0 extends 1 & T ? true : false
@@ -61,6 +61,7 @@ expectType<Key>({ id: undefined, secret: new Uint8Array(32), kdf: 'hkdf-sha256' 
 expectType<LegacyOptions>({ ...defaults, localtimeOffsetMsec: undefined, encode: undefined, decode: undefined })
 expectType<password.Secret>({ id: undefined, secret: PASSWORD })
 expectType<password.Specific>({ id: undefined, encryption: PASSWORD, integrity: PASSWORD })
+expectType<password.Hash>({ default: undefined, k1: PASSWORD })
 
 // Legacy localtimeOffsetMsec is optional on SealOptions and required as number on defaults.
 const { localtimeOffsetMsec: _offset, ...withoutOffset } = defaults
@@ -70,6 +71,12 @@ expectType<number>(defaults.localtimeOffsetMsec)
 // Invalid usage rejected at compile time
 // @ts-expect-error cipher requires a MAC
 expectType<Algorithm>('aes-256-cbc')
+// @ts-expect-error sha1 is not supported in Fe26.3
+expectType<Hash>('sha1')
+// @ts-expect-error hmac-sha1 is not supported in Fe26.3
+expectType<Algorithm>('aes-256-cbc+hmac-sha1')
+// @ts-expect-error hkdf-sha1 is not supported in Fe26.3
+expectType<Key>({ secret: 'a passphrase', kdf: 'hkdf-sha1' })
 // @ts-expect-error AEAD cannot take a suffix
 expectType<Algorithm>('aes-256-gcm+hmac-sha256')
 // @ts-expect-error algorithm is required

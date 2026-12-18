@@ -25,6 +25,12 @@ cyclic.self = cyclic
 const cyclicArray: unknown[] = []
 cyclicArray.push(cyclicArray)
 const shared = { x: 1 }
+const sharedArray = [1, 2]
+class SubBytes extends Uint8Array {
+  override [Symbol.iterator](): ArrayIterator<number> {
+    throw new Error('Unexpected iterator call')
+  }
+}
 
 describe('json codec', () => {
   it('is used by default when codec is omitted', async () => {
@@ -53,6 +59,7 @@ describe('json codec', () => {
     ['empty array', []],
     ['nested structures', { a: [1, [2, { b: null }]], c: { d: {} } }],
     ['shared DAG reference', [shared, shared]],
+    ['array appearing twice', { a: sharedArray, b: sharedArray }],
     ['non-function toJSON property', { toJSON: 42 }],
   ]
   for (const [label, value] of accepted) {
@@ -157,6 +164,20 @@ describe('custom codecs', () => {
     assertEquals([payload.byteOffset, payload.buffer.byteLength], [0, 3])
   })
 
+  it('copies the viewed bytes of a Uint8Array subclass without invoking Symbol.iterator', async () => {
+    const codec: Codec = { encode: () => new SubBytes([9, 1, 2, 3, 9]).subarray(1, 4), decode: (p) => p }
+    const custom = await createSealer(KEY, { ...OPTIONS, codec })
+    assertEquals(await custom.unseal(await custom.seal(null)), new Uint8Array([1, 2, 3]))
+  })
+
+  it('copies an in-bounds resizable ArrayBuffer view returned by encode', async () => {
+    const buffer = new ArrayBuffer(8, { maxByteLength: 16 })
+    const view = new Uint8Array(buffer, 2, 3)
+    view.set([4, 5, 6])
+    const custom = await createSealer(KEY, { ...OPTIONS, codec: { encode: () => view, decode: (p) => p } })
+    assertEquals(await custom.unseal(await custom.seal(null)), new Uint8Array([4, 5, 6]))
+  })
+
   it('can reuse a single encode buffer across concurrent calls', async () => {
     const sharedBuf = new Uint8Array(4)
     const codec: Codec = { encode: (v) => sharedBuf.fill(v as number), decode: (p) => p[0] }
@@ -194,10 +215,20 @@ describe('custom codecs', () => {
     ['string', (value) => JSON.stringify(value)],
     ['promise', (value) => Promise.resolve(json.encode(value))],
     ['Object.create(Uint8Array.prototype) with iterator', () => fakeBytes],
+    [
+      'Float64Array with the Uint8Array prototype',
+      () => Object.setPrototypeOf(new Float64Array(4), Uint8Array.prototype),
+    ],
     ['detached Uint8Array', () => {
       const buf = new Uint8Array(4)
       structuredClone(buf.buffer, { transfer: [buf.buffer] })
       return buf
+    }],
+    ['out-of-bounds resizable Uint8Array', () => {
+      const buf = new ArrayBuffer(16, { maxByteLength: 32 })
+      const view = new Uint8Array(buf, 8, 4)
+      buf.resize(4)
+      return view
     }],
   ]
   for (const [label, encode] of badEncoders) {

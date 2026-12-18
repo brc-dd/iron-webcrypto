@@ -6,7 +6,7 @@ import { assertRangeInt, formatValue, isObject, MAX_UINT32, nameError, toBytes, 
 /**
  * Per-ticket HKDF algorithm used directly with high-entropy secrets or as `ticketKdf` after passphrase stretching.
  *
- * `'hkdf-sha256'` is the recommended default. HKDF does not stretch low-entropy passphrases; use {@link Pbkdf2Options}
+ * `'hkdf-sha256'` is the recommended choice. HKDF does not stretch low-entropy passphrases; use {@link Pbkdf2Options}
  * or {@link Argon2Options} for human-chosen secrets.
  */
 export type KeyKdf = `hkdf-${Hash}`
@@ -14,14 +14,18 @@ export type KeyKdf = `hkdf-${Hash}`
 /**
  * PBKDF2 configuration for stretching a human-chosen passphrase once during `createSealer`.
  *
- * Changing any parameter changes the derived master key; treat parameter changes as a key rotation with a new `id`.
+ * Cache the sealer across requests rather than recreating it; changing any parameter changes the derived master key
+ * and requires a key rotation with a new `id`.
  */
 export interface Pbkdf2Options {
   /** PBKDF2-HMAC hash variant. */
   name: `pbkdf2-${Hash}`
   /** Non-empty public salt (at least 16 random bytes recommended). Strings are UTF-8 encoded. */
   salt: string | Uint8Array
-  /** Iteration count (`1` to `2^32 - 1`). OWASP recommends at least `600_000` for `pbkdf2-sha256`. */
+  /**
+   * Iteration count (`1` to `2^32 - 1`). OWASP recommends at least `600_000` for `pbkdf2-sha256` (note: Cloudflare
+   * Workers caps PBKDF2 at `100_000` and rejects higher counts with `UNSUPPORTED`).
+   */
   iterations: number
   /** HKDF used to derive per-ticket key material from the stretched master key. */
   ticketKdf: KeyKdf
@@ -30,7 +34,8 @@ export interface Pbkdf2Options {
 /**
  * Argon2 configuration for stretching a human-chosen passphrase once during `createSealer`.
  *
- * Changing any parameter changes the derived master key; treat parameter changes as a key rotation with a new `id`.
+ * Cache the sealer across requests rather than recreating it; changing any parameter changes the derived master key
+ * and requires a key rotation with a new `id`.
  */
 export interface Argon2Options {
   /** Argon2 variant. RFC 9106 recommends `'argon2id'`. */
@@ -59,8 +64,9 @@ export interface Key {
    */
   id?: string | undefined
   /**
-   * Secret key of at least 32 bytes (UTF-8 encoded if a string, never decoded from hex/base64 or normalized), or a
-   * matching `CryptoKey` with `deriveBits` usage. Byte arrays are copied and cleared internally after import.
+   * Secret key of at least 32 bytes (UTF-8 encoded if a well-formed string, never decoded from hex/base64 or
+   * normalized), or a matching `CryptoKey` with `deriveBits` usage. Byte arrays are copied and cleared after import;
+   * `CryptoKey` byte length is not exposed by WebCrypto and is not checked.
    */
   secret: string | Uint8Array | CryptoKey
   /** HKDF name for random secrets, or PBKDF2/Argon2 options for passphrases. */
@@ -162,12 +168,13 @@ function parseKey(key: unknown): ParsedKey {
   }
   const parsedKdf = parseKdf(kdf)
 
-  if (secret instanceof CryptoKey) {
+  const cryptoKey = readCryptoKey(secret)
+  if (cryptoKey) {
     const expectedAlgorithm = parsedKdf.passphraseKdf?.name ?? 'HKDF'
-    if (secret.algorithm.name !== expectedAlgorithm || !secret.usages.includes('deriveBits')) {
+    if (cryptoKey.name !== expectedAlgorithm || !cryptoKey.usages.includes('deriveBits')) {
       throw new RangeError('key.secret CryptoKey must match the key KDF and allow deriveBits')
     }
-    return { id, secret, ...parsedKdf }
+    return { id, secret: secret as CryptoKey, ...parsedKdf }
   }
 
   const bytes = toBytes(secret, 'key.secret', 'a string, Uint8Array, or CryptoKey')
@@ -176,6 +183,21 @@ function parseKey(key: unknown): ParsedKey {
     throw new RangeError(`key.secret must be at least ${MIN_SECRET_BYTES} bytes`)
   }
   return { id, secret: bytes, ...parsedKdf }
+}
+
+/** Reads `algorithm` and `usages` through `CryptoKey.prototype` getters, which only real `CryptoKey` objects pass. */
+function readCryptoKey(value: unknown): { name: unknown; usages: unknown[] } | undefined {
+  if (!(value instanceof CryptoKey)) return undefined
+  try {
+    const read = (name: 'algorithm' | 'usages') =>
+      Object.getOwnPropertyDescriptor(CryptoKey.prototype, name)!.get!.call(value)
+    const algorithm = read('algorithm')
+    const usages = read('usages')
+    // Node.js 22 returns undefined instead of throwing for an object that is not a CryptoKey.
+    return isObject(algorithm) && Array.isArray(usages) ? { name: algorithm.name, usages } : undefined
+  } catch {
+    return undefined
+  }
 }
 
 function parseKdf(kdf: unknown): ParsedKdf {
@@ -224,7 +246,7 @@ async function deriveMasterKey(key: ParsedKey): Promise<MasterKey> {
   const { id, secret, kdfName, ticketKdf, passphraseKdf, hash } = key
   let target = passphraseKdf ? `${kdfName} with the given parameters` : kdfName
   try {
-    let cryptoKey = secret instanceof CryptoKey ? secret : await importAndClear(passphraseKdf?.name ?? 'HKDF', secret)
+    let cryptoKey = secret instanceof Uint8Array ? await importAndClear(passphraseKdf?.name ?? 'HKDF', secret) : secret
     if (passphraseKdf) {
       const derived = await crypto.subtle.deriveBits(passphraseKdf, cryptoKey, MASTER_KEY_BYTES * 8)
       cryptoKey = await importAndClear('HKDF', new Uint8Array(derived))

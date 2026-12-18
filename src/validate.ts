@@ -20,9 +20,16 @@ export function formatValue(value: unknown): string {
   return typeof value === 'object' ? 'an object' : `a ${typeof value}`
 }
 
-/** Returns `true` for non-null objects excluding arrays and typed-array/DataView views. */
+/** Returns `true` for non-null objects excluding arrays, typed-array/DataView views, and `ArrayBuffer`s. */
 export function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) && !ArrayBuffer.isView(value)
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !ArrayBuffer.isView(value) &&
+    !(value instanceof Uint8Array) &&
+    !(value instanceof ArrayBuffer)
+  )
 }
 
 /** Normalizes a single item or array into a fresh dense array, reading each index at most once. */
@@ -31,14 +38,23 @@ export function toList<T>(value: T | readonly T[]): T[] {
   return Array.from({ length: value.length }, (_, i) => value[i] as T)
 }
 
+let typedArrayTag: ((this: unknown) => unknown) | undefined
+
 /** Returns a fresh `ArrayBuffer`-backed copy of a `Uint8Array`, or `undefined` for any other value. */
 export function copyBytes(value: unknown): Bytes | undefined {
+  if (!(value instanceof Uint8Array)) return undefined
+  // %TypedArray%[Symbol.toStringTag] reads an internal slot, rejecting swapped prototypes and Proxies.
+  typedArrayTag ??= Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(Uint8Array.prototype),
+    Symbol.toStringTag,
+  )!.get!
+  if (typedArrayTag.call(value) !== 'Uint8Array') return undefined
   try {
-    if (value instanceof Uint8Array && ArrayBuffer.isView(value)) return new Uint8Array(value)
+    return new Uint8Array(value)
   } catch {
-    // Rejects proxied or detached Uint8Arrays that pass `instanceof`.
+    // Rejects detached and out-of-bounds resizable ArrayBuffer views.
+    return undefined
   }
-  return undefined
 }
 
 /** Copies a `Uint8Array` or UTF-8-encodes a well-formed string. */

@@ -12,6 +12,7 @@ import {
 } from 'iron-webcrypto'
 import {
   type ArgErrorSpec,
+  ARGON2,
   assertArgError,
   assertIronError,
   bytesCodec,
@@ -59,6 +60,12 @@ describe('createSealer', () => {
       { algorithm: 'aes-256-cbc+hmac-md5' },
       RangeError,
       `${ALGORITHM_RULE}, got "aes-256-cbc+hmac-md5"`,
+    ],
+    [
+      'cipher with removed hmac-sha1',
+      { algorithm: 'aes-256-cbc+hmac-sha1' },
+      RangeError,
+      `${ALGORITHM_RULE}, got "aes-256-cbc+hmac-sha1"`,
     ],
     [
       'cipher with prototype MAC name',
@@ -277,8 +284,8 @@ describe('unseal', () => {
     const exact = await createSealer(K1, { algorithm: 'aes-256-gcm', maxLength: ticket.length, now: () => NOW })
     assertEquals(await exact.unseal(ticket), SAMPLE_VALUE)
     const tight = await createSealer(K1, { algorithm: 'aes-256-gcm', maxLength: ticket.length - 1, now: () => NOW })
-    await assertIronError(tight.unseal(ticket), 'MALFORMED', 'Ticket length exceeds maxLength')
-    await assertIronError(tight.unseal('x'.repeat(ticket.length)), 'MALFORMED', 'Ticket length exceeds maxLength')
+    await assertIronError(tight.unseal(ticket), 'MALFORMED')
+    await assertIronError(tight.unseal('x'.repeat(ticket.length)), 'MALFORMED')
   })
 
   const malformed: [label: string, input: string][] = [
@@ -492,9 +499,13 @@ describe('aad', () => {
     await assertIronError(plain.unseal(bound, { aad: ['user-42', 'session'] }), 'INTEGRITY')
   })
 
-  it('treats an empty array as omitted aad', async () => {
+  it('treats an empty array as omitted aad, distinct from an empty string part', async () => {
     assertEquals(await sealer.unseal(await sealer.seal(SAMPLE_VALUE, { aad: [] })), SAMPLE_VALUE)
     assertEquals(await sealer.unseal(ticket, { aad: [] }), SAMPLE_VALUE)
+    const emptyPart = await sealer.seal(SAMPLE_VALUE, { aad: '' })
+    assertEquals(await sealer.unseal(emptyPart, { aad: '' }), SAMPLE_VALUE)
+    await assertIronError(sealer.unseal(emptyPart), 'INTEGRITY')
+    await assertIronError(sealer.unseal(emptyPart, { aad: [] }), 'INTEGRITY')
   })
 
   it('supports single Uint8Array aad, large aad (> 1024 bytes), and many aad parts', async () => {
@@ -580,9 +591,7 @@ describe('IronError codes', () => {
     ENCODE: () => sealer.seal(undefined),
   }
 
-  for (
-    const [code, run] of Object.entries(scenarios) as [Exclude<IronErrorCode, 'UNSUPPORTED'>, () => Promise<unknown>][]
-  ) {
+  for (const [code, run] of Object.entries(scenarios) as [IronErrorCode, () => Promise<unknown>][]) {
     it(`rejects with ${code}`, async () => {
       const error = await assertIronError(run(), code)
       assertInstanceOf(error, Error)
@@ -590,16 +599,22 @@ describe('IronError codes', () => {
     })
   }
 
-  it('reports UNSUPPORTED for runtime-unavailable primitives', async () => {
-    const probeKey: Key = { ...KEY, kdf: 'hkdf-sha3-256' }
-    const probeAlg = 'aes-256-ocb' as const
-    if (!(await runtimeSupports(probeKey, probeAlg))) {
-      const error = await assertIronError(createSealer(probeKey, { algorithm: probeAlg }), 'UNSUPPORTED')
+  const candidates: [key: Key, options: SealerOptions][] = [
+    [{ ...K1, kdf: 'hkdf-sha3-256' }, OPTIONS],
+    [K1, { algorithm: 'aes-256-ocb' }],
+    [K1, { algorithm: 'aes-256-cbc+kmac256' }],
+    [{ ...K1, kdf: ARGON2 }, OPTIONS],
+  ]
+  it('rejects with UNSUPPORTED for each primitive the runtime lacks', async () => {
+    for (const [key, options] of candidates) {
+      if (await runtimeSupports(key, options.algorithm)) {
+        await createSealer(key, options)
+        continue
+      }
+      const error = await assertIronError(createSealer(key, options), 'UNSUPPORTED')
       assertInstanceOf(error, Error)
       assertEquals(error.name, 'IronError')
-    } else {
-      const constructed = new IronError('UNSUPPORTED', 'Runtime does not support example')
-      assertEquals([constructed.name, constructed.code], ['IronError', 'UNSUPPORTED'])
+      assertInstanceOf(error.cause, Error)
     }
   })
 })

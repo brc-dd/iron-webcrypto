@@ -25,7 +25,7 @@ import { type Codec, json } from './codec.ts'
 import { type Bytes, decodeBase64url, decodeCanonicalBase64url, encodeBase64url } from './encoding.ts'
 import { assertWebCrypto, IronError } from './errors.ts'
 import { deriveKeyMaterial, importKeys, type Key, type MasterKey, NONCE_BYTES } from './keys.ts'
-import { assertInt, assertNonNegativeInt, formatValue, isObject, toBytes, toList } from './validate.ts'
+import { assertInt, assertNonNegativeInt, copyBytes, formatValue, isObject, toBytes, toList } from './validate.ts'
 
 export type { Aead, Algorithm, Cipher, Hash, Mac } from './algorithms.ts'
 export { type Codec, json } from './codec.ts'
@@ -41,7 +41,10 @@ export type { Argon2Options, Key, KeyKdf, Pbkdf2Options } from './keys.ts'
  */
 export type Aad = string | Uint8Array | readonly (string | Uint8Array)[]
 
-/** Options for {@link createSealer}. Only `algorithm` is required; `undefined` properties act as omitted. */
+/**
+ * Options for {@link createSealer}. Only `algorithm` is required; `undefined` properties act as omitted and unknown
+ * option names are ignored.
+ */
 export interface SealerOptions {
   /** Algorithm or non-empty list of algorithms. The first seals; all are accepted when unsealing. */
   algorithm: Algorithm | readonly [Algorithm, ...Algorithm[]]
@@ -69,8 +72,8 @@ export interface SealerOptions {
    */
   codec?: Codec | undefined
   /**
-   * Clock function returning milliseconds since Unix epoch (non-negative safe integer).
-   * Called only when sealing with `ttl > 0` or unsealing an authentic expiring ticket.
+   * Clock function returning milliseconds (not seconds) since Unix epoch as a non-negative safe integer.
+   * Called only when sealing with `ttl > 0` or unsealing an authentic expiring ticket, not during `createSealer`.
    * @default Date.now
    */
   now?: (() => number) | undefined
@@ -101,6 +104,8 @@ export interface Sealer {
   seal(value: unknown, options?: SealOptions): Promise<string>
   /**
    * Authenticates, checks expiration, and decodes `ticket`.
+   *
+   * The result is `unknown` and may have been sealed by an older release of your code; validate its shape before use.
    *
    * Rejects with {@link IronError} in strict precedence order:
    * 1. `MALFORMED`: Invalid format, non-canonical body, or length exceeding `maxLength`.
@@ -137,6 +142,20 @@ const MAX_AAD_PART_BYTES = 2 ** 32
  *
  * All arguments are read and validated synchronously before the first `await`, after which every key's KDF runs
  * sequentially and every unique algorithm is self-tested so configuration and runtime errors surface at startup.
+ *
+ * Rejects with `TypeError`/`RangeError` for invalid arguments, or {@link IronError} (`UNSUPPORTED`) when WebCrypto
+ * is unavailable or cannot run a configured algorithm or KDF (with the WebCrypto error on `cause`).
+ *
+ * @example Key rotation
+ * ```ts
+ * const sealer = await createSealer(
+ *   [
+ *     { id: 'k2', secret: newSecret, kdf: 'hkdf-sha256' }, // seals new tickets
+ *     { secret: oldSecret, kdf: 'hkdf-sha256' }, // still unseals tickets sealed with the old key
+ *   ],
+ *   { algorithm: 'aes-256-gcm', ttl: 60 * 60 * 1000 },
+ * )
+ * ```
  */
 export async function createSealer(keys: Key | readonly [Key, ...Key[]], options: SealerOptions): Promise<Sealer> {
   assertWebCrypto()
@@ -275,42 +294,39 @@ const EMPTY_BYTES_LIST: Bytes[] = []
 /** Length-prefixes a list of AAD parts into `(BE32(part.length) || part)*`. */
 function frameAadParts(parts: Bytes[]): Bytes {
   if (parts.length === 0) return EMPTY_BYTES
-  let total = 0
-  for (const part of parts) total += 4 + part.length
-  const out = new Uint8Array(total)
-  const view = new DataView(out.buffer)
-  let offset = 0
-  for (const part of parts) {
-    view.setUint32(offset, part.length)
-    out.set(part, offset + 4)
-    offset += 4 + part.length
-  }
+  const out = new Uint8Array(aadPartsLength(parts))
+  writeAadParts(out, 0, parts)
   return out
 }
 
 /** Encodes `UTF8(header) || 0x00 || framedSealerAad || (BE32(part.length) || part)*` in a single allocation. */
 function buildAssociatedData(header: string, sealerAadFramed: Bytes, callAadParts: Bytes[]): Bytes {
-  // Header is strictly ASCII ([A-Za-z0-9._-*]), so header.length equals its UTF-8 byte length.
+  // Header is strictly ASCII ([A-Za-z0-9._*-]), so header.length equals its UTF-8 byte length.
   const headerLen = header.length
-  let total = headerLen + 1 + sealerAadFramed.length
-  for (const part of callAadParts) total += 4 + part.length
-
-  const out = new Uint8Array(total)
+  const out = new Uint8Array(headerLen + 1 + sealerAadFramed.length + aadPartsLength(callAadParts))
   for (let i = 0; i < headerLen; i++) out[i] = header.charCodeAt(i)
   let offset = headerLen + 1 // out[headerLen] is 0x00
   if (sealerAadFramed.length > 0) {
     out.set(sealerAadFramed, offset)
     offset += sealerAadFramed.length
   }
-  if (callAadParts.length > 0) {
-    const view = new DataView(out.buffer)
-    for (const part of callAadParts) {
-      view.setUint32(offset, part.length)
-      out.set(part, offset + 4)
-      offset += 4 + part.length
-    }
-  }
+  if (callAadParts.length > 0) writeAadParts(out, offset, callAadParts)
   return out
+}
+
+function aadPartsLength(parts: Bytes[]): number {
+  let total = 0
+  for (const part of parts) total += 4 + part.length
+  return total
+}
+
+function writeAadParts(out: Bytes, offset: number, parts: Bytes[]): void {
+  const view = new DataView(out.buffer)
+  for (const part of parts) {
+    view.setUint32(offset, part.length)
+    out.set(part, offset + 4)
+    offset += 4 + part.length
+  }
 }
 
 async function runSuite(
@@ -337,14 +353,9 @@ function encodePayload(encode: () => Uint8Array, isDefaultJson: boolean): Bytes 
     throw new IronError('ENCODE', 'Failed to encode payload', { cause })
   }
   if (isDefaultJson) return payload as Bytes
-  if (!(payload instanceof Uint8Array) || !ArrayBuffer.isView(payload)) {
-    throw new IronError('ENCODE', 'Codec encode must return a Uint8Array')
-  }
-  try {
-    return new Uint8Array(payload)
-  } catch (cause) {
-    throw new IronError('ENCODE', 'Failed to encode payload', { cause })
-  }
+  const bytes = copyBytes(payload)
+  if (bytes) return bytes
+  throw new IronError('ENCODE', 'Codec encode must return a Uint8Array')
 }
 
 function readClock(now: () => number): number {

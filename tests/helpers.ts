@@ -37,7 +37,7 @@ export const ARGON2 = {
   ticketKdf: 'hkdf-sha256',
 } as const
 
-export const HASHES = ['sha1', 'sha256', 'sha384', 'sha512', 'sha3-256', 'sha3-384', 'sha3-512'] as const
+export const HASHES = ['sha256', 'sha384', 'sha512', 'sha3-256', 'sha3-384', 'sha3-512'] as const
 
 /** Byte lengths around AES block boundaries (16) and base64 chunk boundaries (3). */
 export const SMALL_SIZES = [0, 1, 2, 3, 4, 15, 16, 17, 31, 32, 33, 47, 48, 49]
@@ -65,7 +65,6 @@ const CIPHER_CODES: Record<Cipher, string> = {
 }
 
 const MAC_CODES: Record<Mac, string> = {
-  'hmac-sha1': 'HS1',
   'hmac-sha256': 'HS256',
   'hmac-sha384': 'HS384',
   'hmac-sha512': 'HS512',
@@ -183,26 +182,14 @@ function probePrimitive(name: string): Promise<boolean> {
   return cached
 }
 
-const RAW_SECRET_NAMES = new Set([
-  'AES-OCB',
-  'ChaCha20-Poly1305',
-  'KMAC128',
-  'KMAC256',
-  'Argon2d',
-  'Argon2i',
-  'Argon2id',
-])
-
 /** Independently probes WebCrypto for a single cipher, MAC, or KDF primitive using production parameters. */
 async function runPrimitive(name: string): Promise<unknown> {
   const { subtle } = crypto
   const zeros = (length: number) => new Uint8Array(length)
   const hash = name.slice(name.indexOf('-') + 1).replace(/^sha(?!3-)/, 'SHA-').toUpperCase()
-  const importKey = (algorithm: string | { name: string }, length: number, usage: KeyUsage) => {
-    const algName = typeof algorithm === 'string' ? algorithm : algorithm.name
-    const format = RAW_SECRET_NAMES.has(algName) ? 'raw-secret' : 'raw'
-    return subtle.importKey(format, zeros(length), algorithm, false, [usage])
-  }
+  const importKey = (algorithm: string | { name: string }, length: number, usage: KeyUsage) =>
+    subtle.importKey('raw', zeros(length), algorithm, false, [usage])
+      .catch(() => subtle.importKey('raw-secret', zeros(length), algorithm, false, [usage]))
 
   const aes = /^aes-(\d+)-(gcm|ocb|ctr|cbc)$/.exec(name)
   if (aes || name === 'chacha20-poly1305') {
@@ -220,8 +207,7 @@ async function runPrimitive(name: string): Promise<unknown> {
   }
   if (name.startsWith('kmac')) {
     const algorithm = { name: name.toUpperCase(), outputLength: 256, customization: utf8('Fe26.3') }
-    const keyLen = name === 'kmac128' ? 16 : 32
-    return await subtle.sign(algorithm, await importKey(algorithm, keyLen, 'sign'), zeros(1))
+    return await subtle.sign(algorithm, await importKey(algorithm, 32, 'sign'), zeros(1))
   }
   if (name.startsWith('hkdf-')) {
     return await subtle.deriveBits(

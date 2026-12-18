@@ -12,7 +12,7 @@ src/
   encoding.ts     Bytes type, UTF-8, unpadded/canonical base64url, hex, timingSafeEqual
   validate.ts     Shared argument validators, safe value formatting, and byte copying
   codec.ts        Codec interface and single-pass strict JSON UTF-8 codec (`json`)
-  algorithms.ts   61 cipher suites (7 AEADs + 54 Encrypt-then-MAC), wire codes, startup probing
+  algorithms.ts   55 cipher suites (7 AEADs + 48 Encrypt-then-MAC), wire codes, startup probing
   keys.ts         Key/KDF parsing, sequential master-key derivation, per-ticket salted HKDF
   index.ts        Public Fe26.3 entry (`createSealer`, `Sealer`, re-exports)
   legacy.ts       Public Fe26.2 entry (`defaults`, `seal`, `unseal`, `@hapi/iron` compatibility)
@@ -28,7 +28,7 @@ Module dependencies form a strict DAG with `errors.ts` and `encoding.ts` at the 
 
 ## Design Principles
 
-1. **Hostile-ticket boundary:** Only the ticket string passed to `unseal` is untrusted. Check `maxLength` and grammar first, inspect only `<alg-code>` and `<key-id>` before authentication, authenticate before checking expiration, and never attach a `cause` to `INTEGRITY`.
+1. **Hostile-ticket boundary:** Only the ticket string passed to `unseal` is untrusted. Check `maxLength`, grammar, expiration range, and canonical base64url before any cryptography; inspect only `<alg-code>` and `<key-id>` before authentication; compare expiration with the clock only after authentication; and never attach a `cause` to `INTEGRITY`.
 2. **Synchronous snapshotting:** Read and validate every caller argument once, before the first `await`, so concurrent caller mutations cannot cause TOCTOU bugs. Keep `tests/errors.test.ts` passing for proxy, getter, and single-read checks.
 3. **Subtract first:** Avoid adding options, exports, or runtime guards without a concrete caller need or attack vector.
 4. **Platform first:** Rely on WebCrypto, `TextEncoder`/`TextDecoder`, and native `Uint8Array` base64/hex methods, falling back in pure JS only where Node.js 22/24 lack native methods. Keep runtime dependencies at zero.
@@ -42,7 +42,7 @@ Module dependencies form a strict DAG with `errors.ts` and `encoding.ts` at the 
   - Wrong JS type throws `TypeError`; right type with an invalid value throws `RangeError`.
   - Operational failures throw `IronError` with one of the 7 existing `IronErrorCode` values.
   - Main-entry messages follow `<subject> must <requirement>[, got <formatted>]` for argument errors and concise sentence case for `IronError`. Never include secrets, salts, `aad`, payloads, or ticket bodies in error messages.
-  - Legacy-entry messages must stay aligned with `@hapi/iron` because downstream consumers match on exact message strings.
+  - Legacy-entry messages must stay aligned with `@hapi/iron` because downstream consumers match on exact message strings. The few exceptions are listed in the README and in the doc comment of `src/legacy.ts`; do not add new ones.
 - **TypeScript and formatting:**
   - Strict compiler flags in `deno.json` (`erasableSyntaxOnly`, `exactOptionalPropertyTypes`, `noFallthroughCasesInSwitch`, `noImplicitReturns`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`).
   - Formatting is enforced by `deno fmt` (120-character lines, single quotes, no semicolons, unwrapped Markdown prose).
@@ -82,5 +82,5 @@ deno task release    # bump version, update CHANGELOG.md, commit, and tag
 ```
 
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org) (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`) so `deno task release` generates accurate `CHANGELOG.md` entries.
-- `.github/workflows/test.yaml` builds `dist/` and runs the full test suite against the packed package on Deno, Bun, and Node.js 22, 24, and 26.
+- `.github/workflows/test.yaml` runs the [`cross-bdd`](https://github.com/brc-dd/cross-bdd) workflow: it builds `dist/`, runs `deno task check:only`, and runs the test suite on Deno (against `src/` via `deno.json`), Bun, and Node.js 22, 24, and 26 (against the packed `dist/` tarball).
 - Pushing a `v*` tag triggers `.github/workflows/publish.yaml`, which waits for CI, builds `dist/`, and publishes to JSR followed by npm.

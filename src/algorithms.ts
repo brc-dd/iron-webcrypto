@@ -2,8 +2,8 @@ import { type Bytes, encodeUtf8, timingSafeEqual } from './encoding.ts'
 import { IronError } from './errors.ts'
 import { nameError } from './validate.ts'
 
-/** Hash function supported for HMAC, HKDF, and PBKDF2. Avoid `sha1` unless required for interoperability. */
-export type Hash = 'sha1' | 'sha256' | 'sha384' | 'sha512' | 'sha3-256' | 'sha3-384' | 'sha3-512'
+/** Hash function supported for HMAC, HKDF, and PBKDF2. */
+export type Hash = 'sha256' | 'sha384' | 'sha512' | 'sha3-256' | 'sha3-384' | 'sha3-512'
 
 /** Authenticated encryption (AEAD) algorithm. */
 export type Aead = `aes-${128 | 192 | 256}-${'gcm' | 'ocb'}` | 'chacha20-poly1305'
@@ -17,7 +17,7 @@ export type Mac = `hmac-${Hash}` | 'kmac128' | 'kmac256'
 /**
  * Ticket encryption algorithm: either an {@link Aead} or a `${Cipher}+${Mac}` pair (e.g. `'aes-256-cbc+hmac-sha256'`).
  *
- * `'aes-256-gcm'` is the recommended default and is supported across all major WebCrypto runtimes.
+ * `'aes-256-gcm'` is the recommended choice and is supported across all major WebCrypto runtimes.
  */
 export type Algorithm = Aead | `${Cipher}+${Mac}`
 
@@ -38,7 +38,6 @@ interface CipherSpec {
   readonly code: string
   readonly name: string
   readonly keyLength: number
-  readonly ivLength: number
 }
 
 interface MacSpec {
@@ -49,12 +48,13 @@ interface MacSpec {
 }
 
 const CHECK_BYTES = 32
+const AEAD_IV_BYTES = 12
 const AEAD_TAG_BYTES = 16
+const CIPHER_IV_BYTES = 16
 const AES_BLOCK_BYTES = 16
 
 /** Mapping from package hash names to WebCrypto digest names. */
 export const HASHES: Record<Hash, string> = {
-  'sha1': 'SHA-1',
   'sha256': 'SHA-256',
   'sha384': 'SHA-384',
   'sha512': 'SHA-512',
@@ -64,22 +64,22 @@ export const HASHES: Record<Hash, string> = {
 }
 
 const AEADS: Record<Aead, CipherSpec> = {
-  'aes-128-gcm': { code: 'A128GCM', name: 'AES-GCM', keyLength: 16, ivLength: 12 },
-  'aes-192-gcm': { code: 'A192GCM', name: 'AES-GCM', keyLength: 24, ivLength: 12 },
-  'aes-256-gcm': { code: 'A256GCM', name: 'AES-GCM', keyLength: 32, ivLength: 12 },
-  'aes-128-ocb': { code: 'A128OCB', name: 'AES-OCB', keyLength: 16, ivLength: 12 },
-  'aes-192-ocb': { code: 'A192OCB', name: 'AES-OCB', keyLength: 24, ivLength: 12 },
-  'aes-256-ocb': { code: 'A256OCB', name: 'AES-OCB', keyLength: 32, ivLength: 12 },
-  'chacha20-poly1305': { code: 'C20P', name: 'ChaCha20-Poly1305', keyLength: 32, ivLength: 12 },
+  'aes-128-gcm': { code: 'A128GCM', name: 'AES-GCM', keyLength: 16 },
+  'aes-192-gcm': { code: 'A192GCM', name: 'AES-GCM', keyLength: 24 },
+  'aes-256-gcm': { code: 'A256GCM', name: 'AES-GCM', keyLength: 32 },
+  'aes-128-ocb': { code: 'A128OCB', name: 'AES-OCB', keyLength: 16 },
+  'aes-192-ocb': { code: 'A192OCB', name: 'AES-OCB', keyLength: 24 },
+  'aes-256-ocb': { code: 'A256OCB', name: 'AES-OCB', keyLength: 32 },
+  'chacha20-poly1305': { code: 'C20P', name: 'ChaCha20-Poly1305', keyLength: 32 },
 }
 
 const CIPHERS: Record<Cipher, CipherSpec> = {
-  'aes-128-ctr': { code: 'A128CTR', name: 'AES-CTR', keyLength: 16, ivLength: 16 },
-  'aes-192-ctr': { code: 'A192CTR', name: 'AES-CTR', keyLength: 24, ivLength: 16 },
-  'aes-256-ctr': { code: 'A256CTR', name: 'AES-CTR', keyLength: 32, ivLength: 16 },
-  'aes-128-cbc': { code: 'A128CBC', name: 'AES-CBC', keyLength: 16, ivLength: 16 },
-  'aes-192-cbc': { code: 'A192CBC', name: 'AES-CBC', keyLength: 24, ivLength: 16 },
-  'aes-256-cbc': { code: 'A256CBC', name: 'AES-CBC', keyLength: 32, ivLength: 16 },
+  'aes-128-ctr': { code: 'A128CTR', name: 'AES-CTR', keyLength: 16 },
+  'aes-192-ctr': { code: 'A192CTR', name: 'AES-CTR', keyLength: 24 },
+  'aes-256-ctr': { code: 'A256CTR', name: 'AES-CTR', keyLength: 32 },
+  'aes-128-cbc': { code: 'A128CBC', name: 'AES-CBC', keyLength: 16 },
+  'aes-192-cbc': { code: 'A192CBC', name: 'AES-CBC', keyLength: 24 },
+  'aes-256-cbc': { code: 'A256CBC', name: 'AES-CBC', keyLength: 32 },
 }
 
 const KMAC_PARAMS = { outputLength: 256, customization: /* @__PURE__ */ encodeUtf8('Fe26.3') }
@@ -91,23 +91,22 @@ const hmacSpec = (code: string, hash: Hash, length: number): MacSpec => ({
   tagLength: length,
 })
 
-const kmacSpec = (code: string, name: string, keyLength: number): MacSpec => ({
+const kmacSpec = (code: string, name: string): MacSpec => ({
   code,
   algorithm: { name, ...KMAC_PARAMS },
-  keyLength,
+  keyLength: 32,
   tagLength: 32,
 })
 
 const MACS: Record<Mac, MacSpec> = {
-  'hmac-sha1': /* @__PURE__ */ hmacSpec('HS1', 'sha1', 20),
   'hmac-sha256': /* @__PURE__ */ hmacSpec('HS256', 'sha256', 32),
   'hmac-sha384': /* @__PURE__ */ hmacSpec('HS384', 'sha384', 48),
   'hmac-sha512': /* @__PURE__ */ hmacSpec('HS512', 'sha512', 64),
   'hmac-sha3-256': /* @__PURE__ */ hmacSpec('HS3-256', 'sha3-256', 32),
   'hmac-sha3-384': /* @__PURE__ */ hmacSpec('HS3-384', 'sha3-384', 48),
   'hmac-sha3-512': /* @__PURE__ */ hmacSpec('HS3-512', 'sha3-512', 64),
-  'kmac128': /* @__PURE__ */ kmacSpec('K128', 'KMAC128', 16),
-  'kmac256': /* @__PURE__ */ kmacSpec('K256', 'KMAC256', 32),
+  'kmac128': /* @__PURE__ */ kmacSpec('K128', 'KMAC128'),
+  'kmac256': /* @__PURE__ */ kmacSpec('K256', 'KMAC256'),
 }
 
 // Modern WebCrypto algorithms import symmetric secrets with format 'raw-secret' instead of 'raw'.
@@ -178,10 +177,10 @@ function createAeadSuite(algorithm: string, cipher: CipherSpec): Suite {
   return {
     algorithm,
     code: cipher.code,
-    keyMaterialLength: cipher.keyLength + cipher.ivLength + CHECK_BYTES,
+    keyMaterialLength: cipher.keyLength + AEAD_IV_BYTES + CHECK_BYTES,
     bodyLength: (payloadLength) => CHECK_BYTES + payloadLength + AEAD_TAG_BYTES,
     async encrypt(keyMaterial, payload, associatedData) {
-      const [key, iv, check] = splitKeyMaterial(keyMaterial, cipher.keyLength, cipher.ivLength, CHECK_BYTES)
+      const [key, iv, check] = splitKeyMaterial(keyMaterial, cipher.keyLength, AEAD_IV_BYTES, CHECK_BYTES)
       const ct = await runCipher('encrypt', cipher.name, key, iv, payload, associatedData)
       const body = new Uint8Array(CHECK_BYTES + ct.length)
       body.set(check, 0)
@@ -189,7 +188,7 @@ function createAeadSuite(algorithm: string, cipher: CipherSpec): Suite {
       return body
     },
     async decrypt(keyMaterial, body, associatedData) {
-      const [key, iv, check] = splitKeyMaterial(keyMaterial, cipher.keyLength, cipher.ivLength, CHECK_BYTES)
+      const [key, iv, check] = splitKeyMaterial(keyMaterial, cipher.keyLength, AEAD_IV_BYTES, CHECK_BYTES)
       if (body.length < CHECK_BYTES + AEAD_TAG_BYTES || !timingSafeEqual(body.subarray(0, CHECK_BYTES), check)) {
         throw new Error('Invalid check value')
       }
@@ -204,13 +203,13 @@ function createEtmSuite(algorithm: string, cipher: CipherSpec, mac: MacSpec): Su
   return {
     algorithm,
     code: `${cipher.code}.${mac.code}`,
-    keyMaterialLength: cipher.keyLength + mac.keyLength + cipher.ivLength,
+    keyMaterialLength: cipher.keyLength + mac.keyLength + CIPHER_IV_BYTES,
     bodyLength: (payloadLength) => {
       const cipherLen = isCbc ? payloadLength + AES_BLOCK_BYTES - (payloadLength % AES_BLOCK_BYTES) : payloadLength
       return cipherLen + mac.tagLength
     },
     async encrypt(keyMaterial, payload, associatedData) {
-      const [cipherKey, macKey, iv] = splitKeyMaterial(keyMaterial, cipher.keyLength, mac.keyLength, cipher.ivLength)
+      const [cipherKey, macKey, iv] = splitKeyMaterial(keyMaterial, cipher.keyLength, mac.keyLength, CIPHER_IV_BYTES)
       const ciphertext = await runCipher('encrypt', cipher.name, cipherKey, iv, payload)
       const signKey = await importRawKey(mac.algorithm, macKey, 'sign')
       const tag = new Uint8Array(
@@ -223,7 +222,7 @@ function createEtmSuite(algorithm: string, cipher: CipherSpec, mac: MacSpec): Su
     },
     async decrypt(keyMaterial, body, associatedData) {
       if (body.length < mac.tagLength) throw new Error('Body shorter than MAC tag')
-      const [cipherKey, macKey, iv] = splitKeyMaterial(keyMaterial, cipher.keyLength, mac.keyLength, cipher.ivLength)
+      const [cipherKey, macKey, iv] = splitKeyMaterial(keyMaterial, cipher.keyLength, mac.keyLength, CIPHER_IV_BYTES)
       const splitAt = body.length - mac.tagLength
       const ciphertext = body.subarray(0, splitAt)
       const tag = body.subarray(splitAt)

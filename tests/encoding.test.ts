@@ -31,6 +31,18 @@ function withoutNativeEncoders(bytes: Uint8Array): Uint8Array {
   return Object.assign(new Uint8Array(bytes), { toBase64: undefined, toHex: undefined })
 }
 
+/** Runs `fn` with `Uint8Array.fromBase64` temporarily hidden to exercise the pure-JS base64url decoder. */
+function withoutNativeDecoder<T>(fn: () => T): T {
+  const original = Object.getOwnPropertyDescriptor(Uint8Array, 'fromBase64')
+  Object.defineProperty(Uint8Array, 'fromBase64', { value: undefined, configurable: true, writable: true })
+  try {
+    return fn()
+  } finally {
+    if (original) Object.defineProperty(Uint8Array, 'fromBase64', original)
+    else delete (Uint8Array as { fromBase64?: unknown }).fromBase64
+  }
+}
+
 describe('encodeBase64url', () => {
   for (const [label, bytes, encoded] of BASE64URL_VECTORS) {
     it(`encodes ${label} as "${encoded}" (native and fallback)`, () => {
@@ -59,14 +71,17 @@ describe('encodeBase64url', () => {
 
 describe('decodeBase64url', () => {
   for (const [label, bytes, encoded] of BASE64URL_VECTORS) {
-    it(`decodes "${encoded}" (${label})`, () => {
+    it(`decodes "${encoded}" (${label}, native and fallback)`, () => {
       assertEquals(decodeBase64url(encoded), bytes)
+      assertEquals(withoutNativeDecoder(() => decodeBase64url(encoded)), bytes)
     })
   }
 
   it('ignores non-zero trailing bits', () => {
     assertEquals(decodeBase64url('Zh'), utf8('f'))
     assertEquals(decodeBase64url('Zm9'), utf8('fo'))
+    assertEquals(withoutNativeDecoder(() => decodeBase64url('Zh')), utf8('f'))
+    assertEquals(withoutNativeDecoder(() => decodeBase64url('Zm9')), utf8('fo'))
   })
 
   const invalidCases: [label: string, input: string][] = [
@@ -84,6 +99,7 @@ describe('decodeBase64url', () => {
   for (const [label, input] of invalidCases) {
     it(`throws SyntaxError for ${label}`, () => {
       assertThrows(() => decodeBase64url(input), SyntaxError)
+      assertThrows(() => withoutNativeDecoder(() => decodeBase64url(input)), SyntaxError)
     })
   }
 
@@ -94,6 +110,7 @@ describe('decodeBase64url', () => {
       for (let pos = 0; pos < 4; pos++) {
         const input = `Zm9v${'Zm9v'.slice(0, pos)}${ch}${'Zm9v'.slice(pos + 1)}`
         assertThrows(() => decodeBase64url(input), SyntaxError)
+        assertThrows(() => withoutNativeDecoder(() => decodeBase64url(input)), SyntaxError)
       }
     }
   })
@@ -101,8 +118,9 @@ describe('decodeBase64url', () => {
 
 describe('decodeCanonicalBase64url', () => {
   for (const [label, bytes, encoded] of BASE64URL_VECTORS) {
-    it(`decodes canonical "${encoded}" (${label})`, () => {
+    it(`decodes canonical "${encoded}" (${label}, native and fallback)`, () => {
       assertEquals(decodeCanonicalBase64url(encoded), bytes)
+      assertEquals(withoutNativeDecoder(() => decodeCanonicalBase64url(encoded)), bytes)
     })
   }
 

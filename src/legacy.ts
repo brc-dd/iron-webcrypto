@@ -2,7 +2,17 @@
  * Legacy `Fe26.2` ticket sealing and unsealing compatible with `@hapi/iron` and `iron-webcrypto` v1/v2.
  *
  * Intended for reading and migrating existing `Fe26.2` tickets. For new tickets, prefer `createSealer` from
- * `iron-webcrypto`. Error messages stay aligned with `@hapi/iron` for consumers matching on message strings.
+ * `iron-webcrypto`. Error messages stay aligned with `@hapi/iron` 7.0.1 for consumers matching on message strings,
+ * with these deliberate exceptions:
+ *
+ * - Missing `default` entry for an ID-less ticket reports `Cannot find password: default` (not `Cannot find password: `).
+ * - `Failed parsing sealed object JSON` omits the parser suffix (avoiding payload leaks); `cause` holds a generic
+ *   `SyntaxError`, a `TypeError` on invalid UTF-8, or the error thrown by a custom `decode`.
+ * - Unserializable values report `Data is not JSON serializable`; invalid UTF-8 payloads report `DECODE`; leading-zero
+ *   expirations report `Invalid expiration`; non-string tickets report `Incorrect number of sealed components`.
+ * - Decryption failures under a valid HMAC report `Bad encrypted value`, unsupported crypto in `seal`/`unseal` reports
+ *   `UNSUPPORTED`, and invalid arguments throw `RangeError`/`TypeError` (e.g. `Key buffer (password) too large`,
+ *   `Bad options: <field>`).
  *
  * @example
  * ```ts
@@ -67,7 +77,7 @@ export interface SealOptions {
    * @default 0
    */
   readonly localtimeOffsetMsec?: number | undefined
-  /** Synchronous serializer replacing the default strict JSON encoder. */
+  /** Synchronous serializer replacing the default strict JSON encoder. Must return a string. */
   readonly encode?: ((data: unknown) => string) | undefined
   /** Deserializer (may be async) replacing the default JSON parser. Runs only after authentication and TTL checks. */
   readonly decode?: ((data: string) => unknown) | undefined
@@ -89,9 +99,10 @@ export declare namespace password {
   type Specific = Readonly<{ id?: string | undefined; encryption: Password; integrity: Password }>
   /**
    * Map of key IDs to passwords for `unseal` (`default` handles tickets without an ID).
-   * Only own properties are consulted. Never pass a `seal` password object (`{ id, secret }`) directly to `unseal`.
+   * Only own properties are consulted; `undefined` entries count as missing. Never pass a `seal` password object
+   * (`{ id, secret }` or `{ encryption, integrity }`) directly to `unseal`.
    */
-  type Hash = Readonly<{ [id: string]: Password | Secret | Specific }>
+  type Hash = Readonly<{ [id: string]: Password | Secret | Specific | undefined }>
 }
 
 /**
@@ -161,10 +172,14 @@ const parseJsonText = (text: string): unknown => parseJson(() => text)
  * Rejects with {@link IronError} (`ENCODE` or `UNSUPPORTED`), or `TypeError`/`RangeError` for invalid password or
  * options.
  */
-export async function seal(value: unknown, password: password.Hash[string], options: SealOptions): Promise<string> {
+export async function seal(
+  value: unknown,
+  password: Password | password.Secret | password.Specific,
+  options: SealOptions,
+): Promise<string> {
   assertWebCrypto()
   const steps = parseSteps(options)
-  const { id = '', encryption, integrity } = parsePasswords(password)
+  const { id = '', encryption, integrity } = parsePasswords(password, true)
   try {
     if (typeof id !== 'string' || !LEGACY_ID_RE.test(id)) throw argError(typeof id === 'string', 'Invalid password id')
 
@@ -205,11 +220,28 @@ export async function seal(value: unknown, password: password.Hash[string], opti
  * Unseals an `Fe26.2` ticket.
  *
  * Accepts a single {@link Password} (applied to any ticket ID) or a {@link password.Hash} map keyed by ID (`default`
- * for tickets without an ID). Enforces no maximum ticket length; callers accepting untrusted input should bound input
- * length before calling `unseal`.
+ * for tickets without an ID; empty-string or `undefined` entries count as missing). Enforces no maximum ticket length;
+ * bound untrusted input before calling `unseal`.
  *
- * Rejects with {@link IronError} preserving `@hapi/iron` messages (`MALFORMED`, `UNRECOGNIZED`, `INTEGRITY`,
- * `EXPIRED`, `DECODE`, or `UNSUPPORTED`), or `TypeError`/`RangeError` for invalid password or options.
+ * Rejects in strict precedence order:
+ * 1. `UNSUPPORTED`: `WebCrypto API is not available`.
+ * 2. `TypeError`/`RangeError`: invalid `timestampSkewSec`, `localtimeOffsetMsec`, `decode`, or step objects.
+ * 3. `MALFORMED`: `Incorrect number of sealed components`, `Wrong mac prefix`, or `Invalid expiration`.
+ * 4. `UNRECOGNIZED`: `Cannot find password: <id>` (`default` when the ticket has no ID).
+ * 5. `TypeError`/`RangeError`: invalid resolved password or step options.
+ * 6. `INTEGRITY`: `Bad hmac value` (tampered ticket or wrong integrity key/settings).
+ * 7. `EXPIRED`: `Expired seal` (checked after HMAC, unlike `@hapi/iron`).
+ * 8. `INTEGRITY`: `Bad encrypted value` (wrong encryption key/settings or invalid IV/ciphertext).
+ * 9. `DECODE`: `Failed parsing sealed object JSON` (invalid UTF-8/JSON or `decode` threw; wrong `aes-128-ctr` keys
+ *    typically surface here).
+ *
+ * @example Key rotation
+ * ```ts
+ * import { defaults, seal, unseal } from 'iron-webcrypto/legacy'
+ *
+ * const ticket = await seal({ user: 42 }, { id: 'k2', secret: newPassword }, defaults)
+ * const value = await unseal(ticket, { default: oldPassword, k2: newPassword }, defaults)
+ * ```
  */
 export async function unseal(
   ticket: string,
@@ -225,13 +257,13 @@ export async function unseal(
   const now = readClock(localtimeOffsetMsec)
   if (typeof decode !== 'function') throw new TypeError('Bad options: decode')
 
-  const fields = typeof ticket === 'string' ? ticket.split('*') : []
+  const fields = typeof ticket === 'string' ? ticket.split('*', 9) : []
   if (fields.length !== 8) throw new IronError('MALFORMED', 'Incorrect number of sealed components')
   const [prefix, id, cipherSalt, iv, ciphertext, expiration, macSalt, hmac] = fields as LegacyFields
   if (prefix !== 'Fe26.2') throw new IronError('MALFORMED', 'Wrong mac prefix')
   if (expiration !== '' && !EXPIRATION_RE.test(expiration)) throw new IronError('MALFORMED', 'Invalid expiration')
 
-  const { encryption, integrity } = parsePasswords(lookupPassword(password, id))
+  const { encryption, integrity } = parsePasswords(lookupPassword(password, id), false)
   try {
     const mac = parseStep('unseal', steps.integrity, integrity, MACS)
     const cipher = parseStep('unseal', steps.encryption, encryption, CIPHERS)
@@ -244,8 +276,11 @@ export async function unseal(
         const base = fields.slice(0, 6).join('*')
         const macKey = await deriveLegacyKey(mac, macSalt, 'verify')
         valid = await crypto.subtle.verify('HMAC', macKey, tag, encodeUtf8(base))
-      } catch {
-        // Treat WebCrypto errors as authentication failures.
+      } catch (cause) {
+        if (cause instanceof Error && cause.name === 'NotSupportedError') {
+          throw new IronError('UNSUPPORTED', 'Failed to unseal ticket', { cause })
+        }
+        // Treat other WebCrypto errors as authentication failures.
       }
     }
     if (!valid) throw new IronError('INTEGRITY', 'Bad hmac value')
@@ -259,7 +294,10 @@ export async function unseal(
       const cipherKey = await deriveLegacyKey(cipher, cipherSalt, 'decrypt')
       const params = cipherParams(cipher.algorithm.name, decodeBase64url(iv))
       plaintext = await crypto.subtle.decrypt(params, cipherKey, decodeBase64url(ciphertext))
-    } catch {
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === 'NotSupportedError') {
+        throw new IronError('UNSUPPORTED', 'Failed to unseal ticket', { cause })
+      }
       throw new IronError('INTEGRITY', 'Bad encrypted value')
     }
 
@@ -295,14 +333,18 @@ function lookupPassword(password: Password | password.Hash, id: string): unknown
   return entry
 }
 
-function parsePasswords(password: unknown): { id: unknown; encryption: string | Bytes; integrity: string | Bytes } {
+function parsePasswords(
+  password: unknown,
+  readId: boolean,
+): { id: unknown; encryption: string | Bytes; integrity: string | Bytes } {
   if (!isObject(password)) {
     const single = parsePasswordValue(password)
     return { id: undefined, encryption: single, integrity: single }
   }
-  const { id } = password
-  if (Object.hasOwn(password, 'secret')) {
-    const single = parsePasswordValue(password.secret)
+  const id = readId ? password.id : undefined
+  const { secret } = password
+  if (secret != null) {
+    const single = parsePasswordValue(secret)
     return { id, encryption: single, integrity: single }
   }
   const encryption = parsePasswordValue(password.encryption)

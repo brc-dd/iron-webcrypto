@@ -29,6 +29,16 @@ export type IronErrorCode =
  *
  * `ENCODE`, `DECODE`, and `UNSUPPORTED` may carry a `cause` from the codec or WebCrypto; avoid exposing `cause` to
  * untrusted clients. `INTEGRITY` never carries a `cause`.
+ *
+ * @example
+ * ```ts
+ * try {
+ *   return await sealer.unseal(ticket)
+ * } catch (error) {
+ *   if (!(error instanceof IronError)) throw error // a bug, not a bad ticket
+ *   console.warn(error.code, error.message)
+ * }
+ * ```
  */
 export class IronError extends Error {
   /** Always `'IronError'`. */
