@@ -1,5 +1,5 @@
-import { assert, assertEquals, assertMatch, assertNotEquals, assertRejects, assertStrictEquals } from '@std/assert'
-import { describe, it } from 'cross-bdd'
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
 import { IronError, type IronErrorCode } from 'iron-webcrypto'
 import { defaults, type Password, type password, seal, type SealOptions, unseal } from 'iron-webcrypto/legacy'
 import vectors from './fixtures/fe26.2.json' with { type: 'json' }
@@ -11,6 +11,7 @@ import {
   LARGE_SIZES,
   nonCanonicalBase64url,
   PASSWORD,
+  rejectsWith,
   replaceField,
   reviveHex,
   SAMPLE_VALUE,
@@ -63,7 +64,10 @@ function testRejections(cases: RejectionCase[]): void {
 }
 
 function toBase64url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
 }
 
 /** Seals the sample, mutates the first 6 fields, and re-signs with a valid HMAC. */
@@ -80,61 +84,61 @@ describe('Fe26.2 reference vectors', () => {
     it(`unseals ${vector.sealedBy} vector: ${vector.name}`, async () => {
       const clock = { localtimeOffsetMsec: vector.now === undefined ? 0 : vector.now - Date.now() }
       const options = makeOptions(clock, vector.options?.encryption, vector.options?.integrity)
-      assertEquals(await unseal(vector.ticket, reviveHex(vector.password), options), vector.value)
+      assert.deepEqual(
+        await unseal(vector.ticket, reviveHex(vector.password) as Password | password.Hash, options),
+        vector.value,
+      )
     })
   }
 })
 
 describe('defaults', () => {
   it('are deeply frozen', () => {
-    assertEquals([defaults, defaults.encryption, defaults.integrity].map(Object.isFrozen), [true, true, true])
+    assert.deepEqual([defaults, defaults.encryption, defaults.integrity].map(Object.isFrozen), [true, true, true])
   })
 })
 
 describe('legacy seal', () => {
   it('writes salts for string passwords, empty salts for buffers, and password id', async () => {
-    assertMatch(
+    assert.match(
       await seal(SAMPLE_VALUE, PASSWORD, defaults),
       /^Fe26\.2\*\*[0-9a-f]{64}\*[A-Za-z0-9_-]{22}\*[A-Za-z0-9_-]+\*\*[0-9a-f]{64}\*[A-Za-z0-9_-]{43}$/,
     )
-    assertMatch(
+    assert.match(
       await seal(SAMPLE_VALUE, KEY_BUFFER, defaults),
       /^Fe26\.2\*\*\*[A-Za-z0-9_-]{22}\*[A-Za-z0-9_-]+\*\*\*[A-Za-z0-9_-]{43}$/,
     )
-    assertMatch(sealed, /^Fe26\.2\*k1\*/)
+    assert.match(sealed, /^Fe26\.2\*k1\*/)
   })
 
   it('generates fresh salts and IV on every call', async () => {
     const other = await seal(SAMPLE_VALUE, { id: 'k1', secret: PASSWORD }, defaults)
-    for (const index of [2, 3, 6]) assertNotEquals(other.split('*')[index], sealed.split('*')[index])
+    for (const index of [2, 3, 6]) assert.notDeepEqual(other.split('*')[index], sealed.split('*')[index])
   })
 
   it('rounds saltBits up to whole bytes', async () => {
     const small = await seal(SAMPLE_VALUE, PASSWORD, makeOptions({}, { saltBits: 12 }, { saltBits: 12 }))
-    assertMatch(
-      small,
-      /^Fe26\.2\*\*[0-9a-f]{4}\*[A-Za-z0-9_-]{22}\*[A-Za-z0-9_-]+\*\*[0-9a-f]{4}\*[A-Za-z0-9_-]{43}$/,
-    )
+    assert.match(small, /^Fe26\.2\*\*[0-9a-f]{4}\*[A-Za-z0-9_-]{22}\*[A-Za-z0-9_-]+\*\*[0-9a-f]{4}\*[A-Za-z0-9_-]{43}$/)
   })
 
   it('accepts saltBits of 524,288', async () => {
     const max = await seal(SAMPLE_VALUE, PASSWORD, makeOptions({}, { saltBits: 524_288 }))
-    assertEquals(max.split('*')[2]!.length, 131_072)
+    assert.deepEqual(max.split('*')[2]!.length, 131_072)
   })
 
   it('never mutates caller key buffers', async () => {
     const buf = new Uint8Array(32).fill(5)
     const ticket = await seal(SAMPLE_VALUE, buf, defaults)
-    assertEquals(buf, new Uint8Array(32).fill(5))
-    assertEquals(await unseal(ticket, buf, defaults), SAMPLE_VALUE)
-    assertEquals(buf, new Uint8Array(32).fill(5))
+    assert.deepEqual(buf, new Uint8Array(32).fill(5))
+    assert.deepEqual(await unseal(ticket, buf, defaults), SAMPLE_VALUE)
+    assert.deepEqual(buf, new Uint8Array(32).fill(5))
   })
 
   it('computes expiration from Date.now + localtimeOffsetMsec + ttl', async () => {
     const before = Date.now()
     const ticket = await seal(SAMPLE_VALUE, PASSWORD, makeOptions({ ttl: 1000, localtimeOffsetMsec: 5000 }))
     const expiration = Number(ticket.split('*')[5])
-    assert(before + 6000 <= expiration && expiration <= Date.now() + 6000)
+    assert.ok(before + 6000 <= expiration && expiration <= Date.now() + 6000)
   })
 
   it('defaults localtimeOffsetMsec to 0 when omitted', async () => {
@@ -142,20 +146,20 @@ describe('legacy seal', () => {
     const before = Date.now()
     const ticket = await seal(SAMPLE_VALUE, PASSWORD, withoutOffset)
     const expiration = Number(ticket.split('*')[5])
-    assert(before + HOUR <= expiration && expiration <= Date.now() + HOUR)
-    assertEquals(await unseal(ticket, PASSWORD, withoutOffset), SAMPLE_VALUE)
+    assert.ok(before + HOUR <= expiration && expiration <= Date.now() + HOUR)
+    assert.deepEqual(await unseal(ticket, PASSWORD, withoutOffset), SAMPLE_VALUE)
   })
 
   it('floors fractional localtimeOffsetMsec', async () => {
     const fractional = makeOptions({ ttl: HOUR, localtimeOffsetMsec: 0.5 })
     const fracTicket = await seal(SAMPLE_VALUE, PASSWORD, fractional)
-    assertMatch(fracTicket.split('*')[5]!, /^\d+$/)
-    assertEquals(await unseal(fracTicket, PASSWORD, fractional), SAMPLE_VALUE)
+    assert.match(fracTicket.split('*')[5]!, /^\d+$/)
+    assert.deepEqual(await unseal(fracTicket, PASSWORD, fractional), SAMPLE_VALUE)
   })
 
   for (const value of [0, false, null, '']) {
     it(`round-trips falsy JSON value ${JSON.stringify(value)}`, async () => {
-      assertEquals(await unseal(await seal(value, PASSWORD, defaults), PASSWORD, defaults), value)
+      assert.deepEqual(await unseal(await seal(value, PASSWORD, defaults), PASSWORD, defaults), value)
     })
   }
 
@@ -164,7 +168,7 @@ describe('legacy seal', () => {
       const options = { ...base, encode: (v: unknown) => v as string, decode: (t: string) => t }
       for (const size of [...SMALL_SIZES, ...LARGE_SIZES]) {
         const text = 'abcdefghijklmnopqrstuvwxyz0123456789'.repeat(Math.ceil(size / 36)).slice(0, size)
-        assertEquals(await unseal(await seal(text, PASSWORD, options), PASSWORD, options), text)
+        assert.deepEqual(await unseal(await seal(text, PASSWORD, options), PASSWORD, options), text)
       }
     })
   }
@@ -172,10 +176,10 @@ describe('legacy seal', () => {
   it('ignores PBKDF2 options for key buffers and unseal-only options', async () => {
     const unused = { saltBits: 'none', iterations: null, minPasswordlength: -1 }
     const bufOpts = makeOptions({}, unused, unused)
-    assertEquals(await unseal(await seal(SAMPLE_VALUE, KEY_BUFFER, bufOpts), KEY_BUFFER, bufOpts), SAMPLE_VALUE)
+    assert.deepEqual(await unseal(await seal(SAMPLE_VALUE, KEY_BUFFER, bufOpts), KEY_BUFFER, bufOpts), SAMPLE_VALUE)
 
     const sealOpts = makeOptions({ timestampSkewSec: 'bad', decode: 5 } as unknown as SealOptions)
-    assertEquals(await unseal(await seal(SAMPLE_VALUE, PASSWORD, sealOpts), PASSWORD, defaults), SAMPLE_VALUE)
+    assert.deepEqual(await unseal(await seal(SAMPLE_VALUE, PASSWORD, sealOpts), PASSWORD, defaults), SAMPLE_VALUE)
   })
 
   const withStep = (step: object) => () => seal(SAMPLE_VALUE, PASSWORD, makeOptions({}, step, step))
@@ -329,7 +333,7 @@ describe('legacy seal', () => {
         throw thrown
       },
     })
-    assertStrictEquals((await assertIronError(seal(SAMPLE_VALUE, PASSWORD, options), 'ENCODE')).cause, thrown)
+    assert.equal((await assertIronError(seal(SAMPLE_VALUE, PASSWORD, options), 'ENCODE')).cause, thrown)
   })
 })
 
@@ -368,18 +372,21 @@ describe('legacy unseal', () => {
   for (const [label, sealPassword, unsealPassword, options = defaults] of roundTrips) {
     it(`round-trips ${label}`, async () => {
       const ticket = await seal(SAMPLE_VALUE, sealPassword, options)
-      assertEquals(await unseal(ticket, unsealPassword, options), SAMPLE_VALUE)
+      assert.deepEqual(await unseal(ticket, unsealPassword, options), SAMPLE_VALUE)
     })
   }
 
   const readableSecrets: [label: string, make: () => password.Secret][] = [
-    ['a class getter', () =>
-      new (class {
-        readonly id = 'k1'
-        get secret() {
-          return PASSWORD
-        }
-      })()],
+    [
+      'a class getter',
+      () =>
+        new (class {
+          readonly id = 'k1'
+          get secret() {
+            return PASSWORD
+          }
+        })(),
+    ],
     ['a prototype', () => Object.create({ id: 'k1', secret: PASSWORD })],
     [
       'a Proxy with has and get traps',
@@ -392,33 +399,33 @@ describe('legacy unseal', () => {
   for (const [label, make] of readableSecrets) {
     it(`seals with a secret from ${label}`, async () => {
       const ticket = await seal(SAMPLE_VALUE, make(), defaults)
-      assertMatch(ticket, /^Fe26\.2\*k1\*/)
-      assertEquals(await unseal(ticket, PASSWORD, defaults), SAMPLE_VALUE)
+      assert.match(ticket, /^Fe26\.2\*k1\*/)
+      assert.deepEqual(await unseal(ticket, PASSWORD, defaults), SAMPLE_VALUE)
     })
 
     it(`unseals with a secret from ${label} as the entry of the ticket id`, async () => {
-      assertEquals(await unseal(sealed, { k1: make() }, defaults), SAMPLE_VALUE)
+      assert.deepEqual(await unseal(sealed, { k1: make() }, defaults), SAMPLE_VALUE)
     })
 
     it(`unseals with a secret from ${label} as the default entry`, async () => {
-      assertEquals(await unseal(sealedWithoutId, { default: make() }, defaults), SAMPLE_VALUE)
+      assert.deepEqual(await unseal(sealedWithoutId, { default: make() }, defaults), SAMPLE_VALUE)
     })
   }
 
   it('uses encryption and integrity when secret is null', async () => {
     const nullSecret = { id: 'k1', secret: null, encryption: PASSWORD, integrity: PASSWORD }
-    const ticket = await seal(SAMPLE_VALUE, nullSecret as unknown as password.Specific, defaults)
-    assertEquals(await unseal(ticket, { k1: nullSecret as unknown as password.Specific }, defaults), SAMPLE_VALUE)
+    const ticket = await seal(SAMPLE_VALUE, nullSecret, defaults)
+    assert.deepEqual(await unseal(ticket, { k1: nullSecret }, defaults), SAMPLE_VALUE)
   })
 
   it('preserves leading BOM for custom decode', async () => {
-    const options = makeOptions({ encode: (v) => `\ufeff${v}`, decode: (t) => t })
-    assertEquals(await unseal(await seal('text', PASSWORD, options), PASSWORD, options), '\ufefftext')
+    const options = makeOptions({ encode: (v) => `\ufeff${String(v)}`, decode: (t) => t })
+    assert.deepEqual(await unseal(await seal('text', PASSWORD, options), PASSWORD, options), '\ufefftext')
   })
 
   it('ignores seal-only options', async () => {
     const options = makeOptions({ ttl: 'an hour', encode: 5 } as unknown as SealOptions, { saltBits: 'none' })
-    assertEquals(await unseal(sealed, PASSWORD, options), SAMPLE_VALUE)
+    assert.deepEqual(await unseal(sealed, PASSWORD, options), SAMPLE_VALUE)
   })
 
   const skewCases: [label: string, changes: Partial<SealOptions>, ok: boolean][] = [
@@ -432,7 +439,7 @@ describe('legacy unseal', () => {
     it(`${ok ? 'accepts' : 'rejects'} ticket ${label}${ok ? '' : ' with EXPIRED: Expired seal'}`, async () => {
       const ticket = await seal(SAMPLE_VALUE, PASSWORD, makeOptions({ ttl: 1000 }))
       const result = unseal(ticket, PASSWORD, makeOptions(changes))
-      if (ok) assertEquals(await result, SAMPLE_VALUE)
+      if (ok) assert.deepEqual(await result, SAMPLE_VALUE)
       else await assertIronError(result, 'EXPIRED', 'Expired seal')
     })
   }
@@ -452,7 +459,7 @@ describe('legacy unseal', () => {
     const ticket = await sealMutated((fields) => (fields[5] = String(expiration)))
     const skewMs = defaults.timestampSkewSec * 1000
     await assertIronError(unsealAt(ticket, expiration + skewMs), 'EXPIRED', 'Expired seal')
-    assertEquals(await unsealAt(ticket, expiration + skewMs - 1), SAMPLE_VALUE)
+    assert.deepEqual(await unsealAt(ticket, expiration + skewMs - 1), SAMPLE_VALUE)
   })
 
   // Sealed by iron-webcrypto 2.0.0 with aes-128-ctr and a 32-byte key buffer (which selected AES-256).
@@ -484,19 +491,34 @@ describe('legacy unseal', () => {
       'non-numeric expiration',
       'MALFORMED',
       'Invalid expiration',
-      () => unseal(replaceField(sealed, 5, () => 'abc'), PASSWORD, defaults),
+      () =>
+        unseal(
+          replaceField(sealed, 5, () => 'abc'),
+          PASSWORD,
+          defaults,
+        ),
     ],
     [
       'leading-zero expiration',
       'MALFORMED',
       'Invalid expiration',
-      () => unseal(replaceField(sealed, 5, (e) => `0${e}`), PASSWORD, defaults),
+      () =>
+        unseal(
+          replaceField(sealed, 5, (e) => `0${e}`),
+          PASSWORD,
+          defaults,
+        ),
     ],
     [
       'alphanumeric expiration',
       'MALFORMED',
       'Invalid expiration',
-      () => unseal(replaceField(sealed, 5, (e) => `${e}a`), PASSWORD, defaults),
+      () =>
+        unseal(
+          replaceField(sealed, 5, (e) => `${e}a`),
+          PASSWORD,
+          defaults,
+        ),
     ],
     [
       'array ticket',
@@ -514,13 +536,27 @@ describe('legacy unseal', () => {
       'invalid expiration before a missing password id',
       'MALFORMED',
       'Invalid expiration',
-      () => unseal(replaceField(sealed, 5, () => 'abc'), { k2: PASSWORD }, defaults),
+      () =>
+        unseal(
+          replaceField(sealed, 5, () => 'abc'),
+          { k2: PASSWORD },
+          defaults,
+        ),
     ],
     [
       'wrong prefix before an invalid expiration',
       'MALFORMED',
       'Wrong mac prefix',
-      () => unseal(replaceField(replaceField(sealed, 5, () => 'abc'), 0, () => 'Fe26.3'), PASSWORD, defaults),
+      () =>
+        unseal(
+          replaceField(
+            replaceField(sealed, 5, () => 'abc'),
+            0,
+            () => 'Fe26.3',
+          ),
+          PASSWORD,
+          defaults,
+        ),
     ],
     [
       '7 components before a wrong prefix',
@@ -561,7 +597,12 @@ describe('legacy unseal', () => {
       'Object.prototype id lookup',
       'UNRECOGNIZED',
       'Cannot find password: constructor',
-      () => unseal(replaceField(sealed, 1, () => 'constructor'), { k1: PASSWORD }, defaults),
+      () =>
+        unseal(
+          replaceField(sealed, 1, () => 'constructor'),
+          { k1: PASSWORD },
+          defaults,
+        ),
     ],
     [
       'missing default entry',
@@ -648,12 +689,17 @@ describe('legacy unseal', () => {
       'oversized encryption key buffer',
       RangeError,
       'Key buffer (password) too large',
-      () => unseal(oversizedKeyTicket, Uint8Array.from({ length: 32 }, (_, i) => i), CTR_OPTIONS),
+      () =>
+        unseal(
+          oversizedKeyTicket,
+          Uint8Array.from({ length: 32 }, (_, i) => i),
+          CTR_OPTIONS,
+        ),
     ],
   ])
 
   it('unseals a re-signed ticket', async () => {
-    assertEquals(await unseal(await sealMutated(() => {}), KEY_BUFFER, defaults), SAMPLE_VALUE)
+    assert.deepEqual(await unseal(await sealMutated(() => {}), KEY_BUFFER, defaults), SAMPLE_VALUE)
   })
 
   const undecryptable: [label: string, mutate: (fields: string[]) => void][] = [
@@ -670,7 +716,7 @@ describe('legacy unseal', () => {
     it(`rejects ${label} under a valid HMAC with INTEGRITY: Bad encrypted value`, async () => {
       const ticket = await sealMutated(mutate)
       const error = await assertIronError(unseal(ticket, KEY_BUFFER, defaults), 'INTEGRITY', 'Bad encrypted value')
-      assertStrictEquals(error.cause, undefined)
+      assert.equal(error.cause, undefined)
     })
   }
 
@@ -703,7 +749,7 @@ describe('legacy unseal', () => {
     const ticket = await seal(SAMPLE_VALUE, KEY_BUFFER, defaults)
     const salted = replaceField(ticket, 6, () => 'f1'.repeat(32))
     await assertIronError(unseal(salted, KEY_BUFFER, defaults), 'INTEGRITY', 'Bad hmac value')
-    assertEquals(await unseal(ticket, KEY_BUFFER, defaults), SAMPLE_VALUE)
+    assert.deepEqual(await unseal(ticket, KEY_BUFFER, defaults), SAMPLE_VALUE)
   })
 
   it('verifies HMAC before checking expiration', async () => {
@@ -723,28 +769,31 @@ describe('legacy unseal', () => {
       return JSON.parse(text)
     }
     const later = makeOptions({ localtimeOffsetMsec: 2 * HOUR, decode })
-    await assertRejects(() => unseal(replaceField(sealed, 4, flipFirstChar), PASSWORD, later), IronError)
-    await assertRejects(() => unseal(sealed, PASSWORD, later), IronError)
-    assertEquals(decoded, [])
-    assertEquals(await unseal(sealed, PASSWORD, makeOptions({ decode })), SAMPLE_VALUE)
-    assertEquals(decoded, [JSON.stringify(SAMPLE_VALUE)])
+    await assert.rejects(() => unseal(replaceField(sealed, 4, flipFirstChar), PASSWORD, later), IronError)
+    await assert.rejects(() => unseal(sealed, PASSWORD, later), IronError)
+    assert.deepEqual(decoded, [])
+    assert.deepEqual(await unseal(sealed, PASSWORD, makeOptions({ decode })), SAMPLE_VALUE)
+    assert.deepEqual(decoded, [JSON.stringify(SAMPLE_VALUE)])
   })
 
-  for (const [label, secret] of [['string password', PASSWORD], ['key buffer', KEY_BUFFER]] as const) {
+  for (const [label, secret] of [
+    ['string password', PASSWORD],
+    ['key buffer', KEY_BUFFER],
+  ] as const) {
     it(`rejects every single-character edit, deletion, and insertion for ${label}`, async () => {
       const genuine = await seal(SAMPLE_VALUE, secret, defaults)
       for (let i = 0; i <= genuine.length; i++) {
         const [head, tail] = [genuine.slice(0, i), genuine.slice(i + 1)]
-        const candidates = [...'AB09f-_*=. \n'].map((ch) => head + ch + tail)
+        const candidates = 'AB09f-_*=. \n'.split('').map((ch) => head + ch + tail)
         if (i < genuine.length) candidates.push(head + nonCanonicalBase64url(genuine[i]!) + tail)
         candidates.push(head + tail, `${head}A${genuine.slice(i)}`, `${head}*${genuine.slice(i)}`)
         for (const candidate of candidates) {
           if (candidate === genuine) continue
-          const error = await assertRejects(() => unseal(candidate, secret, defaults), IronError, undefined, candidate)
-          assert(['MALFORMED', 'INTEGRITY'].includes(error.code), `unexpected code ${error.code} for ${candidate}`)
+          const error = await rejectsWith(() => unseal(candidate, secret, defaults), IronError, candidate)
+          assert.ok(['MALFORMED', 'INTEGRITY'].includes(error.code), `unexpected code ${error.code} for ${candidate}`)
         }
       }
-      assertEquals(await unseal(genuine, secret, defaults), SAMPLE_VALUE)
+      assert.deepEqual(await unseal(genuine, secret, defaults), SAMPLE_VALUE)
     })
   }
 
@@ -755,7 +804,7 @@ describe('legacy unseal', () => {
       'DECODE',
       'Failed parsing sealed object JSON',
     )
-    assertEquals((error.cause as Error).message, 'Payload is not valid JSON')
+    assert.deepEqual((error.cause as Error).message, 'Payload is not valid JSON')
   })
 
   it('rejects invalid UTF-8 payload with DECODE', async () => {
@@ -777,7 +826,11 @@ describe('legacy unseal', () => {
     )
   })
 
-  for (const [label, thrown] of [['Error', new Error('decode failure')], ['null', null], ['string', 'text']] as const) {
+  for (const [label, thrown] of [
+    ['Error', new Error('decode failure')],
+    ['null', null],
+    ['string', 'text'],
+  ] as const) {
     it(`preserves ${label} thrown or rejected by decode as cause`, async () => {
       const throwing = () => {
         throw thrown
@@ -788,7 +841,7 @@ describe('legacy unseal', () => {
           'DECODE',
           'Failed parsing sealed object JSON',
         )
-        assertStrictEquals(error.cause, thrown)
+        assert.equal(error.cause, thrown)
       }
     })
   }

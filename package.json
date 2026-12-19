@@ -39,12 +39,19 @@
   },
   "scripts": {
     "build": "tsdown",
+    "check": "pnpm check:only && pnpm test",
+    "check:only": "pnpm format:check && pnpm lint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint --type-check",
-    "lint:fix": "oxlint --type-check --fix"
+    "lint:fix": "oxlint --type-check --fix",
+    "test": "node --test",
+    "test:bun": "bun test",
+    "test:deno": "deno test",
+    "test:watch": "node --test --watch"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",
     "publint": "^0.3.25",

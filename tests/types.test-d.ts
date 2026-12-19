@@ -24,7 +24,7 @@ import { ARGON2, type HASHES, PASSWORD, PBKDF2 } from './helpers.ts'
 function expectType<T>(_value: T): void {}
 
 // Keep Hash, Argon2, and legacy algorithm unions aligned.
-type Equals<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
+type Equals<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 expectType<Equals<Hash, (typeof HASHES)[number]>>(true)
 expectType<Equals<Argon2Options['name'], 'argon2d' | 'argon2i' | 'argon2id'>>(true)
 expectType<Equals<EncryptionAlgorithm, 'aes-128-ctr' | 'aes-256-cbc'>>(true)

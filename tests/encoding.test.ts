@@ -1,6 +1,6 @@
 // Direct unit tests for src/encoding.ts, including pure-JS fallback paths used on Node.js 22/24.
-import { assertEquals, assertStrictEquals, assertThrows } from '@std/assert'
-import { describe, it } from 'cross-bdd'
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
 import {
   decodeBase64url,
   decodeCanonicalBase64url,
@@ -46,25 +46,25 @@ function withoutNativeDecoder<T>(fn: () => T): T {
 describe('encodeBase64url', () => {
   for (const [label, bytes, encoded] of BASE64URL_VECTORS) {
     it(`encodes ${label} as "${encoded}" (native and fallback)`, () => {
-      assertStrictEquals(encodeBase64url(bytes), encoded)
-      assertStrictEquals(encodeBase64url(withoutNativeEncoders(bytes)), encoded)
+      assert.equal(encodeBase64url(bytes), encoded)
+      assert.equal(encodeBase64url(withoutNativeEncoders(bytes)), encoded)
     })
   }
 
   it('encodes subarrays of every length mod 3', () => {
     const src = Uint8Array.of(0, 102, 111, 111, 98, 0)
-    assertStrictEquals(encodeBase64url(src.subarray(1, 2)), 'Zg')
-    assertStrictEquals(encodeBase64url(src.subarray(1, 3)), 'Zm8')
-    assertStrictEquals(encodeBase64url(src.subarray(1, 4)), 'Zm9v')
-    assertStrictEquals(encodeBase64url(src.subarray(1, 5)), 'Zm9vYg')
+    assert.equal(encodeBase64url(src.subarray(1, 2)), 'Zg')
+    assert.equal(encodeBase64url(src.subarray(1, 3)), 'Zm8')
+    assert.equal(encodeBase64url(src.subarray(1, 4)), 'Zm9v')
+    assert.equal(encodeBase64url(src.subarray(1, 5)), 'Zm9vYg')
   })
 
   it('round-trips large buffers across 64 KiB boundaries', () => {
     for (const size of [65_534, 65_535, 65_536, 131_068, 131_069, 131_070, 131_071, 200_000]) {
       const input = countingBytes(size)
       const encoded = encodeBase64url(input)
-      assertStrictEquals(encoded.length, Math.ceil((size * 4) / 3))
-      assertEquals(decodeBase64url(encoded), input)
+      assert.equal(encoded.length, Math.ceil((size * 4) / 3))
+      assert.deepEqual(decodeBase64url(encoded), input)
     }
   })
 })
@@ -72,16 +72,25 @@ describe('encodeBase64url', () => {
 describe('decodeBase64url', () => {
   for (const [label, bytes, encoded] of BASE64URL_VECTORS) {
     it(`decodes "${encoded}" (${label}, native and fallback)`, () => {
-      assertEquals(decodeBase64url(encoded), bytes)
-      assertEquals(withoutNativeDecoder(() => decodeBase64url(encoded)), bytes)
+      assert.deepEqual(decodeBase64url(encoded), bytes)
+      assert.deepEqual(
+        withoutNativeDecoder(() => decodeBase64url(encoded)),
+        bytes,
+      )
     })
   }
 
   it('ignores non-zero trailing bits', () => {
-    assertEquals(decodeBase64url('Zh'), utf8('f'))
-    assertEquals(decodeBase64url('Zm9'), utf8('fo'))
-    assertEquals(withoutNativeDecoder(() => decodeBase64url('Zh')), utf8('f'))
-    assertEquals(withoutNativeDecoder(() => decodeBase64url('Zm9')), utf8('fo'))
+    assert.deepEqual(decodeBase64url('Zh'), utf8('f'))
+    assert.deepEqual(decodeBase64url('Zm9'), utf8('fo'))
+    assert.deepEqual(
+      withoutNativeDecoder(() => decodeBase64url('Zh')),
+      utf8('f'),
+    )
+    assert.deepEqual(
+      withoutNativeDecoder(() => decodeBase64url('Zm9')),
+      utf8('fo'),
+    )
   })
 
   const invalidCases: [label: string, input: string][] = [
@@ -98,19 +107,19 @@ describe('decodeBase64url', () => {
   ]
   for (const [label, input] of invalidCases) {
     it(`throws SyntaxError for ${label}`, () => {
-      assertThrows(() => decodeBase64url(input), SyntaxError)
-      assertThrows(() => withoutNativeDecoder(() => decodeBase64url(input)), SyntaxError)
+      assert.throws(() => decodeBase64url(input), SyntaxError)
+      assert.throws(() => withoutNativeDecoder(() => decodeBase64url(input)), SyntaxError)
     })
   }
 
   it('throws SyntaxError for invalid characters at every quartet position', () => {
-    assertEquals(decodeBase64url('Zm9vZm9v'), utf8('foofoo'))
+    assert.deepEqual(decodeBase64url('Zm9vZm9v'), utf8('foofoo'))
     // Low 7 bits of 'é' (0xe9) match 'i' (0x69), ensuring the high-bit check catches non-ASCII characters.
     for (const ch of ['.', '\x7f', 'é']) {
       for (let pos = 0; pos < 4; pos++) {
         const input = `Zm9v${'Zm9v'.slice(0, pos)}${ch}${'Zm9v'.slice(pos + 1)}`
-        assertThrows(() => decodeBase64url(input), SyntaxError)
-        assertThrows(() => withoutNativeDecoder(() => decodeBase64url(input)), SyntaxError)
+        assert.throws(() => decodeBase64url(input), SyntaxError)
+        assert.throws(() => withoutNativeDecoder(() => decodeBase64url(input)), SyntaxError)
       }
     }
   })
@@ -119,8 +128,11 @@ describe('decodeBase64url', () => {
 describe('decodeCanonicalBase64url', () => {
   for (const [label, bytes, encoded] of BASE64URL_VECTORS) {
     it(`decodes canonical "${encoded}" (${label}, native and fallback)`, () => {
-      assertEquals(decodeCanonicalBase64url(encoded), bytes)
-      assertEquals(withoutNativeDecoder(() => decodeCanonicalBase64url(encoded)), bytes)
+      assert.deepEqual(decodeCanonicalBase64url(encoded), bytes)
+      assert.deepEqual(
+        withoutNativeDecoder(() => decodeCanonicalBase64url(encoded)),
+        bytes,
+      )
     })
   }
 
@@ -137,7 +149,7 @@ describe('decodeCanonicalBase64url', () => {
   ]
   for (const [label, input] of nonCanonical) {
     it(`returns undefined for ${label}`, () => {
-      assertStrictEquals(decodeCanonicalBase64url(input), undefined)
+      assert.equal(decodeCanonicalBase64url(input), undefined)
     })
   }
 })
@@ -150,37 +162,37 @@ describe('encodeHex', () => {
   ]
   for (const [label, bytes, hex] of vectors) {
     it(`encodes ${label} in lowercase (native and fallback)`, () => {
-      assertStrictEquals(encodeHex(bytes), hex)
-      assertStrictEquals(encodeHex(withoutNativeEncoders(bytes)), hex)
+      assert.equal(encodeHex(bytes), hex)
+      assert.equal(encodeHex(withoutNativeEncoders(bytes)), hex)
     })
   }
 
   it('encodes a subarray view', () => {
-    assertStrictEquals(encodeHex(Uint8Array.of(1, 0xab, 0xcd, 2).subarray(1, 3)), 'abcd')
+    assert.equal(encodeHex(Uint8Array.of(1, 0xab, 0xcd, 2).subarray(1, 3)), 'abcd')
   })
 })
 
 describe('encodeUtf8 and decodeUtf8', () => {
   it('round-trip ASCII and multi-byte Unicode', () => {
-    assertEquals(encodeUtf8('Hello'), Uint8Array.of(72, 101, 108, 108, 111))
-    assertStrictEquals(decodeUtf8(Uint8Array.of(72, 101, 108, 108, 111)), 'Hello')
-    assertStrictEquals(decodeUtf8(encodeUtf8('a Ā 𐀀 文 🦄')), 'a Ā 𐀀 文 🦄')
+    assert.deepEqual(encodeUtf8('Hello'), Uint8Array.of(72, 101, 108, 108, 111))
+    assert.equal(decodeUtf8(Uint8Array.of(72, 101, 108, 108, 111)), 'Hello')
+    assert.equal(decodeUtf8(encodeUtf8('a Ā 𐀀 文 🦄')), 'a Ā 𐀀 文 🦄')
   })
 
   it('throw TypeError on invalid UTF-8 bytes', () => {
-    assertThrows(() => decodeUtf8(Uint8Array.of(0x48, 0xff, 0x49)), TypeError)
+    assert.throws(() => decodeUtf8(Uint8Array.of(0x48, 0xff, 0x49)), TypeError)
   })
 
   it('preserve a leading byte-order mark', () => {
-    assertStrictEquals(decodeUtf8(Uint8Array.of(0xef, 0xbb, 0xbf, 0x41)), '\ufeffA')
+    assert.equal(decodeUtf8(Uint8Array.of(0xef, 0xbb, 0xbf, 0x41)), '\ufeffA')
   })
 })
 
 describe('timingSafeEqual', () => {
   it('compares byte arrays accurately', () => {
-    assertStrictEquals(timingSafeEqual(new Uint8Array(), new Uint8Array()), true)
-    assertStrictEquals(timingSafeEqual(Uint8Array.of(1, 2, 3), Uint8Array.of(1, 2, 3)), true)
-    assertStrictEquals(timingSafeEqual(Uint8Array.of(1, 2, 3), Uint8Array.of(1, 2, 4)), false)
-    assertStrictEquals(timingSafeEqual(Uint8Array.of(1, 2), Uint8Array.of(1, 2, 3)), false)
+    assert.equal(timingSafeEqual(new Uint8Array(), new Uint8Array()), true)
+    assert.equal(timingSafeEqual(Uint8Array.of(1, 2, 3), Uint8Array.of(1, 2, 3)), true)
+    assert.equal(timingSafeEqual(Uint8Array.of(1, 2, 3), Uint8Array.of(1, 2, 4)), false)
+    assert.equal(timingSafeEqual(Uint8Array.of(1, 2), Uint8Array.of(1, 2, 3)), false)
   })
 })

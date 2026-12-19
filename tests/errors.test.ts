@@ -1,5 +1,5 @@
-import { assert, assertEquals, assertInstanceOf, assertMatch, assertRejects } from '@std/assert'
-import { describe, it } from 'cross-bdd'
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
 import { createSealer, IronError, type Key, type SealerOptions } from 'iron-webcrypto'
 import { defaults, seal, type SealOptions, unseal } from 'iron-webcrypto/legacy'
 import {
@@ -12,6 +12,7 @@ import {
   OPTIONS,
   PASSWORD,
   PBKDF2,
+  rejectsWith,
   replaceField,
   runtimeSupports,
   SAMPLE_VALUE,
@@ -91,12 +92,14 @@ const isBytes: TypePredicate = (v) => {
     return false
   }
 }
-const anyOf = (...checks: TypePredicate[]): TypePredicate => (v) => checks.some((check) => check(v))
+const anyOf =
+  (...checks: TypePredicate[]): TypePredicate =>
+  (v) =>
+    checks.some((check) => check(v))
 
 type Slot = [accepts: TypePredicate, message: RegExp, invoke: (value: unknown) => Promise<unknown>]
 
-const create = (key: object, options: object = {}) =>
-  createSealer({ ...KEY, ...key } as Key, { ...OPTIONS, ...options })
+const create = (key: object, options: object = {}) => createSealer({ ...KEY, ...key }, { ...OPTIONS, ...options })
 const withPbkdf2 = (kdf: object) => create({ kdf: { ...PBKDF2, ...kdf } })
 const withArgon2 = (kdf: object) => create({ kdf: { ...ARGON2, ...kdf } })
 const withClock = (now: unknown) => create({ id: 'k1' }, { ttl: 1000, now: () => now })
@@ -180,11 +183,7 @@ const MAIN_SLOTS: Record<string, Slot> = {
   ],
   'options.aad': [anyOf(isUndefined, isString, isBytes, isArray), AAD_RE, (aad) => create({}, { aad })],
   'options.aad[1]': [anyOf(isString, isBytes), AAD_RE, (part) => create({}, { aad: ['tenant', part] })],
-  'options.codec': [
-    isUndefined,
-    /^codec must provide encode and decode functions$/,
-    (codec) => create({}, { codec }),
-  ],
+  'options.codec': [isUndefined, /^codec must provide encode and decode functions$/, (codec) => create({}, { codec })],
   'codec.encode': [
     isFunction,
     /^codec must provide encode and decode functions$/,
@@ -311,18 +310,21 @@ const LEGACY_SLOTS: Record<string, Slot> = {
 }
 
 describe('type validation across all argument slots', () => {
-  for (const [entry, slots] of [['main', MAIN_SLOTS], ['legacy', LEGACY_SLOTS]] as const) {
+  for (const [entry, slots] of [
+    ['main', MAIN_SLOTS],
+    ['legacy', LEGACY_SLOTS],
+  ] as const) {
     for (const [slot, [accepts, message, invoke]] of Object.entries(slots)) {
       it(`throws TypeError for invalid ${entry} ${slot}`, async () => {
         let rejected = 0
         for (const [label, make] of Object.entries(SAMPLE_TYPES)) {
           if (accepts(make())) continue
-          const error = await assertRejects(() => invoke(make()), Error, undefined, label)
-          assertEquals(error.constructor, TypeError, `${label}: ${error.constructor.name}: ${error.message}`)
-          assertMatch(error.message, message, label)
+          const error = await rejectsWith(() => invoke(make()), Error, label)
+          assert.equal(error.constructor, TypeError, `${label}: ${error.constructor.name}: ${error.message}`)
+          assert.match(error.message, message, label)
           rejected++
         }
-        assert(rejected >= 7)
+        assert.ok(rejected >= 7)
       })
     }
   }
@@ -332,7 +334,7 @@ describe('type validation across all argument slots', () => {
       if (isString(make())) continue
       await assertIronError(sealer.unseal(make() as string), 'MALFORMED')
       await assertIronError(unseal(make() as string, PASSWORD, defaults), 'MALFORMED')
-      assertEquals(sealer.needsReseal(make() as string), true)
+      assert.deepEqual(sealer.needsReseal(make() as string), true)
     }
   })
 })
@@ -356,8 +358,8 @@ describe('error messages and secret redaction', () => {
   ]
   for (const [label, value, shown] of formatted) {
     it(`formats ${label} safely as ${shown}`, async () => {
-      const error = await assertRejects(() => create({}, { ttl: value }), Error)
-      assertEquals(error.message, `ttl must be a non-negative integer, got ${shown}`)
+      const error = await rejectsWith(() => create({}, { ttl: value }), Error)
+      assert.deepEqual(error.message, `ttl must be a non-negative integer, got ${shown}`)
     })
   }
 
@@ -410,7 +412,7 @@ describe('error messages and secret redaction', () => {
       if (supported) await creating
       else {
         const error = await assertIronError(creating, 'UNSUPPORTED', `Runtime does not support ${name}`)
-        assertInstanceOf(error.cause, Error)
+        assert.ok(error.cause instanceof Error)
       }
     })
   }
@@ -439,9 +441,9 @@ describe('error messages and secret redaction', () => {
   ]
   for (const [label, run] of leakChecks) {
     it(`never leaks sensitive data for ${label}`, async () => {
-      let current: unknown = await assertRejects(run, Error)
+      let current: unknown = await rejectsWith(run, Error)
       while (current instanceof Error) {
-        assert(!current.message.includes('SECRET-MARKER'), current.message)
+        assert.ok(!current.message.includes('SECRET-MARKER'), current.message)
         current = current.cause
       }
     })
@@ -451,8 +453,8 @@ describe('error messages and secret redaction', () => {
 describe('IronError shape', () => {
   it('exposes name and code as its only enumerable own properties', async () => {
     const error = await assertIronError(sealer.unseal('not-a-ticket'), 'MALFORMED')
-    assert(error instanceof IronError && !(error instanceof TypeError) && !(error instanceof RangeError))
-    assertEquals(Object.keys(error), ['name', 'code'])
+    assert.ok(error instanceof IronError && !(error instanceof TypeError) && !(error instanceof RangeError))
+    assert.deepEqual(Object.keys(error), ['name', 'code'])
   })
 })
 
@@ -499,20 +501,19 @@ describe('argument reading and snapshotting', () => {
   const makePasswords = () => ({ k1: { secret: PASSWORD }, k0: 'x'.repeat(32) })
   const makeLegacyOptions = () => ({ ...defaults, ttl: 1000, encryption: { ...defaults.encryption } })
 
-  for (
-    const [label, wrap] of [['proxies', wrapInProxies], ['getters', wrapInGetters], [
-      'frozen objects',
-      deepFreeze,
-    ]] as const
-  ) {
+  for (const [label, wrap] of [
+    ['proxies', wrapInProxies],
+    ['getters', wrapInGetters],
+    ['frozen objects', deepFreeze],
+  ] as const) {
     it(`accepts ${label} across both entries`, async () => {
       const plain = await createSealer(makeKeys(), makeOptions())
       const wrapped = await createSealer(wrap(makeKeys()), wrap(makeOptions()))
 
       const sealed = await wrapped.seal(wrap(makeValue()), wrap(makeCallOptions()))
-      assertMatch(sealed, /^Fe26\.3\*k2\*A256CBC\.HS256\*1800000001000\*/)
-      assertEquals(await plain.unseal(sealed, makeCallOptions()), SAMPLE_VALUE)
-      assertEquals(
+      assert.match(sealed, /^Fe26\.3\*k2\*A256CBC\.HS256\*1800000001000\*/)
+      assert.deepEqual(await plain.unseal(sealed, makeCallOptions()), SAMPLE_VALUE)
+      assert.deepEqual(
         await wrapped.unseal(await plain.seal(SAMPLE_VALUE, makeCallOptions()), wrap(makeCallOptions())),
         SAMPLE_VALUE,
       )
@@ -520,9 +521,9 @@ describe('argument reading and snapshotting', () => {
 
       const pw = { id: 'k1', secret: PASSWORD }
       const legacySealed = await seal(wrap(makeValue()), wrap(pw), wrap(makeLegacyOptions()))
-      assertMatch(legacySealed, /^Fe26\.2\*k1\*/)
+      assert.match(legacySealed, /^Fe26\.2\*k1\*/)
       for (const text of [legacySealed, legacyTicket]) {
-        assertEquals(await unseal(text, wrap(makePasswords()), wrap(makeLegacyOptions())), SAMPLE_VALUE)
+        assert.deepEqual(await unseal(text, wrap(makePasswords()), wrap(makeLegacyOptions())), SAMPLE_VALUE)
       }
     })
   }
@@ -543,19 +544,20 @@ describe('argument reading and snapshotting', () => {
     )
     await unseal(legacySealed, observe(makePasswords(), 'passwords'), observe(makeLegacyOptions(), 'legacyUnseal'))
 
-    assertEquals([...reads].filter(([, count]) => count > 1), [])
-    for (
-      const path of [
-        'keys.0.secret',
-        'options.aad.1',
-        'value.user',
-        'seal.aad.0',
-        'password.secret',
-        'passwords.k1',
-        'legacyUnseal.integrity.iterations',
-      ]
-    ) {
-      assertEquals(reads.get(path), 1, path)
+    assert.deepEqual(
+      [...reads].filter(([, count]) => count > 1),
+      [],
+    )
+    for (const path of [
+      'keys.0.secret',
+      'options.aad.1',
+      'value.user',
+      'seal.aad.0',
+      'password.secret',
+      'passwords.k1',
+      'legacyUnseal.integrity.iterations',
+    ]) {
+      assert.deepEqual(reads.get(path), 1, path)
     }
   })
 
@@ -585,14 +587,14 @@ describe('argument reading and snapshotting', () => {
 
     const created = await creating
     const sealed = await created.seal('text')
-    assertMatch(sealed, /^Fe26\.3\*k1\*A256GCM\*1800000001000\*/)
-    assertEquals(await created.unseal(sealed), 'decoded')
+    assert.match(sealed, /^Fe26\.3\*k1\*A256GCM\*1800000001000\*/)
+    assert.deepEqual(await created.unseal(sealed), 'decoded')
 
     const original = await createSealer(
       { id: 'k1', secret: new Uint8Array(32).fill(1), kdf: { ...PBKDF2, salt: new Uint8Array(16).fill(2) } },
       { ...OPTIONS, aad: ['tenant', new Uint8Array([3])], codec: bytesCodec, now: () => NOW },
     )
-    assertEquals(await original.unseal(sealed), utf8('text'))
+    assert.deepEqual(await original.unseal(sealed), utf8('text'))
   })
 
   it('snapshots seal and unseal arguments before the first await', async () => {
@@ -606,14 +608,14 @@ describe('argument reading and snapshotting', () => {
     aadPart.fill(9)
     options.ttl = 9000
     const sealed = await sealing
-    assertEquals(sealed.split('*')[3], '1800000005000')
+    assert.deepEqual(sealed.split('*')[3], '1800000005000')
 
     const unsealPart = new Uint8Array([1, 2, 3])
     const unsealOptions = { aad: ['request', unsealPart] }
     const unsealing = sealer.unseal(sealed, unsealOptions)
     unsealOptions.aad[0] = 'changed'
     unsealPart.fill(9)
-    assertEquals(await unsealing, { user: 42 })
+    assert.deepEqual(await unsealing, { user: 42 })
   })
 
   it('snapshots legacy seal and unseal arguments before the first await', async () => {
@@ -628,7 +630,7 @@ describe('argument reading and snapshotting', () => {
     options.ttl = 0
     options.encryption.algorithm = 'aes-128-ctr'
     const sealed = await sealing
-    assertMatch(sealed, /^Fe26\.2\*k1\*\*[A-Za-z0-9_-]+\*[A-Za-z0-9_-]+\*\d+\*\*/)
+    assert.match(sealed, /^Fe26\.2\*k1\*\*[A-Za-z0-9_-]+\*[A-Za-z0-9_-]+\*\d+\*\*/)
 
     const unsealSecret = new Uint8Array(32).fill(7)
     const unsealOptions = { ...defaults, integrity: { ...defaults.integrity } }
@@ -636,6 +638,6 @@ describe('argument reading and snapshotting', () => {
     unsealSecret.fill(9)
     unsealOptions.timestampSkewSec = -1e9
     unsealOptions.integrity.algorithm = 'sha512' as 'sha256'
-    assertEquals(await unsealing, { user: 42 })
+    assert.deepEqual(await unsealing, { user: 42 })
   })
 })

@@ -1,4 +1,4 @@
-import { assertEquals, assertInstanceOf, assertRejects } from '@std/assert'
+import assert from 'node:assert/strict'
 import {
   type Aead,
   type Algorithm,
@@ -79,7 +79,7 @@ export const ALGORITHM_CODES: Record<Algorithm, string> = {
   ...AEAD_CODES,
   ...Object.fromEntries(
     Object.entries(CIPHER_CODES).flatMap(([cipher, cipherCode]) =>
-      Object.entries(MAC_CODES).map(([mac, macCode]) => [`${cipher}+${mac}`, `${cipherCode}.${macCode}`])
+      Object.entries(MAC_CODES).map(([mac, macCode]) => [`${cipher}+${mac}`, `${cipherCode}.${macCode}`]),
     ),
   ),
 } as Record<Algorithm, string>
@@ -97,20 +97,38 @@ const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345
 const encoder = new TextEncoder()
 const probeCache = new Map<string, Promise<boolean>>()
 
+export async function rejectsWith<T extends Error>(
+  fn: () => Promise<unknown>,
+  ctor: new (...args: never[]) => T,
+  message?: string,
+): Promise<T> {
+  let caught: T | undefined
+  await assert.rejects(
+    fn,
+    (error: unknown) => {
+      assert.ok(error instanceof ctor, message)
+      caught = error
+      return true
+    },
+    message,
+  )
+  return caught!
+}
+
 export async function assertIronError(
   promise: Promise<unknown>,
   code: IronErrorCode,
   message?: string,
 ): Promise<IronError> {
-  const error = await assertRejects(() => promise, IronError)
-  assertEquals(error.code, code)
-  if (message !== undefined) assertEquals(error.message, message)
+  const error = await rejectsWith(() => promise, IronError)
+  assert.equal(error.code, code)
+  if (message !== undefined) assert.equal(error.message, message)
   return error
 }
 
 export async function assertArgError(promise: Promise<unknown>, [kind, message]: ArgErrorSpec): Promise<Error> {
-  const error = await assertRejects(() => promise, Error)
-  assertEquals([error.constructor.name, error.message], [kind.name, message])
+  const error = await rejectsWith(() => promise, Error)
+  assert.deepEqual([error.constructor.name, error.message], [kind.name, message])
   return error
 }
 
@@ -128,7 +146,10 @@ export function flipFirstChar(text: string): string {
 }
 
 export function replaceField(ticket: string, index: number, replace: (field: string) => string): string {
-  return ticket.split('*').map((field, i) => (i === index ? replace(field) : field)).join('*')
+  return ticket
+    .split('*')
+    .map((field, i) => (i === index ? replace(field) : field))
+    .join('*')
 }
 
 /** Toggles the LSB of the last base64url character to produce a non-canonical encoding when unused bits exist. */
@@ -137,15 +158,15 @@ export function nonCanonicalBase64url(field: string): string {
 }
 
 /** Recursively converts `{ hex: "..." }` fixture objects into `Uint8Array` instances. */
-export function reviveHex<T>(value: unknown): T {
-  if (typeof value !== 'object' || value === null) return value as T
-  if (Array.isArray(value)) return value.map((item) => reviveHex(item)) as T
+export function reviveHex(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value
+  if (Array.isArray(value)) return value.map((item) => reviveHex(item))
   const entries = Object.entries(value)
   if (entries.length === 1 && entries[0]?.[0] === 'hex') {
     const hex = entries[0][1] as string
-    return Uint8Array.from(hex.match(/../g) ?? [], (byte) => parseInt(byte, 16)) as T
+    return Uint8Array.from(hex.match(/../g) ?? [], (byte) => parseInt(byte, 16))
   }
-  return Object.fromEntries(entries.map(([k, v]) => [k, reviveHex(v)])) as T
+  return Object.fromEntries(entries.map(([k, v]) => [k, reviveHex(v)]))
 }
 
 /** Runs `test` when the runtime supports all primitives; otherwise asserts `createSealer` rejects with `UNSUPPORTED`. */
@@ -155,10 +176,11 @@ export async function withSealer(
   test: (sealer: Sealer) => Promise<void>,
 ): Promise<void> {
   if (await runtimeSupports(keys, options.algorithm)) {
-    return await test(await createSealer(keys, options))
+    await test(await createSealer(keys, options))
+    return
   }
   const error = await assertIronError(createSealer(keys, options), 'UNSUPPORTED')
-  assertInstanceOf(error.cause, Error)
+  assert.ok(error.cause instanceof Error)
 }
 
 export async function runtimeSupports(
@@ -176,7 +198,10 @@ export async function runtimeSupports(
 function probePrimitive(name: string): Promise<boolean> {
   let cached = probeCache.get(name)
   if (!cached) {
-    cached = runPrimitive(name).then(() => true, () => false)
+    cached = runPrimitive(name).then(
+      () => true,
+      () => false,
+    )
     probeCache.set(name, cached)
   }
   return cached
@@ -186,20 +211,25 @@ function probePrimitive(name: string): Promise<boolean> {
 async function runPrimitive(name: string): Promise<unknown> {
   const { subtle } = crypto
   const zeros = (length: number) => new Uint8Array(length)
-  const hash = name.slice(name.indexOf('-') + 1).replace(/^sha(?!3-)/, 'SHA-').toUpperCase()
+  const hash = name
+    .slice(name.indexOf('-') + 1)
+    .replace(/^sha(?!3-)/, 'SHA-')
+    .toUpperCase()
   const importKey = (algorithm: string | { name: string }, length: number, usage: KeyUsage) =>
-    subtle.importKey('raw', zeros(length), algorithm, false, [usage])
-      .catch(() => subtle.importKey('raw-secret', zeros(length), algorithm, false, [usage]))
+    subtle
+      .importKey('raw', zeros(length), algorithm, false, [usage])
+      .catch(() => subtle.importKey('raw-secret' as 'raw', zeros(length), algorithm, false, [usage]))
 
   const aes = /^aes-(\d+)-(gcm|ocb|ctr|cbc)$/.exec(name)
   if (aes || name === 'chacha20-poly1305') {
     const cipher = aes ? `AES-${aes[2]!.toUpperCase()}` : 'ChaCha20-Poly1305'
     const key = await importKey(cipher, aes ? Number(aes[1]) / 8 : 32, 'encrypt')
-    const params = cipher === 'AES-CTR'
-      ? { name: cipher, counter: zeros(16), length: 128 }
-      : cipher === 'AES-CBC'
-      ? { name: cipher, iv: zeros(16) }
-      : { name: cipher, iv: zeros(12), additionalData: utf8('Fe26.3'), tagLength: 128 }
+    const params =
+      cipher === 'AES-CTR'
+        ? { name: cipher, counter: zeros(16), length: 128 }
+        : cipher === 'AES-CBC'
+          ? { name: cipher, iv: zeros(16) }
+          : { name: cipher, iv: zeros(12), additionalData: utf8('Fe26.3'), tagLength: 128 }
     return await subtle.encrypt(params, key, zeros(1))
   }
   if (name.startsWith('hmac-')) {
