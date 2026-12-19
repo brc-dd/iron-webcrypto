@@ -4,13 +4,13 @@ const config: UserConfig = defineConfig({
   entry: ['src/index.ts', 'src/legacy.ts'],
   platform: 'neutral',
   target: 'es2024',
-  dts: true,
+  dts: { generator: 'tsrs' },
   outputOptions: {
     comments: { jsdoc: false },
   },
   publint: true,
-  attw: true,
   failOnWarn: true,
+  suppressWarnings: ['tsrs support is highly experimental'],
 })
 
 export default config

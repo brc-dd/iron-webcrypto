@@ -11,10 +11,7 @@ import { createSealer } from 'iron-webcrypto'
 
 const secret = crypto.getRandomValues(new Uint8Array(32))
 
-const sealer = await createSealer(
-  { secret, kdf: 'hkdf-sha256' },
-  { algorithm: 'aes-256-gcm', ttl: 60 * 60 * 1000 },
-)
+const sealer = await createSealer({ secret, kdf: 'hkdf-sha256' }, { algorithm: 'aes-256-gcm', ttl: 60 * 60 * 1000 })
 
 const ticket = await sealer.seal({ user: 42 })
 // 'Fe26.3**A256GCM*1797251620080*2kdPuz_7QSnA...'
@@ -337,16 +334,16 @@ Start with **`aes-256-gcm`** and **`hkdf-sha256`**. They are fast, hardware-acce
 
 Because `createSealer` probes every configured KDF and algorithm at startup, unsupported primitives fail fast with `IronError('UNSUPPORTED')`:
 
-| Runtime                  | Unsupported Primitives                                                                                                       |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| Node.js 24 & 26          | None (full support)                                                                                                          |
-| Deno 2.9                 | HKDF and PBKDF2 with SHA-3 hashes                                                                                            |
-| Bun 1.4                  | AES-OCB, KMAC, and Argon2                                                                                                    |
-| LLRT 0.10.0-beta         | AES-OCB, KMAC, Argon2, and all SHA-3 primitives                                                                              |
-| Node.js 22               | AES-OCB, ChaCha20-Poly1305, KMAC, Argon2, and all SHA-3 primitives                                                           |
-| Cloudflare Workers       | Same as Node.js 22 (PBKDF2 capped at 100,000 iterations; ChaCha20-Poly1305 available via `webcrypto_modern_algorithms` flag) |
-| Firefox 157, Safari 27.2 | Same as Node.js 22                                                                                                           |
-| Chromium 156             | 192-bit AES, AES-OCB, KMAC, Argon2, and all SHA-3 primitives                                                                 |
+| Runtime | Unsupported Primitives |
+| --- | --- |
+| Node.js 24 & 26 | None (full support) |
+| Deno 2.9 | HKDF and PBKDF2 with SHA-3 hashes |
+| Bun 1.4 | AES-OCB, KMAC, and Argon2 |
+| LLRT 0.10.0-beta | AES-OCB, KMAC, Argon2, and all SHA-3 primitives |
+| Node.js 22 | AES-OCB, ChaCha20-Poly1305, KMAC, Argon2, and all SHA-3 primitives |
+| Cloudflare Workers | Same as Node.js 22 (PBKDF2 capped at 100,000 iterations; ChaCha20-Poly1305 available via `webcrypto_modern_algorithms` flag) |
+| Firefox 157, Safari 27.2 | Same as Node.js 22 |
+| Chromium 156 | 192-bit AES, AES-OCB, KMAC, Argon2, and all SHA-3 primitives |
 
 [LLRT](https://github.com/awslabs/llrt), Cloudflare Workers, and browser support was verified in December 2026.
 

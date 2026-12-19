@@ -32,14 +32,14 @@ Example:
 Fe26.3*k1*A256CBC.HS256*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*2yO6twiUSuAEpUmdDM5dbob4Cyzxk24RwTu3PLHgqkvFgFTJ3l8gkVFD0uHmjFAFQRtJDhusKvIBMf3pI9nQRg
 ```
 
-| Index | Field          | Grammar / Constraints                                                         | Semantics                                                                        |
-| ----- | -------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| 0     | Prefix         | Literal `Fe26.3`                                                              | Protocol version identifier.                                                     |
-| 1     | `<key-id>`     | `[A-Za-z0-9_-]{0,32}`                                                         | Case-sensitive identifier of the sealing key; empty for an unnamed key.          |
-| 2     | `<alg-code>`   | `[A-Za-z0-9._-]+`                                                             | Wire code of the cipher suite (Section 3).                                       |
-| 3     | `<expiration>` | Empty, or `[1-9][0-9]{0,15}` with integer value `< 2^53` (`9007199254740992`) | Expiration timestamp in milliseconds since `1970-01-01T00:00:00Z`; empty = none. |
-| 4     | `<nonce>`      | `[A-Za-z0-9_-]{32}`                                                           | Unpadded base64url encoding of 24 random octets (192 bits; always canonical).    |
-| 5     | `<body>`       | Non-empty canonical base64url (`[A-Za-z0-9_-]+`)                              | Construction-specific encrypted and authenticated body (Section 7).              |
+| Index | Field | Grammar / Constraints | Semantics |
+| --- | --- | --- | --- |
+| 0 | Prefix | Literal `Fe26.3` | Protocol version identifier. |
+| 1 | `<key-id>` | `[A-Za-z0-9_-]{0,32}` | Case-sensitive identifier of the sealing key; empty for an unnamed key. |
+| 2 | `<alg-code>` | `[A-Za-z0-9._-]+` | Wire code of the cipher suite (Section 3). |
+| 3 | `<expiration>` | Empty, or `[1-9][0-9]{0,15}` with integer value `< 2^53` (`9007199254740992`) | Expiration timestamp in milliseconds since `1970-01-01T00:00:00Z`; empty = none. |
+| 4 | `<nonce>` | `[A-Za-z0-9_-]{32}` | Unpadded base64url encoding of 24 random octets (192 bits; always canonical). |
+| 5 | `<body>` | Non-empty canonical base64url (`[A-Za-z0-9_-]+`) | Construction-specific encrypted and authenticated body (Section 7). |
 
 - The **header** is the exact substring preceding the final `*` (fields 0 through 4 with their delimiters).
 - Every valid `Fe26.3` ticket uses exclusively the character set `[A-Za-z0-9._*-]`.
@@ -97,11 +97,11 @@ A key configuration comprises an optional `<key-id>`, a secret byte string `S` (
 
 The KDF derives a **master key** `MK` and selects the hash `H_ticket` used for per-ticket HKDF (Section 6). Permitted hash identifiers are `sha256`, `sha384`, `sha512`, `sha3-256`, `sha3-384`, and `sha3-512`.
 
-| KDF Configuration                                                                                                                                                                         | Master Key `MK`                                                                                                                                | Ticket HKDF Hash |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `hkdf-<hash>`                                                                                                                                                                             | `MK = S`                                                                                                                                       | `<hash>`         |
-| `pbkdf2-<hash>` with `salt` (`len >= 1`), `iterations` (`1..2^32 - 1`), ticket HKDF `hkdf-<h2>`                                                                                           | `MK = PBKDF2-HMAC-<hash>(password = S, salt, iterations, dkLen = 32)` (RFC 8018 §5.2)                                                          | `<h2>`           |
-| `argon2d` / `argon2i` / `argon2id` with `salt` (`len >= 8`), `memory` (`8 * parallelism..2^32 - 1` KiB), `passes` (`1..2^32 - 1`), `parallelism` (`1..2^24 - 1`), ticket HKDF `hkdf-<h2>` | `MK = Argon2(variant, version = 0x13, P = S, S = salt, m = memory, t = passes, p = parallelism, K = empty, X = empty, T = 32)` (RFC 9106 §3.1) | `<h2>`           |
+| KDF Configuration | Master Key `MK` | Ticket HKDF Hash |
+| --- | --- | --- |
+| `hkdf-<hash>` | `MK = S` | `<hash>` |
+| `pbkdf2-<hash>` with `salt` (`len >= 1`), `iterations` (`1..2^32 - 1`), ticket HKDF `hkdf-<h2>` | `MK = PBKDF2-HMAC-<hash>(password = S, salt, iterations, dkLen = 32)` (RFC 8018 §5.2) | `<h2>` |
+| `argon2d` / `argon2i` / `argon2id` with `salt` (`len >= 8`), `memory` (`8 * parallelism..2^32 - 1` KiB), `passes` (`1..2^32 - 1`), `parallelism` (`1..2^24 - 1`), ticket HKDF `hkdf-<h2>` | `MK = Argon2(variant, version = 0x13, P = S, S = salt, m = memory, t = passes, p = parallelism, K = empty, X = empty, T = 32)` (RFC 9106 §3.1) | `<h2>` |
 
 A 32-octet `MK` produced by PBKDF2 or Argon2 is cryptographically equivalent to configuring `MK` directly with `hkdf-<h2>`.
 
@@ -126,9 +126,9 @@ OKM  = HKDF(H_ticket, IKM = MK, salt = nonce, info = info, L)
 
 `info` always uses `SHA-256` (32 octets) regardless of `H_ticket`, ensuring bounded `info` length across cryptographic libraries that restrict HKDF `info` size.
 
-| Construction     | Total Length `L`                    | Key Material Partition (in byte order)                                          |
-| ---------------- | ----------------------------------- | ------------------------------------------------------------------------------- |
-| AEAD             | `key_len + 12 + 32`                 | `key` (`key_len`) \|\| `iv` (`12`) \|\| `check` (`32`)                          |
+| Construction | Total Length `L` | Key Material Partition (in byte order) |
+| --- | --- | --- |
+| AEAD | `key_len + 12 + 32` | `key` (`key_len`) \|\| `iv` (`12`) \|\| `check` (`32`) |
 | Encrypt-then-MAC | `cipher_key_len + mac_key_len + 16` | `cipher_key` (`cipher_key_len`) \|\| `mac_key` (`mac_key_len`) \|\| `iv` (`16`) |
 
 ## 7. Sealing Procedure (`Fe26.3`)
@@ -163,15 +163,15 @@ Inputs: candidate `ticket`, configured suites, configured keys, external AAD par
 
 Verification steps MUST execute in the following strict precedence order; the first failure terminates processing:
 
-| Step | Verification                                                                                                          | Error Code     |
-| ---- | --------------------------------------------------------------------------------------------------------------------- | -------------- |
-| 1    | `ticket` is a character string, `len(ticket) <= max_length`, matches Section 2 grammar, and `int(expiration) < 2^53`. | `MALFORMED`    |
-| 2    | `<body>` decodes as canonical base64url.                                                                              | `MALFORMED`    |
-| 3    | `<alg-code>` matches a configured suite.                                                                              | `UNRECOGNIZED` |
-| 4    | `<key-id>` matches a configured key.                                                                                  | `UNRECOGNIZED` |
-| 5    | Decode 24-octet `nonce`, build `AD`, derive `OKM`, authenticate and decrypt `body` (below).                           | `INTEGRITY`    |
-| 6    | If `<expiration>` is non-empty, verify `int(expiration) > now - clock_tolerance`.                                     | `EXPIRED`      |
-| 7    | Decode payload octets `M` according to application/codec semantics (Section 9).                                       | `DECODE`       |
+| Step | Verification | Error Code |
+| --- | --- | --- |
+| 1 | `ticket` is a character string, `len(ticket) <= max_length`, matches Section 2 grammar, and `int(expiration) < 2^53`. | `MALFORMED` |
+| 2 | `<body>` decodes as canonical base64url. | `MALFORMED` |
+| 3 | `<alg-code>` matches a configured suite. | `UNRECOGNIZED` |
+| 4 | `<key-id>` matches a configured key. | `UNRECOGNIZED` |
+| 5 | Decode 24-octet `nonce`, build `AD`, derive `OKM`, authenticate and decrypt `body` (below). | `INTEGRITY` |
+| 6 | If `<expiration>` is non-empty, verify `int(expiration) > now - clock_tolerance`. | `EXPIRED` |
+| 7 | Decode payload octets `M` according to application/codec semantics (Section 9). | `DECODE` |
 
 Step 5 construction requirements:
 

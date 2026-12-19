@@ -183,6 +183,7 @@ export async function seal(
   try {
     if (typeof id !== 'string' || !LEGACY_ID_RE.test(id)) throw argError(typeof id === 'string', 'Invalid password id')
 
+    // oxlint-disable-next-line typescript/no-useless-default-assignment -- JS callers may pass undefined
     const { ttl = 0, localtimeOffsetMsec, encode = stringifyStrict } = options
     assertInt(ttl, 0, Number.MAX_SAFE_INTEGER, 'Bad options: ttl')
     const now = readClock(localtimeOffsetMsec)

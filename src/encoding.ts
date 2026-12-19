@@ -8,9 +8,8 @@ const utf8Decoder = /* @__PURE__ */ new TextDecoder('utf-8', { fatal: true, igno
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const B64_CODES = /* @__PURE__ */ Uint8Array.from(B64_ALPHABET, (ch) => ch.charCodeAt(0))
 // Characters outside the alphabet map to -1 (stored as 255), detected via bit 6/7 in decodeBase64url.
-const B64_VALUES = /* @__PURE__ */ Uint8Array.from(
-  { length: 128 },
-  (_, code) => B64_ALPHABET.indexOf(String.fromCharCode(code)),
+const B64_VALUES = /* @__PURE__ */ Uint8Array.from({ length: 128 }, (_, code) =>
+  B64_ALPHABET.indexOf(String.fromCharCode(code)),
 )
 const HEX_TABLE = /* @__PURE__ */ Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, '0'))
 

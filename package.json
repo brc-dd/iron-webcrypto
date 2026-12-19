@@ -39,13 +39,17 @@
   },
   "scripts": {
     "build": "tsdown",
-    "type": "tsc --noEmit"
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --type-check",
+    "lint:fix": "oxlint --type-check --fix"
   },
   "devDependencies": {
-    "@arethetypeswrong/core": "^0.18.5",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
     "publint": "^0.3.25",
     "tsdown": "^0.23.10",
-    "typescript": "^7.1.2"
+    "tsrs": "^7.1.0"
   },
   "devEngines": {
     "packageManager": {

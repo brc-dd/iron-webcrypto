@@ -101,7 +101,7 @@ export interface Sealer {
    * Rejects with {@link IronError} (`ENCODE` or `UNSUPPORTED`), or with `TypeError`/`RangeError` for invalid options,
    * invalid clock output, or expiration `>= 2^53`.
    */
-  seal(value: unknown, options?: SealOptions): Promise<string>
+  readonly seal: (value: unknown, options?: SealOptions) => Promise<string>
   /**
    * Authenticates, checks expiration, and decodes `ticket`.
    *
@@ -116,14 +116,14 @@ export interface Sealer {
    *
    * Rejects with `TypeError`/`RangeError` only for invalid `options` or clock output, never for ticket input.
    */
-  unseal(ticket: string, options?: UnsealOptions): Promise<unknown>
+  readonly unseal: (ticket: string, options?: UnsealOptions) => Promise<unknown>
   /**
    * Returns `true` if `ticket` was not sealed with the primary key and primary algorithm.
    *
    * Performs a prefix check only and does not authenticate `ticket`; call it only on tickets that already unsealed.
    * Never throws.
    */
-  needsReseal(ticket: string): boolean
+  readonly needsReseal: (ticket: string) => boolean
 }
 
 type TicketFields = [prefix: string, keyId: string, code: string, expiration: string, nonce: string, body: string]
