@@ -1,8 +1,0 @@
-{
-  "deno.enable": true,
-  "[json]": { "editor.defaultFormatter": "denoland.vscode-deno" },
-  "[jsonc]": { "editor.defaultFormatter": "denoland.vscode-deno" },
-  "[markdown]": { "editor.defaultFormatter": "denoland.vscode-deno" },
-  "[typescript]": { "editor.defaultFormatter": "denoland.vscode-deno" },
-  "[yaml]": { "editor.defaultFormatter": "denoland.vscode-deno" }
-}

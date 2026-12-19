@@ -153,7 +153,8 @@ export async function probeSuite(suite: Suite): Promise<void> {
 /** Imports non-extractable raw key material with a single usage. */
 export function importRawKey(algorithm: string | { name: string }, bytes: Bytes, usage: KeyUsage): Promise<CryptoKey> {
   const name = typeof algorithm === 'string' ? algorithm : algorithm.name
-  const format = RAW_SECRET_ALGORITHMS.has(name) ? 'raw-secret' : 'raw'
+  // Modern WebCrypto uses `'raw-secret'` for Argon2/KMAC/OCB/ChaCha20; lib.dom.d.ts still types only `'raw'`.
+  const format = (RAW_SECRET_ALGORITHMS.has(name) ? 'raw-secret' : 'raw') as 'raw'
   return crypto.subtle.importKey(format, bytes, algorithm, false, [usage])
 }
 
