@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+
 import { createSealer, IronError, type Key, type SealerOptions } from 'iron-webcrypto'
 import { defaults, seal, type SealOptions, unseal } from 'iron-webcrypto/legacy'
+
 import {
   ARGON2,
   assertIronError,

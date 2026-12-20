@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+
 import { IronError, type IronErrorCode } from 'iron-webcrypto'
 import { defaults, type Password, type password, seal, type SealOptions, unseal } from 'iron-webcrypto/legacy'
+
 import vectors from './fixtures/fe26.2.json' with { type: 'json' }
 import {
   type ArgErrorSpec,

@@ -4,5 +4,9 @@
   "semi": false,
   "singleQuote": true,
   "quoteProps": "preserve",
-  "proseWrap": "never"
+  "objectWrap": "collapse",
+  "proseWrap": "never",
+  "sortImports": true,
+  "sortPackageJson": { "sortScripts": true },
+  "overrides": [{ "files": ["*.md"], "options": { "printWidth": 88 } }]
 }

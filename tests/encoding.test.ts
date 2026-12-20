@@ -1,6 +1,7 @@
 // Direct unit tests for src/encoding.ts, including pure-JS fallback paths used on Node.js 22/24.
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+
 import {
   decodeBase64url,
   decodeCanonicalBase64url,

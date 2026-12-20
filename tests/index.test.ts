@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+
 import {
   createSealer,
   IronError,
@@ -10,6 +11,7 @@ import {
   type SealOptions,
   type UnsealOptions,
 } from 'iron-webcrypto'
+
 import {
   type ArgErrorSpec,
   ARGON2,
@@ -122,11 +124,7 @@ describe('createSealer', () => {
   it('ignores unknown properties and treats undefined options as omitted', async () => {
     const withExtras = await createSealer(
       { ...K1, label: 'main' } as Key,
-      {
-        algorithm: 'aes-256-gcm',
-        now: () => NOW,
-        purpose: 'session',
-      } as SealerOptions,
+      { algorithm: 'aes-256-gcm', now: () => NOW, purpose: 'session' } as SealerOptions,
     )
     assert.deepEqual(await withExtras.unseal(ticket, { tenant: 'acme' } as UnsealOptions), SAMPLE_VALUE)
 

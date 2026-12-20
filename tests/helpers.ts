@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+
 import {
   type Aead,
   type Algorithm,
@@ -88,10 +89,7 @@ export const ALGORITHMS = Object.keys(ALGORITHM_CODES) as Algorithm[]
 export const AEAD_ALGORITHMS = Object.keys(AEAD_CODES) as Aead[]
 
 /** Pass-through byte codec for binary payload tests. */
-export const bytesCodec: Codec = {
-  encode: (value) => value as Uint8Array,
-  decode: (payload) => payload,
-}
+export const bytesCodec: Codec = { encode: (value) => value as Uint8Array, decode: (payload) => payload }
 
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const encoder = new TextEncoder()

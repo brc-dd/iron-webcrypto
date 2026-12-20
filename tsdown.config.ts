@@ -5,9 +5,7 @@ const config: UserConfig = defineConfig({
   platform: 'neutral',
   target: 'es2024',
   dts: { generator: 'tsrs' },
-  outputOptions: {
-    comments: { jsdoc: false },
-  },
+  outputOptions: { comments: { jsdoc: false } },
   publint: true,
   failOnWarn: true,
   suppressWarnings: ['tsrs support is highly experimental'],

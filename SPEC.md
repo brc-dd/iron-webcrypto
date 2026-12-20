@@ -54,39 +54,39 @@ Fe26.3*k1*A256CBC.HS256*1767229200000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*2yO6twiUS
 
 All AEAD suites use a 12-octet IV (nonce) and a 16-octet (128-bit) authentication tag.
 
-| Name                | Wire Code | Primitive                     | Key Length | IV Length | Tag Length |
-| ------------------- | --------- | ----------------------------- | ---------- | --------- | ---------- |
-| `aes-128-gcm`       | `A128GCM` | AES-128-GCM (NIST SP 800-38D) | 16 octets  | 12 octets | 16 octets  |
-| `aes-192-gcm`       | `A192GCM` | AES-192-GCM (NIST SP 800-38D) | 24 octets  | 12 octets | 16 octets  |
-| `aes-256-gcm`       | `A256GCM` | AES-256-GCM (NIST SP 800-38D) | 32 octets  | 12 octets | 16 octets  |
-| `aes-128-ocb`       | `A128OCB` | AES-128-OCB (RFC 7253)        | 16 octets  | 12 octets | 16 octets  |
-| `aes-192-ocb`       | `A192OCB` | AES-192-OCB (RFC 7253)        | 24 octets  | 12 octets | 16 octets  |
-| `aes-256-ocb`       | `A256OCB` | AES-256-OCB (RFC 7253)        | 32 octets  | 12 octets | 16 octets  |
-| `chacha20-poly1305` | `C20P`    | ChaCha20-Poly1305 (RFC 8439)  | 32 octets  | 12 octets | 16 octets  |
+| Name | Wire Code | Primitive | Key Length | IV Length | Tag Length |
+| --- | --- | --- | --- | --- | --- |
+| `aes-128-gcm` | `A128GCM` | AES-128-GCM (NIST SP 800-38D) | 16 octets | 12 octets | 16 octets |
+| `aes-192-gcm` | `A192GCM` | AES-192-GCM (NIST SP 800-38D) | 24 octets | 12 octets | 16 octets |
+| `aes-256-gcm` | `A256GCM` | AES-256-GCM (NIST SP 800-38D) | 32 octets | 12 octets | 16 octets |
+| `aes-128-ocb` | `A128OCB` | AES-128-OCB (RFC 7253) | 16 octets | 12 octets | 16 octets |
+| `aes-192-ocb` | `A192OCB` | AES-192-OCB (RFC 7253) | 24 octets | 12 octets | 16 octets |
+| `aes-256-ocb` | `A256OCB` | AES-256-OCB (RFC 7253) | 32 octets | 12 octets | 16 octets |
+| `chacha20-poly1305` | `C20P` | ChaCha20-Poly1305 (RFC 8439) | 32 octets | 12 octets | 16 octets |
 
 ### 3.2 Encrypt-then-MAC Ciphers and MACs
 
 An Encrypt-then-MAC suite is named `<cipher>+<mac>` and encoded on the wire as `<cipher-code>.<mac-code>` (for example, `aes-256-cbc+hmac-sha256` maps to `A256CBC.HS256`).
 
-| Cipher        | Wire Code | Primitive                                          | Key Length | IV Length |
-| ------------- | --------- | -------------------------------------------------- | ---------- | --------- |
-| `aes-128-ctr` | `A128CTR` | AES-128-CTR (NIST SP 800-38A, 128-bit counter)     | 16 octets  | 16 octets |
-| `aes-192-ctr` | `A192CTR` | AES-192-CTR (NIST SP 800-38A, 128-bit counter)     | 24 octets  | 16 octets |
-| `aes-256-ctr` | `A256CTR` | AES-256-CTR (NIST SP 800-38A, 128-bit counter)     | 32 octets  | 16 octets |
-| `aes-128-cbc` | `A128CBC` | AES-128-CBC with PKCS #7 padding (NIST SP 800-38A) | 16 octets  | 16 octets |
-| `aes-192-cbc` | `A192CBC` | AES-192-CBC with PKCS #7 padding (NIST SP 800-38A) | 24 octets  | 16 octets |
-| `aes-256-cbc` | `A256CBC` | AES-256-CBC with PKCS #7 padding (NIST SP 800-38A) | 32 octets  | 16 octets |
+| Cipher | Wire Code | Primitive | Key Length | IV Length |
+| --- | --- | --- | --- | --- |
+| `aes-128-ctr` | `A128CTR` | AES-128-CTR (NIST SP 800-38A, 128-bit counter) | 16 octets | 16 octets |
+| `aes-192-ctr` | `A192CTR` | AES-192-CTR (NIST SP 800-38A, 128-bit counter) | 24 octets | 16 octets |
+| `aes-256-ctr` | `A256CTR` | AES-256-CTR (NIST SP 800-38A, 128-bit counter) | 32 octets | 16 octets |
+| `aes-128-cbc` | `A128CBC` | AES-128-CBC with PKCS #7 padding (NIST SP 800-38A) | 16 octets | 16 octets |
+| `aes-192-cbc` | `A192CBC` | AES-192-CBC with PKCS #7 padding (NIST SP 800-38A) | 24 octets | 16 octets |
+| `aes-256-cbc` | `A256CBC` | AES-256-CBC with PKCS #7 padding (NIST SP 800-38A) | 32 octets | 16 octets |
 
-| MAC             | Wire Code | Primitive                                                  | Key Length | Tag Length |
-| --------------- | --------- | ---------------------------------------------------------- | ---------- | ---------- |
-| `hmac-sha256`   | `HS256`   | HMAC-SHA-256 (FIPS 198-1, FIPS 180-4)                      | 32 octets  | 32 octets  |
-| `hmac-sha384`   | `HS384`   | HMAC-SHA-384 (FIPS 198-1, FIPS 180-4)                      | 48 octets  | 48 octets  |
-| `hmac-sha512`   | `HS512`   | HMAC-SHA-512 (FIPS 198-1, FIPS 180-4)                      | 64 octets  | 64 octets  |
-| `hmac-sha3-256` | `HS3-256` | HMAC-SHA3-256 (FIPS 198-1, FIPS 202)                       | 32 octets  | 32 octets  |
-| `hmac-sha3-384` | `HS3-384` | HMAC-SHA3-384 (FIPS 198-1, FIPS 202)                       | 48 octets  | 48 octets  |
-| `hmac-sha3-512` | `HS3-512` | HMAC-SHA3-512 (FIPS 198-1, FIPS 202)                       | 64 octets  | 64 octets  |
-| `kmac128`       | `K128`    | KMAC128 (NIST SP 800-185, `L = 256`, `S = UTF8("Fe26.3")`) | 32 octets  | 32 octets  |
-| `kmac256`       | `K256`    | KMAC256 (NIST SP 800-185, `L = 256`, `S = UTF8("Fe26.3")`) | 32 octets  | 32 octets  |
+| MAC | Wire Code | Primitive | Key Length | Tag Length |
+| --- | --- | --- | --- | --- |
+| `hmac-sha256` | `HS256` | HMAC-SHA-256 (FIPS 198-1, FIPS 180-4) | 32 octets | 32 octets |
+| `hmac-sha384` | `HS384` | HMAC-SHA-384 (FIPS 198-1, FIPS 180-4) | 48 octets | 48 octets |
+| `hmac-sha512` | `HS512` | HMAC-SHA-512 (FIPS 198-1, FIPS 180-4) | 64 octets | 64 octets |
+| `hmac-sha3-256` | `HS3-256` | HMAC-SHA3-256 (FIPS 198-1, FIPS 202) | 32 octets | 32 octets |
+| `hmac-sha3-384` | `HS3-384` | HMAC-SHA3-384 (FIPS 198-1, FIPS 202) | 48 octets | 48 octets |
+| `hmac-sha3-512` | `HS3-512` | HMAC-SHA3-512 (FIPS 198-1, FIPS 202) | 64 octets | 64 octets |
+| `kmac128` | `K128` | KMAC128 (NIST SP 800-185, `L = 256`, `S = UTF8("Fe26.3")`) | 32 octets | 32 octets |
+| `kmac256` | `K256` | KMAC256 (NIST SP 800-185, `L = 256`, `S = UTF8("Fe26.3")`) | 32 octets | 32 octets |
 
 - In AES-CTR, the 16-octet IV initializes the full 128-bit big-endian counter block, which increments modulo `2^128` per block.
 - KMAC MUST use fixed-output KMAC128/KMAC256 (not KMACXOF) with 256-bit output (`L = 256`) and customization string `UTF8("Fe26.3")`.
@@ -193,16 +193,16 @@ Step 5 construction requirements:
 Fe26.2*<id>*<enc-salt>*<iv>*<ciphertext>*<expiration>*<mac-salt>*<hmac>
 ```
 
-| Index | Field          | Form                                                                                      |
-| ----- | -------------- | ----------------------------------------------------------------------------------------- |
-| 0     | Prefix         | Literal `Fe26.2`                                                                          |
-| 1     | `<id>`         | Sealed as `[A-Za-z0-9_]*`; unsealing accepts any string without `*`.                      |
-| 2     | `<enc-salt>`   | Lowercase hex random octets (default 256 bits) for text passwords; empty for key buffers. |
-| 3     | `<iv>`         | Unpadded base64url of 16 random octets.                                                   |
-| 4     | `<ciphertext>` | Unpadded base64url of encrypted payload.                                                  |
-| 5     | `<expiration>` | Empty, or `[1-9][0-9]*` (Unix epoch milliseconds).                                        |
-| 6     | `<mac-salt>`   | Lowercase hex random octets (default 256 bits) for text passwords; empty for key buffers. |
-| 7     | `<hmac>`       | Canonical unpadded base64url of 32-octet HMAC-SHA-256 tag.                                |
+| Index | Field | Form |
+| --- | --- | --- |
+| 0 | Prefix | Literal `Fe26.2` |
+| 1 | `<id>` | Sealed as `[A-Za-z0-9_]*`; unsealing accepts any string without `*`. |
+| 2 | `<enc-salt>` | Lowercase hex random octets (default 256 bits) for text passwords; empty for key buffers. |
+| 3 | `<iv>` | Unpadded base64url of 16 random octets. |
+| 4 | `<ciphertext>` | Unpadded base64url of encrypted payload. |
+| 5 | `<expiration>` | Empty, or `[1-9][0-9]*` (Unix epoch milliseconds). |
+| 6 | `<mac-salt>` | Lowercase hex random octets (default 256 bits) for text passwords; empty for key buffers. |
+| 7 | `<hmac>` | Canonical unpadded base64url of 32-octet HMAC-SHA-256 tag. |
 
 ### 10.1 Cryptography (`Fe26.2`)
 

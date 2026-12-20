@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+
 import { type Algorithm, createSealer, json, type Key, type SealerOptions } from 'iron-webcrypto'
+
 import vectors from './fixtures/fe26.3.json' with { type: 'json' }
 import {
   AEAD_ALGORITHMS,

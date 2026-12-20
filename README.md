@@ -11,7 +11,10 @@ import { createSealer } from 'iron-webcrypto'
 
 const secret = crypto.getRandomValues(new Uint8Array(32))
 
-const sealer = await createSealer({ secret, kdf: 'hkdf-sha256' }, { algorithm: 'aes-256-gcm', ttl: 60 * 60 * 1000 })
+const sealer = await createSealer(
+  { secret, kdf: 'hkdf-sha256' },
+  { algorithm: 'aes-256-gcm', ttl: 60 * 60 * 1000 },
+)
 
 const ticket = await sealer.seal({ user: 42 })
 // 'Fe26.3**A256GCM*1797251620080*2kdPuz_7QSnA...'
@@ -270,8 +273,19 @@ Avoid running PBKDF2 or Argon2 on cold starts (some platforms also cap PBKDF2 it
 
 ```ts
 const encoder = new TextEncoder()
-const base = await crypto.subtle.importKey('raw', encoder.encode(passphrase), 'PBKDF2', false, ['deriveBits'])
-const params = { name: 'PBKDF2', hash: 'SHA-256', salt: encoder.encode(salt), iterations: 600_000 }
+const base = await crypto.subtle.importKey(
+  'raw',
+  encoder.encode(passphrase),
+  'PBKDF2',
+  false,
+  ['deriveBits'],
+)
+const params = {
+  name: 'PBKDF2',
+  hash: 'SHA-256',
+  salt: encoder.encode(salt),
+  iterations: 600_000,
+}
 const bytes = new Uint8Array(await crypto.subtle.deriveBits(params, base, 256))
 
 console.log(btoa(String.fromCharCode(...bytes))) // store as SESSION_SECRET
@@ -290,15 +304,15 @@ The pre-derived key produces and unseals the exact same tickets as the original 
 
 Invalid caller arguments reject with standard `TypeError` or `RangeError` (indicating a bug in your code). Every operational failure rejects with an `IronError` carrying a `code`:
 
-| Code           | Meaning                                                                         |
-| -------------- | ------------------------------------------------------------------------------- |
-| `MALFORMED`    | Input is not a valid ticket, is non-canonical, or exceeds `maxLength`.          |
-| `UNRECOGNIZED` | Ticket references a key ID or algorithm not configured on the sealer.           |
-| `INTEGRITY`    | Authentication failed (tampered ticket, wrong secret/KDF/AAD, or crypto error). |
-| `EXPIRED`      | Authentic ticket whose expiration plus `clockTolerance` has passed.             |
-| `DECODE`       | Authentic, unexpired ticket whose payload failed codec decoding.                |
-| `ENCODE`       | Payload failed codec encoding or the sealed ticket would exceed `maxLength`.    |
-| `UNSUPPORTED`  | WebCrypto is missing or does not support a configured algorithm or KDF.         |
+| Code | Meaning |
+| --- | --- |
+| `MALFORMED` | Input is not a valid ticket, is non-canonical, or exceeds `maxLength`. |
+| `UNRECOGNIZED` | Ticket references a key ID or algorithm not configured on the sealer. |
+| `INTEGRITY` | Authentication failed (tampered ticket, wrong secret/KDF/AAD, or crypto error). |
+| `EXPIRED` | Authentic ticket whose expiration plus `clockTolerance` has passed. |
+| `DECODE` | Authentic, unexpired ticket whose payload failed codec decoding. |
+| `ENCODE` | Payload failed codec encoding or the sealed ticket would exceed `maxLength`. |
+| `UNSUPPORTED` | WebCrypto is missing or does not support a configured algorithm or KDF. |
 
 Always match on `error.code` rather than `error.message` (main-entry messages are for diagnostics and may change between releases):
 

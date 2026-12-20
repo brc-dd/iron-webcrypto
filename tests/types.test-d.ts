@@ -19,6 +19,7 @@ import {
   type SealOptions as LegacyOptions,
   type unseal,
 } from 'iron-webcrypto/legacy'
+
 import { ARGON2, type HASHES, PASSWORD, PBKDF2 } from './helpers.ts'
 
 function expectType<T>(_value: T): void {}
