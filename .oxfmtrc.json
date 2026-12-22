@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 120,
+  "semi": false,
+  "singleQuote": true,
+  "quoteProps": "preserve",
+  "objectWrap": "collapse",
+  "proseWrap": "never",
+  "sortImports": true,
+  "sortPackageJson": { "sortScripts": true },
+  "overrides": [{ "files": ["*.md"], "options": { "printWidth": 88 } }]
+}

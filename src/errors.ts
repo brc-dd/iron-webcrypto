@@ -12,14 +12,7 @@
  * - `ENCODE`: Payload encoding failed or the resulting ticket exceeds `maxLength`.
  * - `UNSUPPORTED`: WebCrypto is unavailable or does not support a requested algorithm or KDF.
  */
-export type IronErrorCode =
-  | 'MALFORMED'
-  | 'INTEGRITY'
-  | 'EXPIRED'
-  | 'UNRECOGNIZED'
-  | 'DECODE'
-  | 'ENCODE'
-  | 'UNSUPPORTED'
+export type IronErrorCode = 'MALFORMED' | 'INTEGRITY' | 'EXPIRED' | 'UNRECOGNIZED' | 'DECODE' | 'ENCODE' | 'UNSUPPORTED'
 
 /**
  * Operational error thrown by `iron-webcrypto` and `iron-webcrypto/legacy`.

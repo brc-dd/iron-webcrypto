@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "jsdoc"],
+  "categories": { "correctness": "error", "suspicious": "error" },
+  "rules": { "typescript/no-unsafe-type-assertion": "off" },
+  "overrides": [
+    {
+      "files": ["tests/**"],
+      "rules": {
+        "eslint/no-sparse-arrays": "off",
+        "unicorn/consistent-function-scoping": "off",
+        "typescript/no-floating-promises": [
+          "error",
+          { "allowForKnownSafeCalls": [{ "from": "package", "name": ["describe", "it"], "package": "node:test" }] }
+        ]
+      }
+    },
+    { "files": ["tests/*.test-d.ts"], "rules": { "typescript/no-unnecessary-type-parameters": "off" } }
+  ],
+  "options": { "typeAware": true, "denyWarnings": true, "reportUnusedDisableDirectives": "deny" }
+}

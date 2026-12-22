@@ -1,5 +1,6 @@
-import { assert, assertEquals, assertInstanceOf, assertMatch, assertNotEquals, assertRejects } from '@std/assert'
-import { describe, it } from 'cross-bdd'
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+
 import {
   createSealer,
   IronError,
@@ -10,6 +11,7 @@ import {
   type SealOptions,
   type UnsealOptions,
 } from 'iron-webcrypto'
+
 import {
   type ArgErrorSpec,
   ARGON2,
@@ -21,6 +23,7 @@ import {
   nonCanonicalBase64url,
   NOW,
   OPTIONS,
+  rejectsWith,
   replaceField,
   runtimeSupports,
   SAMPLE_VALUE,
@@ -114,35 +117,37 @@ describe('createSealer', () => {
   ]
   for (const [label, options, kind, message] of invalidOptions) {
     it(`rejects ${label} with ${kind.name}`, async () => {
-      await assertArgError(createSealer(KEY, { ...OPTIONS, ...options } as SealerOptions), [kind, message])
+      await assertArgError(createSealer(KEY, { ...OPTIONS, ...options }), [kind, message])
     })
   }
 
   it('ignores unknown properties and treats undefined options as omitted', async () => {
-    const withExtras = await createSealer({ ...K1, label: 'main' } as Key, {
-      algorithm: 'aes-256-gcm',
-      now: () => NOW,
-      purpose: 'session',
-    } as SealerOptions)
-    assertEquals(await withExtras.unseal(ticket, { tenant: 'acme' } as UnsealOptions), SAMPLE_VALUE)
+    const withExtras = await createSealer(
+      { ...K1, label: 'main' } as Key,
+      { algorithm: 'aes-256-gcm', now: () => NOW, purpose: 'session' } as SealerOptions,
+    )
+    assert.deepEqual(await withExtras.unseal(ticket, { tenant: 'acme' } as UnsealOptions), SAMPLE_VALUE)
 
-    const withUndefined = await createSealer({ ...KEY, id: undefined }, {
-      algorithm: 'aes-256-gcm',
-      ttl: undefined,
-      aad: undefined,
-      clockTolerance: undefined,
-      maxLength: undefined,
-      codec: undefined,
-      now: undefined,
-    })
+    const withUndefined = await createSealer(
+      { ...KEY, id: undefined },
+      {
+        algorithm: 'aes-256-gcm',
+        ttl: undefined,
+        aad: undefined,
+        clockTolerance: undefined,
+        maxLength: undefined,
+        codec: undefined,
+        now: undefined,
+      },
+    )
     const plain = await withUndefined.seal(SAMPLE_VALUE, { ttl: undefined, aad: undefined })
-    assertMatch(plain, /^Fe26\.3\*\*A256GCM\*\*/)
-    assertEquals(await withUndefined.unseal(plain, { aad: undefined }), SAMPLE_VALUE)
+    assert.match(plain, /^Fe26\.3\*\*A256GCM\*\*/)
+    assert.deepEqual(await withUndefined.unseal(plain, { aad: undefined }), SAMPLE_VALUE)
   })
 
   it('accepts duplicate algorithms in the algorithm list', async () => {
     const dup = await createSealer(K1, { algorithm: ['aes-256-gcm', 'aes-256-gcm'], now: () => NOW })
-    assertEquals(await dup.unseal(ticket), SAMPLE_VALUE)
+    assert.deepEqual(await dup.unseal(ticket), SAMPLE_VALUE)
   })
 
   it('ignores subsequent mutations to constructor arguments', async () => {
@@ -160,9 +165,9 @@ describe('createSealer', () => {
     options.now = () => NOW * 2
 
     const after = await created.seal(SAMPLE_VALUE)
-    assertEquals(after.split('*').slice(0, 4), before.split('*').slice(0, 4))
-    assertEquals(await created.unseal(before), SAMPLE_VALUE)
-    assertEquals(await created.unseal(after), SAMPLE_VALUE)
+    assert.deepEqual(after.split('*').slice(0, 4), before.split('*').slice(0, 4))
+    assert.deepEqual(await created.unseal(before), SAMPLE_VALUE)
+    assert.deepEqual(await created.unseal(after), SAMPLE_VALUE)
   })
 })
 
@@ -170,8 +175,8 @@ describe('sealer', () => {
   it('supports destructured methods', async () => {
     const { seal, unseal, needsReseal } = sealer
     const sealed = await seal(SAMPLE_VALUE)
-    assertEquals(await unseal(sealed), SAMPLE_VALUE)
-    assertEquals(needsReseal(sealed), false)
+    assert.deepEqual(await unseal(sealed), SAMPLE_VALUE)
+    assert.deepEqual(needsReseal(sealed), false)
   })
 
   it('enforces the default 65,536-character maxLength', async () => {
@@ -179,8 +184,8 @@ describe('sealer', () => {
     // Header + separator = 50 chars; body = 32 + 49,066 + 16 = 49,114 bytes -> 65,486 base64url chars (total 65,536).
     const payload = new Uint8Array(49_066)
     const maxTicket = await raw.seal(payload)
-    assertEquals(maxTicket.length, 65_536)
-    assertEquals(await raw.unseal(maxTicket), payload)
+    assert.deepEqual(maxTicket.length, 65_536)
+    assert.deepEqual(await raw.unseal(maxTicket), payload)
     await assertIronError(raw.seal(new Uint8Array(49_067)), 'ENCODE')
     await assertIronError(raw.unseal(`${maxTicket}A`), 'MALFORMED')
   })
@@ -188,34 +193,34 @@ describe('sealer', () => {
 
 describe('seal', () => {
   it('writes primary key id, algorithm code, expiration, fresh nonce, and body', async () => {
-    assertMatch(ticket, /^Fe26\.3\*k1\*A256GCM\*1800000001000\*[A-Za-z0-9_-]{32}\*[A-Za-z0-9_-]+$/)
-    assertMatch(rotatedTicket, /^Fe26\.3\*k2\*A256CBC\.HS256\*\*[A-Za-z0-9_-]{32}\*[A-Za-z0-9_-]+$/)
-    assertNotEquals((await sealer.seal(SAMPLE_VALUE)).split('*')[4], ticket.split('*')[4])
+    assert.match(ticket, /^Fe26\.3\*k1\*A256GCM\*1800000001000\*[A-Za-z0-9_-]{32}\*[A-Za-z0-9_-]+$/)
+    assert.match(rotatedTicket, /^Fe26\.3\*k2\*A256CBC\.HS256\*\*[A-Za-z0-9_-]{32}\*[A-Za-z0-9_-]+$/)
+    assert.notDeepEqual((await sealer.seal(SAMPLE_VALUE)).split('*')[4], ticket.split('*')[4])
   })
 
   it('overrides sealer ttl with per-call ttl and disables expiration on 0', async () => {
-    assertEquals((await sealer.seal(SAMPLE_VALUE, { ttl: 5000 })).split('*')[3], '1800000005000')
-    assertEquals((await sealer.seal(SAMPLE_VALUE, { ttl: 0 })).split('*')[3], '')
+    assert.deepEqual((await sealer.seal(SAMPLE_VALUE, { ttl: 5000 })).split('*')[3], '1800000005000')
+    assert.deepEqual((await sealer.seal(SAMPLE_VALUE, { ttl: 0 })).split('*')[3], '')
   })
 
   it('accepts epoch 0 as current time', async () => {
     const atEpoch = await createSealer(KEY, { ...OPTIONS, ttl: 1000, now: () => 0 })
-    assertEquals((await atEpoch.seal(SAMPLE_VALUE)).split('*')[3], '1000')
+    assert.deepEqual((await atEpoch.seal(SAMPLE_VALUE)).split('*')[3], '1000')
   })
 
   it('defaults to Date.now when now is omitted', async () => {
     const timed = await createSealer(KEY, { algorithm: 'aes-256-gcm', ttl: 60_000 })
     const before = Date.now()
     const expiration = Number((await timed.seal(SAMPLE_VALUE)).split('*')[3])
-    assert(before + 60_000 <= expiration && expiration <= Date.now() + 60_000)
+    assert.ok(before + 60_000 <= expiration && expiration <= Date.now() + 60_000)
   })
 
   it('accepts the maximum safe expiration (2^53 - 1)', async () => {
     const max = Number.MAX_SAFE_INTEGER
     const edge = await createSealer(KEY, { algorithm: 'aes-256-gcm', ttl: 1000, now: () => max - 1000 })
     const edgeTicket = await edge.seal(SAMPLE_VALUE)
-    assertEquals(edgeTicket.split('*')[3], String(max))
-    assertEquals(await edge.unseal(edgeTicket), SAMPLE_VALUE)
+    assert.deepEqual(edgeTicket.split('*')[3], String(max))
+    assert.deepEqual(await edge.unseal(edgeTicket), SAMPLE_VALUE)
   })
 
   for (const algorithm of ['aes-256-gcm', 'aes-256-ctr+hmac-sha256', 'aes-256-cbc+hmac-sha256'] as const) {
@@ -226,7 +231,7 @@ describe('seal', () => {
         const payload = new Uint8Array(size).fill(size)
         const baseline = await baselineSealer.seal(payload)
         const exact = await createSealer(K1, { ...base, maxLength: baseline.length })
-        assertEquals((await exact.seal(payload)).length, baseline.length)
+        assert.deepEqual((await exact.seal(payload)).length, baseline.length)
 
         const tight = await createSealer(K1, { ...base, maxLength: baseline.length - 1 })
         await assertIronError(tight.seal(payload), 'ENCODE')
@@ -258,31 +263,31 @@ describe('seal', () => {
 
 describe('unseal', () => {
   it('unseals tickets from every configured key and algorithm', async () => {
-    assertEquals(await rotated.unseal(ticket), SAMPLE_VALUE)
-    assertEquals(await rotated.unseal(rotatedTicket), SAMPLE_VALUE)
+    assert.deepEqual(await rotated.unseal(ticket), SAMPLE_VALUE)
+    assert.deepEqual(await rotated.unseal(rotatedTicket), SAMPLE_VALUE)
   })
 
   it('rejects expired tickets with EXPIRED once clockTolerance elapses', async () => {
     let now = NOW + 1000 + 59_999
     const tolerant = await createSealer(K1, { algorithm: 'aes-256-gcm', now: () => now })
-    assertEquals(await tolerant.unseal(ticket), SAMPLE_VALUE)
+    assert.deepEqual(await tolerant.unseal(ticket), SAMPLE_VALUE)
     now += 1
     await assertIronError(tolerant.unseal(ticket), 'EXPIRED')
 
     now = NOW + 999
     const strict = await createSealer(K1, { algorithm: 'aes-256-gcm', clockTolerance: 0, now: () => now })
-    assertEquals(await strict.unseal(ticket), SAMPLE_VALUE)
+    assert.deepEqual(await strict.unseal(ticket), SAMPLE_VALUE)
     now += 1
     await assertIronError(strict.unseal(ticket), 'EXPIRED')
   })
 
   it('unseals non-expiring tickets regardless of current time', async () => {
-    assertEquals(await lateSealer.unseal(await sealer.seal(SAMPLE_VALUE, { ttl: 0 })), SAMPLE_VALUE)
+    assert.deepEqual(await lateSealer.unseal(await sealer.seal(SAMPLE_VALUE, { ttl: 0 })), SAMPLE_VALUE)
   })
 
   it('enforces maxLength before parsing', async () => {
     const exact = await createSealer(K1, { algorithm: 'aes-256-gcm', maxLength: ticket.length, now: () => NOW })
-    assertEquals(await exact.unseal(ticket), SAMPLE_VALUE)
+    assert.deepEqual(await exact.unseal(ticket), SAMPLE_VALUE)
     const tight = await createSealer(K1, { algorithm: 'aes-256-gcm', maxLength: ticket.length - 1, now: () => NOW })
     await assertIronError(tight.unseal(ticket), 'MALFORMED')
     await assertIronError(tight.unseal('x'.repeat(ticket.length)), 'MALFORMED')
@@ -341,7 +346,7 @@ describe('unseal', () => {
       const respelled = replaceField(short, 5, nonCanonicalBase64url)
       await assertIronError(sealer.unseal(respelled), 'MALFORMED')
       await assertIronError(sealer.unseal(replaceField(respelled, 1, () => 'k9')), 'MALFORMED')
-      assertEquals(await sealer.unseal(short), value)
+      assert.deepEqual(await sealer.unseal(short), value)
     }
   })
 
@@ -358,7 +363,11 @@ describe('unseal', () => {
   }
 
   it('checks algorithm code before key id', async () => {
-    const input = replaceField(replaceField(ticket, 1, () => 'k9'), 2, () => 'C20P')
+    const input = replaceField(
+      replaceField(ticket, 1, () => 'k9'),
+      2,
+      () => 'C20P',
+    )
     await assertIronError(sealer.unseal(input), 'UNRECOGNIZED', 'Unrecognized algorithm code "C20P"')
   })
 
@@ -387,8 +396,8 @@ describe('unseal', () => {
 
 describe('tampering resistance', () => {
   async function assertRejected(target: Sealer, text: string): Promise<void> {
-    const error = await assertRejects(() => target.unseal(text), IronError, undefined, text)
-    assert(REJECTION_CODES.includes(error.code), `unexpected code ${error.code} for ${text}`)
+    const error = await rejectsWith(() => target.unseal(text), IronError, text)
+    assert.ok(REJECTION_CODES.includes(error.code), `unexpected code ${error.code} for ${text}`)
   }
 
   for (const algorithm of ['aes-256-gcm', 'aes-256-ctr+hmac-sha256', 'aes-256-cbc+hmac-sha256'] as const) {
@@ -399,14 +408,14 @@ describe('tampering resistance', () => {
 
       for (let i = 0; i <= genuine.length; i++) {
         const [head, tail] = [genuine.slice(0, i), genuine.slice(i + 1)]
-        const candidates = [...'AB09z-_*=. \n'].map((ch) => head + ch + tail)
+        const candidates = 'AB09z-_*=. \n'.split('').map((ch) => head + ch + tail)
         if (i >= bodyStart && i < genuine.length) candidates.push(head + nonCanonicalBase64url(genuine[i]!) + tail)
         candidates.push(head + tail, `${head}A${genuine.slice(i)}`, `${head}*${genuine.slice(i)}`)
         for (const candidate of candidates) {
           if (candidate !== genuine) await assertRejected(target, candidate)
         }
       }
-      assertEquals(await target.unseal(genuine), SAMPLE_VALUE)
+      assert.deepEqual(await target.unseal(genuine), SAMPLE_VALUE)
     })
   }
 
@@ -417,7 +426,7 @@ describe('tampering resistance', () => {
       const variants = [
         '',
         field + field,
-        [...field].reverse().join(''),
+        field.split('').toReversed().join(''),
         field.toUpperCase(),
         field.toLowerCase(),
         otherFields[i]!,
@@ -434,11 +443,11 @@ describe('tampering resistance', () => {
     const a = ticket.split('*')
     const b = rotatedTicket.split('*')
     for (let mask = 1; mask < 31; mask++) {
-      const mixed = a.map((field, i) => (i > 0 && (mask & (1 << (i - 1))) ? b[i]! : field)).join('*')
+      const mixed = a.map((field, i) => (i > 0 && mask & (1 << (i - 1)) ? b[i]! : field)).join('*')
       await assertIronError(rotated.unseal(mixed), 'INTEGRITY')
     }
-    assertEquals(await rotated.unseal(ticket), SAMPLE_VALUE)
-    assertEquals(await rotated.unseal(rotatedTicket), SAMPLE_VALUE)
+    assert.deepEqual(await rotated.unseal(ticket), SAMPLE_VALUE)
+    assert.deepEqual(await rotated.unseal(rotatedTicket), SAMPLE_VALUE)
   })
 })
 
@@ -457,14 +466,14 @@ describe('needsReseal', () => {
   ]
   for (const [label, input, expected] of cases) {
     it(`returns ${expected} for ${label}`, () => {
-      assertEquals(rotated.needsReseal(input as string), expected)
+      assert.deepEqual(rotated.needsReseal(input as string), expected)
     })
   }
 
   it('works when the primary key omits id', async () => {
     const unnamed = await createSealer([KEY, K1], { algorithm: 'aes-256-gcm', now: () => NOW })
-    assertEquals(unnamed.needsReseal(await unnamed.seal(SAMPLE_VALUE)), false)
-    assertEquals(unnamed.needsReseal(ticket), true)
+    assert.deepEqual(unnamed.needsReseal(await unnamed.seal(SAMPLE_VALUE)), false)
+    assert.deepEqual(unnamed.needsReseal(ticket), true)
   })
 })
 
@@ -481,7 +490,7 @@ describe('aad', () => {
   for (const [label, aad, ok] of cases) {
     it(`${ok ? 'accepts' : 'rejects'} ${label} for ['a', 'bc']`, async () => {
       const bound = await sealer.seal(SAMPLE_VALUE, { aad: ['a', 'bc'] })
-      if (ok) assertEquals(await sealer.unseal(bound, { aad }), SAMPLE_VALUE)
+      if (ok) assert.deepEqual(await sealer.unseal(bound, { aad }), SAMPLE_VALUE)
       else await assertIronError(sealer.unseal(bound, { aad }), 'INTEGRITY')
     })
   }
@@ -491,8 +500,8 @@ describe('aad', () => {
     const plain = await createSealer(K1, { algorithm: 'aes-256-gcm' })
     const bound = await scoped.seal(SAMPLE_VALUE, { aad: 'user-42' })
 
-    assertEquals(await scoped.unseal(bound, { aad: 'user-42' }), SAMPLE_VALUE)
-    assertEquals(await plain.unseal(bound, { aad: ['session', 'user-42'] }), SAMPLE_VALUE)
+    assert.deepEqual(await scoped.unseal(bound, { aad: 'user-42' }), SAMPLE_VALUE)
+    assert.deepEqual(await plain.unseal(bound, { aad: ['session', 'user-42'] }), SAMPLE_VALUE)
     await assertIronError(scoped.unseal(bound), 'INTEGRITY')
     await assertIronError(scoped.unseal(bound, { aad: 'user-43' }), 'INTEGRITY')
     await assertIronError(plain.unseal(bound, { aad: 'user-42' }), 'INTEGRITY')
@@ -500,26 +509,26 @@ describe('aad', () => {
   })
 
   it('treats an empty array as omitted aad, distinct from an empty string part', async () => {
-    assertEquals(await sealer.unseal(await sealer.seal(SAMPLE_VALUE, { aad: [] })), SAMPLE_VALUE)
-    assertEquals(await sealer.unseal(ticket, { aad: [] }), SAMPLE_VALUE)
+    assert.deepEqual(await sealer.unseal(await sealer.seal(SAMPLE_VALUE, { aad: [] })), SAMPLE_VALUE)
+    assert.deepEqual(await sealer.unseal(ticket, { aad: [] }), SAMPLE_VALUE)
     const emptyPart = await sealer.seal(SAMPLE_VALUE, { aad: '' })
-    assertEquals(await sealer.unseal(emptyPart, { aad: '' }), SAMPLE_VALUE)
+    assert.deepEqual(await sealer.unseal(emptyPart, { aad: '' }), SAMPLE_VALUE)
     await assertIronError(sealer.unseal(emptyPart), 'INTEGRITY')
     await assertIronError(sealer.unseal(emptyPart, { aad: [] }), 'INTEGRITY')
   })
 
   it('supports single Uint8Array aad, large aad (> 1024 bytes), and many aad parts', async () => {
     const bytes = new Uint8Array([0x00, 0x7f, 0xff])
-    assertEquals(await sealer.unseal(await sealer.seal(SAMPLE_VALUE, { aad: bytes }), { aad: bytes }), SAMPLE_VALUE)
+    assert.deepEqual(await sealer.unseal(await sealer.seal(SAMPLE_VALUE, { aad: bytes }), { aad: bytes }), SAMPLE_VALUE)
 
     const largeAad = 'x'.repeat(2048)
-    assertEquals(
+    assert.deepEqual(
       await sealer.unseal(await sealer.seal(SAMPLE_VALUE, { aad: largeAad }), { aad: largeAad }),
       SAMPLE_VALUE,
     )
 
     const manyParts = Array.from({ length: 70_000 }, () => 'a')
-    assertEquals(
+    assert.deepEqual(
       await sealer.unseal(await sealer.seal(SAMPLE_VALUE, { aad: manyParts }), { aad: manyParts }),
       SAMPLE_VALUE,
     )
@@ -564,13 +573,13 @@ describe('now', () => {
       },
     })
     for (const promise of [throwing.seal(SAMPLE_VALUE), throwing.unseal(ticket)]) {
-      assertEquals((await assertArgError(promise, [TypeError, 'now threw an error'])).cause, thrown)
+      assert.deepEqual((await assertArgError(promise, [TypeError, 'now threw an error'])).cause, thrown)
     }
   })
 
   it('does not invoke now for non-expiring tickets', async () => {
     const unused = await createSealer(K1, { algorithm: 'aes-256-gcm', now: () => NaN })
-    assertEquals(await unused.unseal(await unused.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
+    assert.deepEqual(await unused.unseal(await unused.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
   })
 })
 
@@ -594,8 +603,8 @@ describe('IronError codes', () => {
   for (const [code, run] of Object.entries(scenarios) as [IronErrorCode, () => Promise<unknown>][]) {
     it(`rejects with ${code}`, async () => {
       const error = await assertIronError(run(), code)
-      assertInstanceOf(error, Error)
-      assertEquals(error.name, 'IronError')
+      assert.ok(error instanceof Error)
+      assert.deepEqual(error.name, 'IronError')
     })
   }
 
@@ -612,9 +621,9 @@ describe('IronError codes', () => {
         continue
       }
       const error = await assertIronError(createSealer(key, options), 'UNSUPPORTED')
-      assertInstanceOf(error, Error)
-      assertEquals(error.name, 'IronError')
-      assertInstanceOf(error.cause, Error)
+      assert.ok(error instanceof Error)
+      assert.deepEqual(error.name, 'IronError')
+      assert.ok(error.cause instanceof Error)
     }
   })
 })

@@ -59,10 +59,7 @@
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
       "kdf": "hkdf-sha512"
     },
-    "aad": [
-      "session",
-      "user-42"
-    ],
+    "aad": ["session", "user-42"],
     "now": 1767225600000,
     "ticket": "Fe26.3**A128GCM**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*65OEhN8rEz2DV1Uogq71mUcvfRkJE2-m-2OExSf-Eu2JPDea6uIK52jwlJpmhtKG-WV9Mw_QEKLyDhJrCQM12i0",
     "value": { "hello": "world" }
@@ -177,10 +174,7 @@
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
       "kdf": "hkdf-sha3-512"
     },
-    "aad": [
-      "",
-      "a"
-    ],
+    "aad": ["", "a"],
     "now": 1767225600000,
     "ticket": "Fe26.3**C20P**oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*v_IB1abmbyObelcLoI5IxZ3ZfvwHSNdthrF_VAnNgL2EElQhTb3R_7o_rzzgokihUsfrrMfwVwzwP1tXIiTMEX8",
     "value": { "hello": "world" }
@@ -193,12 +187,7 @@
       "secret": { "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" },
       "kdf": "hkdf-sha256"
     },
-    "aad": [
-      "session/v1",
-      "café",
-      "",
-      { "hex": "00ff80" }
-    ],
+    "aad": ["session/v1", "café", "", { "hex": "00ff80" }],
     "now": 1767225600000,
     "ticket": "Fe26.3*k2026*A256GCM*1767226500000*oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3*UCb5bBZUw9FTu2PHM2mS20qpUpcVNmXINLWf81s4riZ5cYi-MWJ40sgmZHigNBn2xV6RnfAAR_OXGDWeu1JQFD0",
     "value": { "hello": "world" }

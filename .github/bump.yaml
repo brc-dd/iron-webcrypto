@@ -1,0 +1,12 @@
+pull_request:
+  title: 'release:'
+
+release:
+  wait: [test.yaml]
+
+hooks:
+  post_bump:
+    - pnpm format CHANGELOG.md package.json
+  post_tag:
+    - pnpm build
+    - pnpm publish --no-git-checks --tag "$GH_BUMP_CHANNEL"

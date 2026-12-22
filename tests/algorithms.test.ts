@@ -1,6 +1,8 @@
-import { assertEquals } from '@std/assert'
-import { describe, it } from 'cross-bdd'
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+
 import { type Algorithm, createSealer, json, type Key, type SealerOptions } from 'iron-webcrypto'
+
 import vectors from './fixtures/fe26.3.json' with { type: 'json' }
 import {
   AEAD_ALGORITHMS,
@@ -35,13 +37,13 @@ describe('Fe26.3 reference vectors', () => {
     it(`unseals ${vector.name}`, async () => {
       const options: SealerOptions = {
         algorithm: vector.algorithm,
-        aad: reviveHex<SealerOptions['aad']>(vector.aad),
+        aad: reviveHex(vector.aad) as SealerOptions['aad'],
         codec: vector.payload ? bytesCodec : json,
         now: () => vector.now ?? 0,
       }
-      await withSealer(reviveHex<Key>(vector.key), options, async (sealer) => {
+      await withSealer(reviveHex(vector.key) as Key, options, async (sealer) => {
         const expected = vector.payload ? reviveHex(vector.payload) : vector.value
-        assertEquals(await sealer.unseal(vector.ticket), expected)
+        assert.deepEqual(await sealer.unseal(vector.ticket), expected)
       })
     })
   }
@@ -52,8 +54,8 @@ describe('algorithms', () => {
     it(`round-trips ${algorithm} with wire code ${ALGORITHM_CODES[algorithm]}`, async () => {
       await withSealer(KEY, { algorithm }, async (sealer) => {
         const ticket = await sealer.seal(SAMPLE_VALUE)
-        assertEquals(ticket.split('*')[2], ALGORITHM_CODES[algorithm])
-        assertEquals(await sealer.unseal(ticket), SAMPLE_VALUE)
+        assert.deepEqual(ticket.split('*')[2], ALGORITHM_CODES[algorithm])
+        assert.deepEqual(await sealer.unseal(ticket), SAMPLE_VALUE)
       })
     })
 
@@ -61,7 +63,7 @@ describe('algorithms', () => {
       await withSealer(KEY, { algorithm, codec: bytesCodec }, async (sealer) => {
         for (const size of SMALL_SIZES) {
           const payload = countingBytes(size)
-          assertEquals(await sealer.unseal(await sealer.seal(payload)), payload)
+          assert.deepEqual(await sealer.unseal(await sealer.seal(payload)), payload)
         }
       })
     })
@@ -81,9 +83,9 @@ describe('algorithms', () => {
 
         const other = await createSealer({ ...KEY, secret: 'another-completely-different-secret!' }, { algorithm })
         const error = await assertIronError(other.unseal(ticket, { aad: 'user-42' }), 'INTEGRITY')
-        assertEquals(error.cause, undefined)
+        assert.deepEqual(error.cause, undefined)
 
-        assertEquals(await sealer.unseal(ticket, { aad: 'user-42' }), SAMPLE_VALUE)
+        assert.deepEqual(await sealer.unseal(ticket, { aad: 'user-42' }), SAMPLE_VALUE)
       })
     })
   }
@@ -93,7 +95,7 @@ describe('algorithms', () => {
       await withSealer(KEY, { algorithm, codec: bytesCodec }, async (sealer) => {
         for (const size of SMALL_SIZES) {
           const body = (await sealer.seal(countingBytes(size))).split('*')[5]!
-          assertEquals(Math.floor((body.length * 3) / 4), 32 + size + 16)
+          assert.deepEqual(Math.floor((body.length * 3) / 4), 32 + size + 16)
         }
       })
     })
@@ -104,7 +106,7 @@ describe('algorithms', () => {
       const sealer = await createSealer(KEY, { algorithm, codec: bytesCodec, maxLength: 2_000_000 })
       for (const size of LARGE_SIZES) {
         const payload = countingBytes(size)
-        assertEquals(await sealer.unseal(await sealer.seal(payload)), payload)
+        assert.deepEqual(await sealer.unseal(await sealer.seal(payload)), payload)
       }
     })
   }

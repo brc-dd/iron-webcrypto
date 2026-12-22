@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "iron-webcrypto",
+  "version": "2.0.0",
+  "description": "Encrypted, authenticated stateless tickets built on WebCrypto (Fe26.3), with a legacy entry for @hapi/iron (Fe26.2).",
+  "keywords": [
+    "aead",
+    "authentication",
+    "cookies",
+    "encryption",
+    "iron",
+    "sessions",
+    "tokens",
+    "webcrypto"
+  ],
+  "license": "MIT",
+  "author": "Divyansh Singh <brc-dd@hotmail.com> (https://github.com/brc-dd)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brc-dd/iron-webcrypto.git"
+  },
+  "funding": "https://github.com/sponsors/brc-dd",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./legacy": "./src/legacy.ts",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": "./dist/index.js",
+      "./legacy": "./dist/legacy.js",
+      "./package.json": "./package.json"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "check": "pnpm check:only && pnpm test",
+    "check:only": "pnpm format:check && pnpm lint",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --type-check",
+    "lint:fix": "oxlint --type-check --fix",
+    "test": "node --test",
+    "test:bun": "bun test",
+    "test:deno": "deno test",
+    "test:watch": "node --test --watch"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "publint": "^0.3.25",
+    "tsdown": "^0.23.10",
+    "tsrs": "^7.1.0"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "^12",
+      "onFail": "download"
+    },
+    "runtime": [
+      {
+        "name": "node",
+        "version": ">=22",
+        "onFail": "download"
+      },
+      {
+        "name": "deno",
+        "version": ">=2",
+        "onFail": "download"
+      },
+      {
+        "name": "bun",
+        "version": ">=1",
+        "onFail": "download"
+      }
+    ]
+  }
+}

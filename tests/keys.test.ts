@@ -1,6 +1,8 @@
-import { assert, assertEquals, assertMatch } from '@std/assert'
-import { describe, it } from 'cross-bdd'
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+
 import { createSealer, type Key } from 'iron-webcrypto'
+
 import vectors from './fixtures/fe26.3.json' with { type: 'json' }
 import {
   type ArgErrorSpec,
@@ -24,7 +26,7 @@ const SHORT_SECRET = 'key.secret must be at least 32 bytes'
 async function assertSameKey(a: Key, b: Key): Promise<void> {
   await withSealer(a, OPTIONS, async (sealerA) => {
     const sealerB = await createSealer(b, OPTIONS)
-    assertEquals(await sealerB.unseal(await sealerA.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
+    assert.deepEqual(await sealerB.unseal(await sealerA.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
   })
 }
 
@@ -38,7 +40,7 @@ describe('KDFs', () => {
     const name = typeof kdf === 'string' ? kdf : kdf.name
     it(`round-trips with ${name}`, async () => {
       await withSealer({ secret: RAW_SECRET, kdf }, OPTIONS, async (sealer) => {
-        assertEquals(await sealer.unseal(await sealer.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
+        assert.deepEqual(await sealer.unseal(await sealer.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
       })
     })
   }
@@ -97,11 +99,11 @@ describe('KDFs', () => {
 
   it('matches known PBKDF2 master key from reference vector', async () => {
     const vector = vectors.find(({ name }) => name === 'pbkdf2-sha256 + aes-256-gcm')!
-    const fromPassphrase = await createSealer(reviveHex<Key>(vector.key), OPTIONS)
-    const master = reviveHex<Uint8Array>({ hex: '02cb3a22f7bd15a762238463872ec89c52c50d3ee717618269fc0fc286010ebf' })
+    const fromPassphrase = await createSealer(reviveHex(vector.key) as Key, OPTIONS)
+    const master = reviveHex({ hex: '02cb3a22f7bd15a762238463872ec89c52c50d3ee717618269fc0fc286010ebf' }) as Uint8Array
     const fromMaster = await createSealer({ secret: master, kdf: 'hkdf-sha256' }, OPTIONS)
-    assertEquals(await fromPassphrase.unseal(vector.ticket), vector.value)
-    assertEquals(await fromMaster.unseal(vector.ticket), vector.value)
+    assert.deepEqual(await fromPassphrase.unseal(vector.ticket), vector.value)
+    assert.deepEqual(await fromMaster.unseal(vector.ticket), vector.value)
   })
 
   it('matches known Argon2id master key', async () => {
@@ -113,7 +115,7 @@ describe('KDFs', () => {
       parallelism: 2,
       ticketKdf: 'hkdf-sha256',
     } as const
-    const master = reviveHex<Uint8Array>({ hex: 'be8441b04605c4b5a9d85dc328563daa7b3db94ddd6c9928e01dcdd297dfa9da' })
+    const master = reviveHex({ hex: 'be8441b04605c4b5a9d85dc328563daa7b3db94ddd6c9928e01dcdd297dfa9da' }) as Uint8Array
     await assertSameKey({ secret: 'e\u0301\u5bc6'.repeat(6), kdf }, { secret: master, kdf: 'hkdf-sha256' })
   })
 })
@@ -124,7 +126,10 @@ describe('secrets', () => {
     await assertSameKey({ secret: text, kdf: 'hkdf-sha256' }, { secret: utf8(text), kdf: 'hkdf-sha256' })
   })
 
-  for (const [name, kdf] of [['HKDF', 'hkdf-sha256'], ['PBKDF2', PBKDF2]] as const) {
+  for (const [name, kdf] of [
+    ['HKDF', 'hkdf-sha256'],
+    ['PBKDF2', PBKDF2],
+  ] as const) {
     it(`accepts a CryptoKey for ${name}`, async () => {
       const cryptoKey = await crypto.subtle.importKey('raw', RAW_SECRET, name, false, ['deriveBits'])
       await assertSameKey({ secret: cryptoKey, kdf }, { secret: RAW_SECRET, kdf })
@@ -133,9 +138,11 @@ describe('secrets', () => {
 
   it('accepts a raw-secret CryptoKey for Argon2id', async () => {
     await withSealer({ secret: RAW_SECRET, kdf: ARGON2 }, OPTIONS, async (rawSealer) => {
-      const cryptoKey = await crypto.subtle.importKey('raw-secret', RAW_SECRET, 'Argon2id', false, ['deriveBits'])
+      const cryptoKey = await crypto.subtle.importKey('raw-secret' as 'raw', RAW_SECRET, 'Argon2id', false, [
+        'deriveBits',
+      ])
       const ckSealer = await createSealer({ secret: cryptoKey, kdf: ARGON2 }, OPTIONS)
-      assertEquals(await ckSealer.unseal(await rawSealer.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
+      assert.deepEqual(await ckSealer.unseal(await rawSealer.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
     })
   })
 
@@ -159,13 +166,16 @@ describe('secrets', () => {
     ['16 two-byte UTF-8 chars (32 bytes)', 'é'.repeat(16), true],
     ['15 two-byte + 1 ASCII char (31 bytes)', `${'é'.repeat(15)}e`, false],
   ]
-  for (const [name, kdf] of [['HKDF', 'hkdf-sha256'], ['PBKDF2', PBKDF2]] as const) {
+  for (const [name, kdf] of [
+    ['HKDF', 'hkdf-sha256'],
+    ['PBKDF2', PBKDF2],
+  ] as const) {
     for (const [label, secret, ok] of lengthCases) {
       it(`${ok ? 'accepts' : 'rejects'} ${label} for ${name}`, async () => {
         const creating = createSealer({ secret, kdf }, OPTIONS)
         if (ok) {
           const sealer = await creating
-          assertEquals(await sealer.unseal(await sealer.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
+          assert.deepEqual(await sealer.unseal(await sealer.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
         } else {
           await assertArgError(creating, [RangeError, SHORT_SECRET])
         }
@@ -185,9 +195,9 @@ describe('secrets', () => {
     ])
     await assertArgError(createSealer({ secret: short, kdf: 'hkdf-sha256' }, OPTIONS), [RangeError, SHORT_SECRET])
 
-    assertEquals(secret, new Uint8Array(32).fill(7))
-    assertEquals(short, new Uint8Array(31).fill(7))
-    assertEquals(salt, new Uint8Array(16).fill(9))
+    assert.deepEqual(secret, new Uint8Array(32).fill(7))
+    assert.deepEqual(short, new Uint8Array(31).fill(7))
+    assert.deepEqual(salt, new Uint8Array(16).fill(9))
   })
 })
 
@@ -196,22 +206,28 @@ describe('key ids', () => {
     it(`embeds key id "${id}" in sealed tickets`, async () => {
       const sealer = await createSealer({ ...KEY, id }, OPTIONS)
       const ticket = await sealer.seal(SAMPLE_VALUE)
-      assertEquals(ticket.split('*')[1], id)
-      assertEquals(await sealer.unseal(ticket), SAMPLE_VALUE)
+      assert.deepEqual(ticket.split('*')[1], id)
+      assert.deepEqual(await sealer.unseal(ticket), SAMPLE_VALUE)
     })
   }
 
   it('allows one key without an id alongside named keys', async () => {
     const sealer = await createSealer([KEY, { ...KEY, id: 'k1', secret: RAW_SECRET }], OPTIONS)
-    assertMatch(await sealer.seal(SAMPLE_VALUE), /^Fe26\.3\*\*/)
+    assert.match(await sealer.seal(SAMPLE_VALUE), /^Fe26\.3\*\*/)
   })
 
   it('treats key ids as case-sensitive', async () => {
     const lower = await createSealer({ ...KEY, id: 'k1' }, OPTIONS)
     const upper = await createSealer({ ...KEY, id: 'K1' }, OPTIONS)
-    const both = await createSealer([{ ...KEY, id: 'K1' }, { ...KEY, id: 'k1', secret: RAW_SECRET }], OPTIONS)
+    const both = await createSealer(
+      [
+        { ...KEY, id: 'K1' },
+        { ...KEY, id: 'k1', secret: RAW_SECRET },
+      ],
+      OPTIONS,
+    )
     await assertIronError(upper.unseal(await lower.seal(SAMPLE_VALUE)), 'UNRECOGNIZED')
-    assertEquals(await both.unseal(await upper.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
+    assert.deepEqual(await both.unseal(await upper.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
   })
 })
 
@@ -240,7 +256,7 @@ describe('key validation', () => {
     ['ArrayBuffer secret', { ...KEY, secret: new ArrayBuffer(32) }, TypeError, SECRET_RULE],
     [
       'lone surrogate secret',
-      { ...KEY, secret: `${KEY.secret}\ud83d` },
+      { ...KEY, secret: `${KEY.secret as string}\ud83d` },
       RangeError,
       'key.secret must be well-formed Unicode',
     ],
@@ -256,7 +272,15 @@ describe('key validation', () => {
     ['33-character id', { ...KEY, id: 'k'.repeat(33) }, RangeError, `${ID_RULE}, got "${'k'.repeat(33)}"`],
     ['numeric id', { ...KEY, id: 7 }, TypeError, `${ID_RULE}, got 7`],
     ['null id', { ...KEY, id: null }, TypeError, `${ID_RULE}, got null`],
-    ['duplicate key id', [{ ...KEY, id: 'k1' }, { ...KEY, id: 'k1' }], RangeError, 'key.id "k1" is duplicated'],
+    [
+      'duplicate key id',
+      [
+        { ...KEY, id: 'k1' },
+        { ...KEY, id: 'k1' },
+      ],
+      RangeError,
+      'key.id "k1" is duplicated',
+    ],
     ['two keys without id', [KEY, KEY], RangeError, 'only one key may omit id'],
     ['missing kdf', { secret: RAW_SECRET }, TypeError, `${KDF_RULE}, got undefined`],
     ['null kdf', { ...KEY, kdf: null }, TypeError, `${KDF_RULE}, got null`],
@@ -290,12 +314,7 @@ describe('key validation', () => {
       RangeError,
       'kdf.ticketKdf must be an HKDF name, got "hkdf-sha1"',
     ],
-    [
-      'missing kdf.name',
-      { ...KEY, kdf: { ...PBKDF2, name: undefined } },
-      TypeError,
-      `${KDF_NAME_RULE}, got undefined`,
-    ],
+    ['missing kdf.name', { ...KEY, kdf: { ...PBKDF2, name: undefined } }, TypeError, `${KDF_NAME_RULE}, got undefined`],
     [
       'missing iterations',
       { ...KEY, kdf: { ...PBKDF2, iterations: undefined } },
@@ -420,6 +439,6 @@ describe('key validation', () => {
     const start = Date.now()
     await assertArgError(createSealer([slow, { ...KEY, id: 'a b' }], OPTIONS), [RangeError, `${ID_RULE}, got "a b"`])
     await assertArgError(createSealer([slow, slow], OPTIONS), [RangeError, 'only one key may omit id'])
-    assert(Date.now() - start < 1000)
+    assert.ok(Date.now() - start < 1000)
   })
 })
