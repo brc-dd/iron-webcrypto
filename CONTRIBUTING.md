@@ -2,26 +2,51 @@
 
 Thanks for taking an interest in `iron-webcrypto`. For security vulnerabilities, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
 
-## Architecture
+## Getting Started
+
+Install [pnpm](https://pnpm.io) 12+ (`devEngines` in `package.json` manages Node.js, Bun, and Deno automatically) and run the checks:
+
+```sh
+pnpm check            # format:check + lint (with type-check) + test
+pnpm build            # bundle ESM + .d.ts into dist/ and run publint
+```
+
+All available scripts:
+
+```sh
+pnpm format           # auto-format with oxfmt
+pnpm format:check     # check formatting without modifying files
+pnpm lint             # type-aware lint + type-check (including types.test-d.ts)
+pnpm lint:fix         # lint with autofix
+pnpm check:only       # format:check + lint
+pnpm test             # run all tests on Node.js
+pnpm test:watch       # re-run tests on change
+pnpm test:bun         # run all tests on Bun
+pnpm test:deno        # run all tests on Deno
+```
+
+Run a single test file with `node --test tests/keys.test.ts`. If you use VS Code, install the [Oxc extension](https://marketplace.visualstudio.com/items?itemName=oxc.oxc-vscode) — `.vscode/settings.json` is already configured for formatting, linting, and `tsrs` type checking.
+
+## Codebase Overview
 
 Eight TypeScript modules under `src/` with zero runtime dependencies:
 
 ```text
 src/
-  errors.ts       IronError, IronErrorCode, and WebCrypto availability check (no internal imports)
-  encoding.ts     Bytes type, UTF-8, unpadded/canonical base64url, hex, timingSafeEqual
-  validate.ts     Shared argument validators, safe value formatting, and byte copying
-  codec.ts        Codec interface and single-pass strict JSON UTF-8 codec (`json`)
-  algorithms.ts   55 cipher suites (7 AEADs + 48 Encrypt-then-MAC), wire codes, startup probing
-  keys.ts         Key/KDF parsing, sequential master-key derivation, per-ticket salted HKDF
+  errors.ts       IronError, IronErrorCode, WebCrypto availability check
+  encoding.ts     Bytes type, UTF-8, base64url, hex, timingSafeEqual
+  validate.ts     Argument validators, safe value formatting, byte copying
+  codec.ts        Codec interface and strict JSON UTF-8 codec (`json`)
+  algorithms.ts   55 cipher suites (7 AEADs + 48 EtM), wire codes, probing
+  keys.ts         Key/KDF parsing, master-key derivation, per-ticket HKDF
   index.ts        Public Fe26.3 entry (`createSealer`, `Sealer`, re-exports)
-  legacy.ts       Public Fe26.2 entry (`defaults`, `seal`, `unseal`, `@hapi/iron` compatibility)
+  legacy.ts       Public Fe26.2 entry (`defaults`, `seal`, `unseal`)
 
 tests/
-  fixtures/       Independent reference vectors (`fe26.3.json` from OpenSSL; `fe26.2.json` from @hapi/iron & v2)
-  helpers.ts      Shared test constants, assertions, and runtime WebCrypto capability prober
-  types.test-d.ts Compile-time type assertions (verified by `deno task type`)
-  *.test.ts       One test file per source domain (`errors.test.ts` covers `validate.ts` and `errors.ts`)
+  fixtures/       Independent vectors (OpenSSL for Fe26.3; @hapi/iron/v2)
+  helpers.ts      Shared constants, assertions, WebCrypto capability prober
+  types.test-d.ts Compile-time type assertions (checked by `pnpm lint`)
+  *.test.ts       One suite per domain (`errors.test.ts` covers `validate.ts`)
 ```
 
 Module dependencies form a strict DAG with `errors.ts` and `encoding.ts` at the bottom and `index.ts` and `legacy.ts` at the top. Keep imports acyclic.
@@ -36,51 +61,30 @@ Module dependencies form a strict DAG with `errors.ts` and `encoding.ts` at the 
 6. **Tree-shakeability:** Annotate top-level pure instantiations (`new TextEncoder()`, `Object.freeze(...)`, lookup tables, `new Set(...)`) with `/* @__PURE__ */`.
 7. **Spec alignment:** Any change to wire format, cryptography, or verification order must update [SPEC.md](SPEC.md) and regenerate independent test vectors in `tests/fixtures/fe26.3.json`.
 
-## Code and Error Conventions
+## Code Conventions
 
 - **Errors:**
   - Wrong JS type throws `TypeError`; right type with an invalid value throws `RangeError`.
   - Operational failures throw `IronError` with one of the 7 existing `IronErrorCode` values.
   - Main-entry messages follow `<subject> must <requirement>[, got <formatted>]` for argument errors and concise sentence case for `IronError`. Never include secrets, salts, `aad`, payloads, or ticket bodies in error messages.
-  - Legacy-entry messages must stay aligned with `@hapi/iron` because downstream consumers match on exact message strings. The few exceptions are listed in the README and in the doc comment of `src/legacy.ts`; do not add new ones.
-- **TypeScript and formatting:**
-  - Strict compiler flags in `deno.json` (`erasableSyntaxOnly`, `exactOptionalPropertyTypes`, `noFallthroughCasesInSwitch`, `noImplicitReturns`, `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters`).
-  - Formatting is enforced by `deno fmt` (120-character lines, single quotes, no semicolons, unwrapped Markdown prose).
-  - Every public export in `src/index.ts` and `src/legacy.ts` must carry accurate JSDoc passing `deno doc --lint`.
+  - Legacy-entry messages must stay aligned with `@hapi/iron` because downstream consumers match on exact strings. Do not add new exceptions beyond those documented in [README.md](README.md) and `src/legacy.ts`.
+- **TypeScript and tooling:**
+  - Keep `src/` free of Node-only globals (`tsconfig.json` leaves `types` empty and enforces `isolatedDeclarations` and `erasableSyntaxOnly`; `tests/tsconfig.json` enables `@types/node` for tests).
+  - Formatting and linting are configured in `.oxfmtrc.json` and `.oxlintrc.json` — run `pnpm format` and `pnpm lint` rather than working around rules.
+  - Public exports in `src/index.ts` and `src/legacy.ts` should carry accurate JSDoc (`tsdown` preserves it in `.d.ts` and strips it from `.js` chunks).
 
-## Local Checks
+## Testing
 
-Requires Deno 2.8+. CI runs on latest Deno, latest Bun, and Node.js 22, 24, and 26.
-
-```sh
-deno task check       # format:fail + lint:fail + type + doc:fail + test
-deno task format      # auto-format TS, JSON, and Markdown
-deno task lint        # lint with autofix
-deno task type        # type-check src/ and tests/ (including types.test-d.ts)
-deno task doc:fail    # verify JSDoc coverage on public exports
-deno task test        # run all tests in shuffled order
-```
-
-Run an individual test file with `deno test tests/keys.test.ts`.
-
-## Testing Guidelines
-
-- **Import public entry points:** Tests import from `'iron-webcrypto'` and `'iron-webcrypto/legacy'`, not `../src/...`. `tests/encoding.test.ts` is the sole exception, testing the pure-JS encoding fallbacks directly.
-- **Node.js 22 compatibility:** Keep test files free of Deno-only APIs; CI runs the exact same test files across Deno, Node.js, and Bun via [`cross-bdd`](https://github.com/brc-dd/cross-bdd).
+- **Import public entry points:** Tests import from `'iron-webcrypto'` and `'iron-webcrypto/legacy'`, not `../src/...` (`package.json` maps `exports` to `src/` locally and `publishConfig.exports` to `dist/` on publish). `tests/encoding.test.ts` is the sole exception, testing the pure-JS encoding fallbacks directly.
+- **Cross-runtime `node:test`:** Tests use `node:test` and `node:assert/strict` with zero external test dependencies and run across Node.js 22/24/26, Bun, and Deno. Keep tests free of runtime-specific APIs.
 - **No global monkey-patching:** Do not replace `Date.now` or `crypto.getRandomValues` globally. Pass time via `now` (`Fe26.3`) or `localtimeOffsetMsec` (`Fe26.2`).
 - **No skipped tests:** Use `withSealer` / `runtimeSupports` in `tests/helpers.ts` so every algorithm and KDF is either round-trip tested or verified to reject with `IronError('UNSUPPORTED')`.
 - **Table-driven coverage:** Type test tables against public unions (`Algorithm`, `Hash`, `IronErrorCode`) so adding a new algorithm or error code fails type-checking until tests cover it.
-- **Track new test files in git:** CI discovers test files via `git ls-files`.
 - **Independent fixtures:** Generate `tests/fixtures/fe26.3.json` vectors outside `src/` (for example, using `node:crypto` OpenSSL primitives or Python) so reference tests catch implementation bugs instead of self-confirming.
 
-## Build, CI, and Release
+## Pull Requests
 
-```sh
-deno task build      # bundle ESM + .d.ts into dist/ (npm: iron-webcrypto, JSR: @brc-dd/iron)
-deno task update     # update dependencies and pinned tooling
-deno task release    # bump version, update CHANGELOG.md, commit, and tag
-```
-
-- Commits follow [Conventional Commits](https://www.conventionalcommits.org) (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`) so `deno task release` generates accurate `CHANGELOG.md` entries.
-- `.github/workflows/test.yaml` runs the [`cross-bdd`](https://github.com/brc-dd/cross-bdd) workflow: it builds `dist/`, runs `deno task check:only`, and runs the test suite on Deno (against `src/` via `deno.json`), Bun, and Node.js 22, 24, and 26 (against the packed `dist/` tarball).
-- Pushing a `v*` tag triggers `.github/workflows/publish.yaml`, which waits for CI, builds `dist/`, and publishes to JSR followed by npm.
+- For protocol changes or new public APIs, open an issue first to align on design.
+- Use [Conventional Commits](https://www.conventionalcommits.org) (`feat:`, `fix:`, `perf:`, `revert:`, `docs:`, `test:`, `refactor:`, `chore:`) so automated changelogs and version bumps stay accurate.
+- Make sure `pnpm check` and `pnpm build` pass locally. CI runs `pnpm check:only` plus the test suite on Node.js 22, 24, and 26 (against both `src/` and built `dist/`), Bun, and Deno.
+- If you modify `.github/workflows/`, run `gh actions-lock` to update `.github/workflows/actions.lock`.

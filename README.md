@@ -35,14 +35,9 @@ The example above generates a new random secret on every run, so tickets stop wo
 # npm / pnpm / yarn / bun
 npm install iron-webcrypto
 
-# Deno (via npm)
+# Deno
 deno add npm:iron-webcrypto
-
-# Deno (via JSR)
-deno add jsr:@brc-dd/iron
 ```
-
-When installing from JSR, import from `@brc-dd/iron` and `@brc-dd/iron/legacy` instead of `iron-webcrypto` and `iron-webcrypto/legacy`.
 
 - **Runtimes:** Tested on Node.js 22, 24, and 26, Deno, and Bun.
 - **TypeScript:** Requires TypeScript 5.7+. If you use `@types/node` 22 (which omits the global `CryptoKey` type), add `"dom"` to your `tsconfig.json` `lib` array.
@@ -50,7 +45,7 @@ When installing from JSR, import from `@brc-dd/iron` and `@brc-dd/iron/legacy` i
 
 ## Usage
 
-Full API documentation is generated from the TypeScript types and doc comments on [jsDocs](https://www.jsdocs.io/package/iron-webcrypto), [JSR](https://jsr.io/@brc-dd/iron/doc), and [npmx](https://npmx.dev/package-docs/iron-webcrypto/v/latest).
+Full API documentation is generated from the TypeScript types and doc comments on [jsDocs](https://www.jsdocs.io/package/iron-webcrypto) and [npmx](https://npmx.dev/package-docs/iron-webcrypto/v/latest).
 
 ### Secrets
 
