@@ -83,24 +83,6 @@ There are certain other differences because of the underlying implementation usi
 
 As a request, it would be great if someone with expertise in this field could thoroughly review the code.
 
-## Credits
-
-```txt
-@hapi/iron
-    Copyright (c) 2012-2022, Project contributors
-    Copyright (c) 2012-2020, Sideway Inc
-    All rights reserved.
-    https://cdn.jsdelivr.net/npm/@hapi/iron@7.0.1/LICENSE.md
-
-@smithy/util-base64
-    Copyright 2018-2020 Amazon.com, Inc. or its affiliates. All Rights Reserved.
-    https://cdn.jsdelivr.net/npm/@smithy/util-base64@3.0.0/LICENSE
-
-@smithy/util-utf8
-    Copyright 2018-2020 Amazon.com, Inc. or its affiliates. All Rights Reserved.
-    https://cdn.jsdelivr.net/npm/@smithy/util-utf8@3.0.0/LICENSE
-```
-
 ## Sponsors
 
 <p align="center">
