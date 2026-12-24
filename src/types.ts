@@ -123,6 +123,9 @@ export declare namespace password {
 
   /**
    * Key-value pairs hash of password id to value.
+   *
+   * Warning: `unseal()` treats any plain object as a `{ [id]: password }` map. Never pass a
+   * `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal()`.
    */
   type Hash = Record<string, Password | Secret | Specific>
 }
