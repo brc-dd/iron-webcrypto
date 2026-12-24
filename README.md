@@ -1,40 +1,38 @@
-# iron-webcrypto
+# iron-webcrypto (v2)
 
-[![npm](https://img.shields.io/npm/v/iron-webcrypto?style=flat-square)](https://www.npmjs.com/package/iron-webcrypto) [![jsr](https://img.shields.io/badge/jsr-@brc--dd/iron@v2.0.0-blue.svg?style=flat-square)](https://jsr.io/@brc-dd/iron) [![downloads](https://img.shields.io/npm/dm/iron-webcrypto?style=flat-square)](https://www.npmjs.com/package/iron-webcrypto)
+[![version](https://npmx.dev/api/registry/badge/version/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![license](https://npmx.dev/api/registry/badge/license/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![install size](https://npmx.dev/api/registry/badge/size/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![monthly downloads](https://npmx.dev/api/registry/badge/downloads-month/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto)
 
-WebCrypto-based implementation of `@hapi/iron`. It seals JSON-like data using symmetric encryption, signs it for integrity, and returns a compact, URL-safe string that can later be unsealed with the same password.
+WebCrypto-based implementation of `@hapi/iron` (`Fe26.2`). It seals JSON-like data using symmetric encryption, signs it for integrity, and returns a compact, URL-safe string that can later be unsealed with the same password.
 
-Works anywhere `crypto.subtle` is available: Node.js v20+, Deno, Bun, Cloudflare Workers, etc.
+> **Maintenance branch (`v2`):** For new projects, prefer `iron-webcrypto` v3 on the `main` branch (`Fe26.3` with AEAD, HKDF, `aad`, and `iron-webcrypto/legacy` for `Fe26.2` migration). This branch receives non-breaking security and bug fixes for existing v2 users.
 
-- Stateless, tamper-evident blobs for session-like data
-- Zero `node:crypto` or `node:buffer` usage; relies on standard WebCrypto
-- Compatible API with `@hapi/iron`
+Works anywhere `crypto.subtle` is available: Node.js 22+, Deno, Bun, Cloudflare Workers, etc.
+
+- Stateless, tamper-evident tickets for session-like data
+- Zero runtime dependencies; relies strictly on standard WebCrypto
+- Compatible wire format and API with `@hapi/iron`
 - ESM-only; typed TypeScript surface
 
 ## Installation
 
-Choose the variant that fits your toolchain:
-
 ```sh
-npm add iron-webcrypto
-pnpm add iron-webcrypto
-yarn add iron-webcrypto
-deno add npm:iron-webcrypto
-bun add iron-webcrypto
+# npm / pnpm / yarn / bun
+npm install iron-webcrypto@^2
+
+# Deno
+deno add npm:iron-webcrypto@^2
 ```
 
 <details>
 <summary>JSR package</summary>
 
 ```sh
-npx jsr add @brc-dd/iron
-pnpm add jsr:@brc-dd/iron
-yarn add jsr:@brc-dd/iron
-deno add jsr:@brc-dd/iron
-bun x jsr add @brc-dd/iron
+npx jsr add @brc-dd/iron@^2
+pnpm add jsr:@brc-dd/iron@^2
+yarn add jsr:@brc-dd/iron@^2
+deno add jsr:@brc-dd/iron@^2
+bunx jsr add @brc-dd/iron@^2
 ```
-
-Import it like this:
 
 ```ts
 import * as Iron from '@brc-dd/iron'
@@ -58,18 +56,17 @@ const unsealed = await Iron.unseal(sealed, password, Iron.defaults)
 // => { userId: 123, scope: ['user'] }
 ```
 
-- Check out [unjs/h3](https://github.com/unjs/h3), [vvo/iron-session](https://github.com/vvo/iron-session), and [other examples](<https://github.com/search?q=/from+%5B%22'%5D((npm:%7Cjsr:)?(iron-webcrypto%7C@brc-dd%5C/iron)%7Chttps:%5C/%5C/(deno%5C.land%5C/x%5C/iron%7Cesm%5C.sh%5C/(iron-webcrypto%7Cjsr%5C/@brc-dd%5C/iron)))/+(language:TypeScript+OR+language:JavaScript)+NOT+is:fork+&type=code>) to see this module in use.
 - Store secrets in environment variables or a secrets manager; avoid hardcoding keys.
-- While this module utilizes WebCrypto and technically works in a browser environment, it is not recommended for client-side code due to the security risks inherent in exposing encryption secrets to the client.
+- Keep secrets on the server. Any secret shipped to a browser can be extracted and used to forge tickets.
 
 ## API
 
-Reference: [jsDocs](https://www.jsdocs.io/package/iron-webcrypto)\
+Reference: [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/2.0.0) · [npmx](https://npmx.dev/package-docs/iron-webcrypto/v/2.0.0)\
 Background: [@hapi/iron docs](https://hapi.dev/module/iron/)
 
-- `defaults`: Commonly used `SealOptions` (AES-256-CBC + SHA-256, 256-bit salts, no TTL).
-- `seal(object, password, options)`: Serializes, encrypts, and signs data into the iron token string.
-- `unseal(sealed, password, options)`: Verifies, decrypts, and parses a sealed string.
+- `defaults`: Frozen default `SealOptions` (AES-256-CBC + SHA-256, 256-bit salts, 1 PBKDF2 iteration, no TTL).
+- `seal(object, password, options)`: Serializes, encrypts, and signs data into an iron ticket string.
+- `unseal(sealed, password, options)`: Verifies, decrypts, and parses a sealed ticket string.
 - `encrypt(password, options, data)` / `decrypt(password, options, data)`: Low-level helpers for symmetric encryption.
 - `hmacWithPassword(password, options, data)`: Produces a URL-safe Base64 HMAC digest.
 - `generateKey(password, options)`: Derives a `CryptoKey` and IV (for encryption) or salt (for HMAC).
@@ -92,29 +89,25 @@ Additional seal options:
 
 ### Password Shapes
 
-- Simple: string or `Uint8Array`.
-- With id: `{ id, secret }` or `{ id, encryption, integrity }`.
-- Hash map: `{ [id]: password | secret | specific }` (used by `unseal` to look up `passwordId` embedded in the token).
+- Simple: `string` or `Uint8Array`.
+- With ID (for `seal`): `{ id, secret }` or `{ id, encryption, integrity }`.
+- Key-ID map (for `unseal`): `{ [id]: password | secret | specific }` (key `'default'` handles tickets without an ID).
 
-### Errors
-
-Most functions throw when inputs are missing, too short, or malformed (e.g., unknown algorithms, invalid Base64, expired token, or unserializable data). Catch and handle these to swallow errors or surface meaningful responses to callers.
+> **Important:** `unseal()` treats every plain object as a `{ [id]: password }` map. Never pass a `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal()`—wrap it in a map such as `{ [key.id]: key }`.
 
 ## Advanced Usage
 
 ### Custom Serialization
 
-Swap the default JSON serializer for MessagePack, CBOR, Protobuf, or similar to cover broader data shapes when sealing and unsealing.
+Swap the default lossless JSON serializer for MessagePack, CBOR, or permissive `JSON.stringify`:
 
 ```ts
-import msgpack from '@msgpack/msgpack'
 import * as Iron from 'iron-webcrypto'
-import { base64ToUint8Array, uint8ArrayToBase64 } from 'uint8array-extras'
 
 const options: Iron.SealOptions = {
   ...Iron.defaults,
-  encode: (obj) => uint8ArrayToBase64(msgpack.encode(obj)),
-  decode: (str) => msgpack.decode(base64ToUint8Array(str)),
+  encode: JSON.stringify,
+  decode: JSON.parse,
 }
 
 const sealed = await Iron.seal(payload, password, options)
@@ -123,13 +116,13 @@ const unsealed = await Iron.unseal(sealed, password, options)
 
 ### App-Level Versioning
 
-Manage evolving data formats and encryption parameters by embedding version prefixes in the sealed token.
+Manage evolving data formats and encryption parameters by embedding version prefixes in the sealed ticket:
 
 ```ts
 import * as Iron from 'iron-webcrypto'
 
 const options = {
-  v1: Iron.defaults, // drop older versions once their TTL window closes
+  v1: Iron.defaults,
   v2: {
     ...Iron.defaults,
     encryption: {
@@ -143,18 +136,16 @@ const options = {
 } as const
 
 async function seal(payload: unknown): Promise<string> {
-  const sealed = await Iron.seal(payload, password, options.v2) // use latest version to seal new data
+  const sealed = await Iron.seal(payload, password, options.v2)
   return `v2.${sealed}`
 }
 
 async function unseal(sealed: string): Promise<unknown> {
-  if (sealed.startsWith('v2.')) {
+  if (sealed.startsWith('v2.'))
     return Iron.unseal(sealed.slice(3), password, options.v2)
-  }
-  if (sealed.startsWith('v1.')) {
+  if (sealed.startsWith('v1.'))
     return Iron.unseal(sealed.slice(3), password, options.v1)
-  }
-  throw new Error('Unknown version') // or choose a default behavior for legacy (unversioned) tokens
+  throw new Error('Unknown version')
 }
 ```
 
@@ -162,18 +153,14 @@ async function unseal(sealed: string): Promise<unknown> {
 
 ### From `@hapi/iron`
 
-The API is mostly compatible with `@hapi/iron`. Install the module and update your imports:
-
 ```diff
 - import * as Iron from '@hapi/iron'
 + import * as Iron from 'iron-webcrypto'
 ```
 
-Note that implementation differences may result in variations in error messages due to the use of standard Web APIs instead of Node.js-specific modules.
-
 ### From `iron-webcrypto` v1 to v2
 
-- v2 uses the global `crypto` implementation by default, eliminating the need to pass WebCrypto as the first parameter:
+- v2 uses the global `crypto` implementation by default, removing the leading `crypto` parameter:
 
   ```diff
   - const sealed = await Iron.seal(crypto, payload, password, Iron.defaults)
@@ -183,79 +170,26 @@ Note that implementation differences may result in variations in error messages 
   + const unsealed = await Iron.unseal(sealed, password, Iron.defaults)
   ```
 
-- The package is now ESM-only. Refer to [this gist](https://gist.github.com/sindresorhus/a39789f98801d908bbc7ff3ecc99d99c) for migration help.
-
-- The default encoder has been updated from `JSON.stringify` to a lossless JSON stringifier that validates that data can be round-tripped without modification. The new encoder throws an error when it encounters data that cannot be reliably serialized and deserialized, such as:
-
-  - Circular references
-  - Non-plain objects (with prototypes other than `Object.prototype` or `null`)
-  - Symbol keys or non-enumerable properties and methods
-  - `undefined` (empty) values in arrays (which become `null` with the standard `JSON.stringify`)
-  - Non-finite numbers (including `NaN`, `Infinity`, `-Infinity`)
-  - And any other data type not representable in JSON (e.g., `BigInt`, `Map`, `Set`, `Date`, `RegExp`, etc.)
-
-  Note that, `undefined` values in objects are ignored during serialization, and `-0` is converted to `0`.
-
-  This change ensures data integrity but may require updates to your code if you were previously relying on silent truncation of unserializable data. If you need to maintain the previous behavior, you have two options:
-
-  - Use the original JSON methods in options:
-
-    ```ts
-    const sealed = await Iron.seal(payload, password, {
-      ...Iron.defaults,
-      encode: JSON.stringify,
-    })
-    ```
-
-  - Pre-process data before sealing:
-
-    ```ts
-    const sealed = await Iron.seal(
-      JSON.parse(JSON.stringify(payload)),
-      password,
-      Iron.defaults,
-    )
-    ```
+- The package is ESM-only.
+- The default encoder uses lossless JSON serialization and rejects circular references, non-plain objects, symbol or non-enumerable properties, `Array` subclasses or arrays with extra properties, sparse arrays or `undefined` array elements, non-finite numbers, and non-JSON types (`BigInt`, `Map`, `Set`, `Date`, `RegExp`, etc.). `undefined` object properties are omitted and `-0` serializes as `0`. Pass `{ ...Iron.defaults, encode: JSON.stringify }` to restore permissive serialization.
 
 ## Security Considerations
 
-**You are responsible for securing your keys and integrating this library safely.** Quoting [MDN](https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API):
-
-> The Web Crypto API provides a number of low-level cryptographic primitives. It's very easy to misuse them, and the pitfalls involved can be very subtle.
->
-> Even assuming you use the basic cryptographic functions correctly, secure key management and overall security system design are extremely hard to get right, and are generally the domain of specialist security experts.
->
-> Errors in security system design and implementation can make the security of the system completely ineffective.
-
-### Algorithm Strengths
-
-The cryptographic primitives used in the Iron algorithm have weakened over time. While AES-256-CBC and HMAC-SHA256 remain secure for most use cases, periodically review your security requirements, especially for sensitive data.
-
-PBKDF2 with a single iteration is suboptimal for password hashing but was deemed acceptable for key derivation in this context. Mitigate this risk by using strong, high-entropy passwords. `openssl rand -base64 24` is a handy way to generate one locally.
-
-Modern applications should consider stronger algorithms like AES-GCM that provide Authenticated Encryption with Associated Data (AEAD). Future releases may explore using it with appropriate key management strategies like HKDF-derived per-payload keys or envelope encryption schemes.
-
-### Password Rotation
-
-Assigning an `id` to a password enables password rotation and improves the security of your deployment. Passwords should be rotated periodically to reduce the risk of compromise. When a password ID is provided, the ID is included in the iron protocol string and must match the ID used during unsealing.
-
-It is recommended to combine the password ID with the `ttl` option to generate iron protocol strings with limited validity. This approach allows passwords to be rotated without needing to retain all previous passwords -- only those used within the TTL window must be kept.
-
-### Threat Model
-
-This library is designed to provide confidentiality and integrity for data stored in untrusted environments, such as client-side storage or third-party services. However, it does not protect against all possible threats. Consider the following when using this library:
-
-- **Key Management**: Ensure that encryption keys are stored securely and are not exposed to unauthorized parties. Compromise of the key compromises all data sealed with it.
-- **Replay Attacks**: While the library supports TTL for tokens, it does not inherently prevent replay attacks. Implement additional measures if necessary.
-- **Side-Channel Attacks**: Be aware of potential side-channel attacks that could leak information about the sealed data or keys through timing or other observable behaviors.
-- **Data Sensitivity**: Evaluate the sensitivity of the data being sealed and ensure that the chosen algorithms and key sizes are appropriate for the level of security required.
+- **High-entropy secrets:** `defaults` uses 1 PBKDF2 iteration, so string passwords must be high-entropy random strings (e.g., `openssl rand -base64 24`).
+- **Bound untrusted ticket length:** `Fe26.2` has no built-in `maxLength`. Reject oversized input strings before calling `unseal()`.
+- **Raw `Uint8Array` keys with `aes-128-ctr`:** Always use a 16-byte encryption buffer (separate from a 32-byte integrity buffer) when using `aes-128-ctr` with raw `Uint8Array` keys. WebCrypto infers AES key size from buffer length, so a 32-byte buffer silently uses AES-256-CTR (incompatible with `@hapi/iron` and `iron-webcrypto` v3).
+- **Prototype pollution:** `JSON.parse` keeps `__proto__` as an own property. Pass a custom `decode` (such as `@hapi/bourne`) if you deep-merge unsealed values.
+- **Replay and revocation:** Tickets are stateless bearer tokens until expiration. Track revoked ticket hashes or token IDs on the server if you need immediate revocation.
 
 ## Development
 
-- Format: `deno task format`
-- Lint: `deno task lint`
-- Test: `deno task test`
-- Type check: `deno task type`
+```sh
+pnpm check            # format:check + lint (with type-check) + test
+pnpm test:all         # run tests on Node.js, Bun, and Deno concurrently
+pnpm build            # bundle ESM + .d.ts into dist/ and run publint
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for full contributor details.
 
 ## Sponsors
 
