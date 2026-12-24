@@ -1,3 +1,4 @@
+// @ts-check
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { describe, it } from 'node:test'
@@ -45,9 +46,11 @@ describe('Iron', () => {
   it('seals and unseals object without time offset', async () => {
     const options = Iron.clone(Iron.defaults)
     options.ttl = 200
+    // @ts-expect-error testing missing localtimeOffsetMsec
     delete options.localtimeOffsetMsec
     const sealed = await Iron.seal(obj, password, options)
     const options2 = Iron.clone(Iron.defaults)
+    // @ts-expect-error testing missing localtimeOffsetMsec
     delete options2.localtimeOffsetMsec
     const unsealed = await Iron.unseal(sealed, { default: password }, options2)
     assert.deepEqual(unsealed, obj)
@@ -99,6 +102,7 @@ describe('Iron', () => {
   })
 
   it('fails to turn object into a ticket (failed to stringify object)', async () => {
+    /** @type {unknown[]} */
     const cyclic = []
     cyclic[0] = cyclic
     const key = Iron.randomBits(128)
@@ -191,6 +195,7 @@ describe('Iron', () => {
 
   describe('generateKey()', () => {
     it('returns an error when password is missing', async () => {
+      // @ts-expect-error testing missing password and options
       await assertRejects(Iron.generateKey(null, null), 'Empty password')
     })
 
@@ -202,21 +207,27 @@ describe('Iron', () => {
     })
 
     it('returns an error when options are missing', async () => {
+      // @ts-expect-error testing null options
       await assertRejects(Iron.generateKey(password, null), 'Bad options')
+      // @ts-expect-error testing non-object options
       await assertRejects(Iron.generateKey(password, 'abc'), 'Bad options')
     })
 
     it('returns an error when an unknown or prototype algorithm is specified', async () => {
+      // @ts-expect-error testing unknown algorithm
       await assertRejects(Iron.generateKey(password, { algorithm: 'unknown' }), 'Unknown algorithm: unknown')
+      // @ts-expect-error testing prototype algorithm name
       await assertRejects(Iron.generateKey(password, { algorithm: 'toString' }), 'Unknown algorithm: toString')
     })
 
     it('returns an error when no salt and no salt bits are provided', async () => {
+      /** @type {Iron.GenerateKeyOptions<'sha256'>} */
       const options = { algorithm: 'sha256', iterations: 2, minPasswordlength: 32 }
       await assertRejects(Iron.generateKey(password, options), 'Missing salt and saltBits options')
     })
 
     it('returns an error when invalid salt bits are provided', async () => {
+      /** @type {Iron.GenerateKeyOptions<'sha256'>} */
       const options = { saltBits: 999_999_999_999_999, algorithm: 'sha256', iterations: 2, minPasswordlength: 32 }
       await assertRejects(Iron.generateKey(password, options), [
         'Invalid typed array length',
@@ -240,22 +251,28 @@ describe('Iron', () => {
 
   describe('encrypt()', () => {
     it('returns an error when password is missing or algorithm is not a cipher', async () => {
+      // @ts-expect-error testing missing password and options
       await assertRejects(Iron.encrypt(null, null, 'data'), 'Empty password')
+      // @ts-expect-error testing integrity options passed to encrypt
       await assertRejects(Iron.encrypt(password, Iron.defaults.integrity, 'data'), 'Unknown algorithm: sha256')
     })
   })
 
   describe('decrypt()', () => {
     it('returns an error when password is missing or algorithm is not a cipher', async () => {
+      // @ts-expect-error testing missing password and options
       await assertRejects(Iron.decrypt(null, null, 'data'), 'Empty password')
+      // @ts-expect-error testing integrity options passed to decrypt
       await assertRejects(Iron.decrypt(password, Iron.defaults.integrity, 'data'), 'Unknown algorithm: sha256')
     })
   })
 
   describe('hmacWithPassword()', () => {
     it('returns an error when password is missing or algorithm is not a MAC', async () => {
+      // @ts-expect-error testing missing password and options
       await assertRejects(Iron.hmacWithPassword(null, null, 'data'), 'Empty password')
       await assertRejects(
+        // @ts-expect-error testing encryption options passed to hmacWithPassword
         Iron.hmacWithPassword(password, Iron.defaults.encryption, 'data'),
         'Unknown algorithm: aes-256-cbc',
       )
@@ -272,12 +289,15 @@ describe('Iron', () => {
 
   describe('seal()', () => {
     it('returns an error when password is missing', async () => {
+      // @ts-expect-error testing missing password
       await assertRejects(Iron.seal('data', null, Iron.defaults), 'Empty password')
     })
 
     it('returns an error when options are invalid', async () => {
+      // @ts-expect-error testing null options
       await assertRejects(Iron.seal('data', password, null), 'Bad options')
       const options = Iron.clone(Iron.defaults)
+      // @ts-expect-error testing empty integrity options
       options.integrity = {}
       await assertRejects(Iron.seal('data', password, options), 'Unknown algorithm: undefined')
 
@@ -291,6 +311,7 @@ describe('Iron', () => {
 
     it('returns an error when password.id is invalid', async () => {
       await assertRejects(Iron.seal('data', { id: 'asd$', secret: 'asd' }, Iron.defaults), 'Invalid password id')
+      // @ts-expect-error testing non-string password id
       await assertRejects(Iron.seal('data', { id: 123, secret: password }, Iron.defaults), 'Invalid password id')
     })
   })
@@ -317,6 +338,7 @@ describe('Iron', () => {
       const ticket =
         'x*Fe26.2**a6dc6339e5ea5dfe7a135631cf3b7dcf47ea38246369d45767c928ea81781694*D3DLEoi-Hn3c972TPpZXqw*mCBhmhHhRKk9KtBjwu3h-1lx1MHKkgloQPKRkQZxpnDwYnFkb3RqdVTQRcuhGf4M**ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5*HfWzyJlz_UP9odmXvUaVK1TtdDuOCaezr-TAg2GjBCU'
       await assertRejects(Iron.unseal(ticket, password, Iron.defaults), 'Incorrect number of sealed components')
+      // @ts-expect-error testing non-string sealed input
       await assertRejects(Iron.unseal(123, password, Iron.defaults), 'Incorrect number of sealed components')
       await assertRejects(
         Iron.unseal('*'.repeat(100_000), password, Iron.defaults),
@@ -327,6 +349,7 @@ describe('Iron', () => {
     it('returns an error when password is missing or prototype-chain key id is used', async () => {
       const ticket =
         'Fe26.2**a6dc6339e5ea5dfe7a135631cf3b7dcf47ea38246369d45767c928ea81781694*D3DLEoi-Hn3c972TPpZXqw*mCBhmhHhRKk9KtBjwu3h-1lx1MHKkgloQPKRkQZxpnDwYnFkb3RqdVTQRcuhGf4M**ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5*HfWzyJlz_UP9odmXvUaVK1TtdDuOCaezr-TAg2GjBCU'
+      // @ts-expect-error testing missing password
       await assertRejects(Iron.unseal(ticket, null, Iron.defaults), 'Empty password')
 
       const baseParts = ticket.split('*')
@@ -358,6 +381,7 @@ describe('Iron', () => {
       const valid = await Iron.seal(obj, password, Iron.defaults)
       const parts = valid.split('*')
       const mac = parts[7]
+      assert.ok(mac)
       await assertRejects(
         Iron.unseal(`${parts.slice(0, 7).join('*')}*${mac}=`, password, Iron.defaults),
         'Bad hmac value',
@@ -367,7 +391,9 @@ describe('Iron', () => {
         'Bad hmac value',
       )
       const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
-      const flippedLast = alphabet[alphabet.indexOf(mac.at(-1)) ^ 1]
+      const lastChar = mac.at(-1)
+      assert.ok(lastChar)
+      const flippedLast = alphabet[alphabet.indexOf(lastChar) ^ 1]
       await assertRejects(
         Iron.unseal(`${parts.slice(0, 7).join('*')}*${mac.slice(0, -1)}${flippedLast}`, password, Iron.defaults),
         'Bad hmac value',
@@ -383,8 +409,10 @@ describe('Iron', () => {
     it('returns an error when decryption fails', async () => {
       const macBaseString =
         'Fe26.2**a6dc6339e5ea5dfe7a135631cf3b7dcf47ea38246369d45767c928ea81781694*D3DLEoi-Hn3c972TPpZXqw*mCBhmhHhRKk9KtBjwu3h-1lx1MHKkgloQPKRkQZxpnDwYnFkb3RqdVTQRcuhGf4M??*'
-      const options = Iron.clone(Iron.defaults).integrity
-      options.salt = 'ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5'
+      const options = {
+        ...Iron.defaults.integrity,
+        salt: 'ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5',
+      }
       const mac = await Iron.hmacWithPassword(password, options, macBaseString)
       const ticket = `${macBaseString}*${mac.salt}*${mac.digest}`
       await assertRejects(Iron.unseal(ticket, password, Iron.defaults), 'Invalid base64url string')
@@ -393,8 +421,10 @@ describe('Iron', () => {
     it('returns an error when iv base64 decoding fails', async () => {
       const macBaseString =
         'Fe26.2**a6dc6339e5ea5dfe7a135631cf3b7dcf47ea38246369d45767c928ea81781694*D3DLEoi-Hn3c972TPpZXqw??*mCBhmhHhRKk9KtBjwu3h-1lx1MHKkgloQPKRkQZxpnDwYnFkb3RqdVTQRcuhGf4M*'
-      const options = Iron.clone(Iron.defaults).integrity
-      options.salt = 'ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5'
+      const options = {
+        ...Iron.defaults.integrity,
+        salt: 'ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5',
+      }
       const mac = await Iron.hmacWithPassword(password, options, macBaseString)
       const ticket = `${macBaseString}*${mac.salt}*${mac.digest}`
       await assertRejects(Iron.unseal(ticket, password, Iron.defaults), 'Invalid base64url string')
@@ -431,8 +461,10 @@ describe('Iron', () => {
     it('returns an error when expired or timestampSkewSec is invalid', async () => {
       const macBaseString =
         'Fe26.2**a38dc7a7bf2f8ff650b103d8c669d76ad219527fbfff3d98e3b30bbecbe9bd3b*nTsatb7AQE1t0uMXDx-2aw*uIO5bRFTwEBlPC1Nd_hfSkZfqxkxuY1EO2Be_jJPNQCqFNumRBjQAl8WIKBW1beF*1380495854060'
-      const options = Iron.clone(Iron.defaults).integrity
-      options.salt = 'e4fe33b6dc4c7ef5ad7907f015deb7b03723b03a54764aceeb2ab1235cc8dce3'
+      const options = {
+        ...Iron.defaults.integrity,
+        salt: 'e4fe33b6dc4c7ef5ad7907f015deb7b03723b03a54764aceeb2ab1235cc8dce3',
+      }
       const mac = await Iron.hmacWithPassword(password, options, macBaseString)
       const ticket = `${macBaseString}*${mac.salt}*${mac.digest}`
       await assertRejects(Iron.unseal(ticket, password, Iron.defaults), 'Expired seal')
@@ -445,8 +477,10 @@ describe('Iron', () => {
     it('returns an error when expiration is invalid', async () => {
       const macBaseString =
         'Fe26.2**a38dc7a7bf2f8ff650b103d8c669d76ad219527fbfff3d98e3b30bbecbe9bd3b*nTsatb7AQE1t0uMXDx-2aw*uIO5bRFTwEBlPC1Nd_hfSkZfqxkxuY1EO2Be_jJPNQCqFNumRBjQAl8WIKBW1beF*a'
-      const options = Iron.clone(Iron.defaults).integrity
-      options.salt = 'e4fe33b6dc4c7ef5ad7907f015deb7b03723b03a54764aceeb2ab1235cc8dce3'
+      const options = {
+        ...Iron.defaults.integrity,
+        salt: 'e4fe33b6dc4c7ef5ad7907f015deb7b03723b03a54764aceeb2ab1235cc8dce3',
+      }
       const mac = await Iron.hmacWithPassword(password, options, macBaseString)
       const ticket = `${macBaseString}*${mac.salt}*${mac.digest}`
       await assertRejects(Iron.unseal(ticket, password, Iron.defaults), 'Invalid expiration')
@@ -454,6 +488,10 @@ describe('Iron', () => {
   })
 })
 
+/**
+ * @param {Promise<unknown>} promise
+ * @param {string | string[]} expectedMessage
+ */
 async function assertRejects(promise, expectedMessage) {
   const expected = typeof expectedMessage === 'string' ? [expectedMessage] : expectedMessage
   await assert.rejects(promise, (err) => {
