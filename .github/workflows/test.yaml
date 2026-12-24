@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: pnpm/setup@v3.2.0
         with:
-          runtime: node@24
+          runtime: node@26
           cache: true
           require-lockfile: true
       - run: pnpm check:only
@@ -38,11 +38,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: node@20, runtime: node@24, testNode: '20' }
+          - { name: node@20, runtime: node@26, testNode: '20' }
           - { runtime: node@22, script: test, dist: true }
           - { runtime: node@24, script: test, dist: true }
+          - { runtime: node@26, script: test, dist: true }
+          - { runtime: deno@2, script: 'test:deno' }
           - { runtime: bun@latest, script: 'test:bun' }
-          - { runtime: deno@latest, script: 'test:deno' }
 
     steps:
       - uses: actions/checkout@v7.0.1
