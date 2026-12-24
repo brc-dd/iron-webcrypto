@@ -40,8 +40,8 @@ jobs:
         runtime: [node@22, node@24, node@26, node@27]
         include:
           - { script: test, dist: true }
-          - { runtime: deno@2, script: 'test:deno' }
           - { runtime: bun@latest, script: 'test:bun' }
+          - { runtime: deno@latest, script: 'test:deno' }
 
     steps:
       - uses: actions/checkout@v7.0.1
