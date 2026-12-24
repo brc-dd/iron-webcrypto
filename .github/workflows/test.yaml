@@ -42,8 +42,8 @@ jobs:
           - { runtime: node@22, script: test, dist: true }
           - { runtime: node@24, script: test, dist: true }
           - { runtime: node@26, script: test, dist: true }
-          - { runtime: deno@2, script: 'test:deno' }
           - { runtime: bun@latest, script: 'test:bun' }
+          - { runtime: deno@2, script: 'test:deno' }
 
     steps:
       - uses: actions/checkout@v7.0.1
