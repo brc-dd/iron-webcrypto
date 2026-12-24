@@ -6,7 +6,8 @@ release:
 
 hooks:
   post_bump:
-    - pnpm format CHANGELOG.md package.json
+    - pnpm format CHANGELOG.md package.json jsr.json
   post_tag:
     - pnpm build
     - pnpm publish --no-git-checks --tag "$GH_BUMP_CHANNEL"
+    - pnpm jsr publish

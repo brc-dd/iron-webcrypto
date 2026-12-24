@@ -37,7 +37,12 @@ npm install iron-webcrypto
 
 # Deno
 deno add npm:iron-webcrypto
+
+# JSR
+npx jsr add @brc-dd/iron
 ```
+
+When installed from JSR, import from `@brc-dd/iron` and `@brc-dd/iron/legacy`.
 
 - **Runtimes:** Tested on Node.js 22, 24, and 26, Deno, and Bun.
 - **TypeScript:** Requires TypeScript 5.7+. If you use `@types/node` 22 (which omits the global `CryptoKey` type), add `"dom"` to your `tsconfig.json` `lib` array.
@@ -45,7 +50,7 @@ deno add npm:iron-webcrypto
 
 ## Usage
 
-Full API documentation is generated from the TypeScript types and doc comments on [jsDocs](https://www.jsdocs.io/package/iron-webcrypto) and [npmx](https://npmx.dev/package-docs/iron-webcrypto/v/latest).
+Full API documentation is generated from the TypeScript types and doc comments on [jsDocs](https://www.jsdocs.io/package/iron-webcrypto), [npmx](https://npmx.dev/package-docs/iron-webcrypto/v/latest), and [JSR](https://jsr.io/@brc-dd/iron/doc).
 
 ### Secrets
 
