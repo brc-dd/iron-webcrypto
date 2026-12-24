@@ -449,20 +449,6 @@ Remove `iron-webcrypto/legacy` once old tickets expire (note that `defaults.ttl`
 - [CONTRIBUTING.md](CONTRIBUTING.md): Codebase layout, conventions, testing, and release process.
 - [CHANGELOG.md](CHANGELOG.md): Release history.
 
-## Credits & License
-
-`iron-webcrypto` began as a WebCrypto port of [`@hapi/iron`](https://github.com/hapijs/iron). The `Fe26.2` format and legacy error messages come from `@hapi/iron`:
-
-```text
-@hapi/iron
-    Copyright (c) 2012-2022, Project contributors
-    Copyright (c) 2012-2020, Sideway Inc
-    All rights reserved.
-    https://cdn.jsdelivr.net/npm/@hapi/iron@7.0.1/LICENSE.md
-```
-
-Licensed under the MIT License. See [LICENSE.md](LICENSE.md).
-
 ## Sponsors
 
 <p align="center">
