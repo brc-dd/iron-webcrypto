@@ -198,7 +198,7 @@ importers:
         specifier: ^0.16.1
         version: 0.16.1
       node:
-        specifier: runtime:>=22
+        specifier: runtime:>=20
         version: runtime:26.15.1
       oxfmt:
         specifier: ^0.84.0

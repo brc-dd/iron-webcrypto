@@ -6,7 +6,7 @@ WebCrypto-based implementation of `@hapi/iron` (`Fe26.2`). It seals JSON-like da
 
 > **Maintenance branch (`v2`):** For new projects, prefer `iron-webcrypto` v3 on the `main` branch (`Fe26.3` with AEAD, HKDF, `aad`, and `iron-webcrypto/legacy` for `Fe26.2` migration). This branch receives non-breaking security and bug fixes for existing v2 users.
 
-Works anywhere `crypto.subtle` is available: Node.js 22+, Deno, Bun, Cloudflare Workers, etc.
+Works anywhere `crypto.subtle` is available: Node.js 20+, Deno, Bun, Cloudflare Workers, etc. (Requires TypeScript 5.7+.)
 
 - Stateless, tamper-evident tickets for session-like data
 - Zero runtime dependencies; relies strictly on standard WebCrypto

@@ -68,7 +68,7 @@
     "runtime": [
       {
         "name": "node",
-        "version": ">=22",
+        "version": ">=20",
         "onFail": "download"
       },
       {
