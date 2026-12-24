@@ -5,3 +5,5 @@ enablePrePostScripts: false
 publishWaitTimeout: 600000
 skills:
   dirs: []
+overrides:
+  webcrypto-core: 1.8.1

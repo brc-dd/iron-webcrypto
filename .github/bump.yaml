@@ -1,3 +1,7 @@
+extra_files:
+  - path: README.md
+    pattern: 'iron-webcrypto/v/?(?P<version>[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)'
+
 pull_request:
   title: 'release:'
 

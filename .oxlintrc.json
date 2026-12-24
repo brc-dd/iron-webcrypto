@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": ["dist", "mod.ts"],
   "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "jsdoc"],
   "categories": { "correctness": "error", "suspicious": "error" },
   "rules": { "typescript/no-unsafe-type-assertion": "off" },
@@ -9,6 +10,7 @@
       "rules": {
         "eslint/no-sparse-arrays": "off",
         "unicorn/consistent-function-scoping": "off",
+        "unicorn/prefer-node-protocol": "off",
         "typescript/no-floating-promises": [
           "error",
           { "allowForKnownSafeCalls": [{ "from": "package", "name": ["describe", "it"], "package": "node:test" }] }

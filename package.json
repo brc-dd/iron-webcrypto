@@ -61,6 +61,7 @@
     "test:watch": "node --test --watch"
   },
   "devDependencies": {
+    "@peculiar/webcrypto": "1.6.0",
     "@types/node": "^26.6.12",
     "jsr": "^0.16.1",
     "oxfmt": "^0.84.0",

@@ -5,7 +5,7 @@ import { B64_CODES, B64_VALUES, utf8Decoder, utf8Encoder } from './internal.ts'
  * @param value The string to convert
  * @returns The Uint8Array
  */
-export const stringToBuffer = (value: string): Uint8Array<ArrayBuffer> => {
+export const stringToBuffer = (value: string): Uint8Array => {
   return utf8Encoder.encode(value)
 }
 
@@ -25,7 +25,7 @@ export const bufferToString = (value: Uint8Array): string => {
  *
  * @see https://tools.ietf.org/html/rfc4648#section-5
  */
-export const base64urlDecode = (input: string): Uint8Array<ArrayBuffer> => {
+export const base64urlDecode = (input: string): Uint8Array => {
   // Strip valid trailing padding (at most two '=' when padded to a multiple of 4).
   let end = input.length
   if (end > 0 && end % 4 === 0 && input.charCodeAt(end - 1) === 61) {

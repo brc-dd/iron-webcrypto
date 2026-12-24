@@ -8,5 +8,6 @@
   "proseWrap": "never",
   "sortImports": true,
   "sortPackageJson": { "sortScripts": true },
+  "ignorePatterns": ["dist"],
   "overrides": [{ "files": ["*.md"], "options": { "printWidth": 88 } }]
 }

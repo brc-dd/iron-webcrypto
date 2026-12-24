@@ -4,7 +4,7 @@
 
 WebCrypto-based replacement for `@hapi/iron` (`Fe26.2`), written using standard Web Crypto and `Uint8Array` APIs with zero runtime dependencies and dual ESM/CJS support.
 
-> **Maintenance branch (`v1`):** For new projects, prefer `iron-webcrypto` v3 on the `main` branch (`Fe26.3` with AEAD, HKDF, `aad`, and `iron-webcrypto/legacy` for `Fe26.2` migration). This branch receives non-breaking security and bug fixes for existing v1 users. Note that `deno.land/x/iron` is read-only; install updates from npm or JSR.
+> **Maintenance branch (`v1`):** For new projects, prefer `iron-webcrypto` v3 on the `main` branch (`Fe26.3` with AEAD, HKDF, `aad`, and `iron-webcrypto/legacy` for `Fe26.2` migration). This branch receives non-breaking security and bug fixes for existing v1 users (including Node.js 14+ via `@peculiar/webcrypto` v1, Deno v1 HTTPS imports, and older TypeScript versions). Note that `deno.land/x/iron` is read-only; install updates from npm, JSR, or GitHub raw URLs.
 
 ## Installation
 
@@ -17,7 +17,7 @@ deno add npm:iron-webcrypto@^1
 ```
 
 <details>
-<summary>JSR package</summary>
+<summary>JSR package and Deno HTTPS imports</summary>
 
 ```sh
 npx jsr add @brc-dd/iron@^1
@@ -29,6 +29,12 @@ bunx jsr add @brc-dd/iron@^1
 
 ```ts
 import * as Iron from '@brc-dd/iron'
+```
+
+For Deno v1 / HTTPS imports over GitHub raw content:
+
+```ts
+import * as Iron from 'https://raw.githubusercontent.com/brc-dd/iron-webcrypto/v1.2.1/mod.ts'
 ```
 
 </details>
@@ -47,7 +53,7 @@ const sealed = await Iron.seal(crypto, { userId: 123 }, password, Iron.defaults)
 const unsealed = await Iron.unseal(crypto, sealed, password, Iron.defaults)
 ```
 
-Pass `globalThis.crypto` in Node.js 19+, Deno, Bun, and edge runtimes, `require('node:crypto').webcrypto` in older Node.js versions, or [`uncrypto`](https://github.com/unjs/uncrypto).
+Pass `globalThis.crypto` in Node.js 19+, Deno, Bun, and edge runtimes, `require('node:crypto').webcrypto` in Node.js 15–18, [`@peculiar/webcrypto`](https://github.com/PeculiarVentures/webcrypto) v1 on Node.js 14, or [`uncrypto`](https://github.com/unjs/uncrypto).
 
 > **Important:** `unseal()` treats every plain object as a `{ [id]: password }` map (`default` handles tickets without an ID). Never pass a `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal()`—wrap it in a map such as `{ [key.id]: key }`.
 
