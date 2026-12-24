@@ -54,6 +54,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "jsr": "^0.16.1",
     "oxfmt": "^0.84.0",
     "oxlint": "^1.99.0",
     "publint": "^0.3.25",

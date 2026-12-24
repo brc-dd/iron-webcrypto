@@ -194,6 +194,9 @@ importers:
       deno:
         specifier: runtime:>=2
         version: runtime:2.9.10
+      jsr:
+        specifier: ^0.16.1
+        version: 0.16.1
       node:
         specifier: runtime:>=22
         version: runtime:26.15.1
@@ -861,9 +864,17 @@ packages:
     resolution: {integrity: sha512-vXoV9PjKHEednCUu01e98TkImxy67e3BJXbTIOmIq4Hyzw3IAwYRcuPkfeTzJzwyyts4kjuA73x+pWJLc4f86A==}
     engines: {node: ^22.18.0 || >=24.0.0}
 
+  jsr@0.16.1:
+    resolution: {integrity: sha512-a2BCF8RTDRmyijQfMIulEuzqNVFvUxKm7MgCijtNMuapV2O5qeI59ifvxH1+iQ6jcsFAkJXsxOlwrnGP11lFVw==}
+    hasBin: true
+
   mri@1.2.0:
     resolution: {integrity: sha512-tzzskb3bG8LvYGFF/mDTpq3jpI6Q9wc3LEmBaghu+DdCssd1FakN7Bc0hVNmEyGq1bq3RgfkCb3cmQLpNPOroA==}
     engines: {node: '>=4'}
+
+  node-stream-zip@1.17.0:
+    resolution: {integrity: sha512-+jPSSbGsth/YEq/5DbqkE+egYT+LfcOYBwtq8ZMOSYzdsBgw9hmjHGyQb1cE6OWrYVaS3lmBTNTf/7vBR0G8nQ==}
+    engines: {node: '>=0.12.0'}
 
   node@runtime:26.15.1:
     resolution:
@@ -1401,7 +1412,13 @@ snapshots:
 
   import-without-cache@0.4.1: {}
 
+  jsr@0.16.1:
+    dependencies:
+      node-stream-zip: 1.17.0
+
   mri@1.2.0: {}
+
+  node-stream-zip@1.17.0: {}
 
   node@runtime:26.15.1: {}
 
