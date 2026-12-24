@@ -49,9 +49,6 @@
     "test:deno": "deno test",
     "test:watch": "node --test --watch"
   },
-  "dependencies": {
-    "uint8array-extras": "^1.5.0"
-  },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "jsr": "^0.16.1",
