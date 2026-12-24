@@ -44,12 +44,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: node@14, runtime: node@26, legacyNode: '14' }
-          - { name: node@16, runtime: node@26, legacyNode: '16' }
-          - { name: node@18, runtime: node@26, legacyNode: '18' }
-          - { name: node@20, runtime: node@26, legacyNode: '20' }
-          - { name: deno@1, denoVersion: v1.x }
+          - { name: node@14, runtime: node@26, testNode: '14' }
+          - { name: node@16, runtime: node@26, testNode: '16' }
+          - { name: node@18, runtime: node@26, testNode: '18' }
+          - { name: node@20, runtime: node@26, testNode: '20' }
           - { runtime: bun@latest, script: 'test:bun' }
+          - { name: deno@1, deno: v1.x }
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -61,13 +61,13 @@ jobs:
           runtime: ${{ matrix.runtime }}
           cache: true
           require-lockfile: true
-      - if: matrix.denoVersion
+      - if: matrix.deno
         uses: denoland/setup-deno@v2.0.5
         with:
-          deno-version: ${{ matrix.denoVersion }}
-      - if: matrix.legacyNode
-        run: pnx "node@tool:${{ matrix.legacyNode }}" tests/node-legacy.mjs
-      - if: matrix.denoVersion
+          deno-version: ${{ matrix.deno }}
+      - if: matrix.testNode
+        run: pnx "node@tool:${{ matrix.testNode }}" tests/node-legacy.mjs
+      - if: matrix.deno
         run: |
           deno check mod.ts
           deno run tests/deno-v1.mjs
