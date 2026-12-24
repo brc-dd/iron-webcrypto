@@ -25,7 +25,11 @@ jobs:
         with:
           runtime: node@26
           cache: true
+          require-lockfile: true
       - run: pnpm check:only
+      - run: pnpm audit --ignore-registry-errors
+      - run: pnpm audit signatures
+      - run: pnpm audit deprecations
 
   test:
     name: test (${{ matrix.runtime }})
@@ -47,11 +51,12 @@ jobs:
         with:
           runtime: ${{ matrix.runtime }}
           cache: true
+          require-lockfile: true
       - run: pnpm ${{ matrix.script }}
       - name: Test built dist
         if: matrix.dist
         run: |
           pnpm build
-          pkg=$(jq '.exports = (.publishConfig.exports)' package.json)
-          echo "$pkg" > package.json
+          manifest=$(pnpm pack --dry-run --json | jq '.manifest')
+          printf '%s\n' "$manifest" > package.json
           pnpm test

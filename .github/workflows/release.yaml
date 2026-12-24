@@ -56,6 +56,8 @@ jobs:
           runtime: node@26
           install: false
       - uses: brc-dd/gh-bump@v0.3.0
+        env:
+          PNPM_CONFIG_RUNTIME: 'false'
         with:
           command: release
 
@@ -79,6 +81,8 @@ jobs:
           runtime: node@26
           install: false
       - uses: brc-dd/gh-bump@v0.3.0
+        env:
+          PNPM_CONFIG_RUNTIME: 'false'
         with:
           command: pr
           pr-args: ${{ inputs.bump != '' && format('--bump {0}', inputs.bump) || '' }}

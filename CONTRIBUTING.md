@@ -20,6 +20,7 @@ pnpm lint             # type-aware lint + type-check (including types.test-d.ts)
 pnpm lint:fix         # lint with autofix
 pnpm check:only       # format:check + lint
 pnpm test             # run all tests on Node.js
+pnpm test:all         # run tests on Node.js, Bun, and Deno concurrently
 pnpm test:watch       # re-run tests on change
 pnpm test:bun         # run all tests on Bun
 pnpm test:deno        # run all tests on Deno

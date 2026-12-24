@@ -1,0 +1,7 @@
+minimumReleaseAge: 1440
+minimumReleaseAgeIgnoreMissingTime: false
+trustPolicy: no-downgrade
+enablePrePostScripts: false
+publishWaitTimeout: 600000
+skills:
+  dirs: []

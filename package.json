@@ -47,22 +47,23 @@
     "lint": "oxlint --type-check",
     "lint:fix": "oxlint --type-check --fix",
     "test": "node --test",
+    "test:all": "pnpm run --no-bail '/^test(:(bun|deno))?$/'",
     "test:bun": "bun test",
     "test:deno": "deno test",
     "test:watch": "node --test --watch"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "oxfmt": "^0.83.0",
-    "oxlint": "^1.98.0",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
     "publint": "^0.3.25",
-    "tsdown": "^0.23.10",
+    "tsdown": "^0.23.11",
     "tsrs": "^7.1.0"
   },
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "^12",
+      "version": "^12.30.0",
       "onFail": "download"
     },
     "runtime": [
