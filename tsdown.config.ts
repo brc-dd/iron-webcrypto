@@ -8,7 +8,7 @@ const config: UserConfig = defineConfig({
   outputOptions: { comments: { jsdoc: false } },
   publint: true,
   failOnWarn: true,
-  suppressWarnings: ['tsrs support is highly experimental'],
+  suppressWarnings: ['tsrs support is experimental'],
 })
 
 export default config
