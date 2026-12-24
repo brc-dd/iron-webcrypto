@@ -1,38 +1,4 @@
-// https://github.com/smithy-lang/smithy-typescript/blob/d4cd0661109dd77e65f382f9b8d6d6d7abee92b6/packages/util-base64/src/constants.browser.ts
-
-const alphabetByEncoding: Record<string, number> = {}
-const alphabetByValue: string[] = Array.from({ length: 64 })
-
-for (let i = 0, start = 'A'.charCodeAt(0), limit = 'Z'.charCodeAt(0); i + start <= limit; i++) {
-  const char = String.fromCharCode(i + start)
-  alphabetByEncoding[char] = i
-  alphabetByValue[i] = char
-}
-
-for (let i = 0, start = 'a'.charCodeAt(0), limit = 'z'.charCodeAt(0); i + start <= limit; i++) {
-  const char = String.fromCharCode(i + start)
-  const index = i + 26
-  alphabetByEncoding[char] = index
-  alphabetByValue[index] = char
-}
-
-for (let i = 0; i < 10; i++) {
-  alphabetByEncoding[i.toString(10)] = i + 52
-  const char = i.toString(10)
-  const index = i + 52
-  alphabetByEncoding[char] = index
-  alphabetByValue[index] = char
-}
-
-// modified to use - and _ instead of + and /
-alphabetByEncoding['-'] = 62
-alphabetByValue[62] = '-'
-alphabetByEncoding['_'] = 63
-alphabetByValue[63] = '_'
-
-const bitsPerLetter = 6
-const bitsPerByte = 8
-const maxLetterValue = 0b11_1111
+import { B64_CODES, B64_VALUES, utf8Decoder, utf8Encoder } from './internal.ts'
 
 /**
  * Convert a string to a Uint8Array.
@@ -40,7 +6,7 @@ const maxLetterValue = 0b11_1111
  * @returns The Uint8Array
  */
 export const stringToBuffer = (value: string): Uint8Array<ArrayBuffer> => {
-  return new TextEncoder().encode(value)
+  return utf8Encoder.encode(value)
 }
 
 /**
@@ -49,89 +15,84 @@ export const stringToBuffer = (value: string): Uint8Array<ArrayBuffer> => {
  * @returns The string
  */
 export const bufferToString = (value: Uint8Array): string => {
-  return new TextDecoder().decode(value)
+  return utf8Decoder.decode(value)
 }
-
-// https://github.com/smithy-lang/smithy-typescript/blob/d4cd0661109dd77e65f382f9b8d6d6d7abee92b6/packages/util-base64/src/fromBase64.browser.ts
 
 /**
  * Decode a base64url string to a Uint8Array.
- * @param _input The base64url string to decode (automatically padded as necessary)
+ * @param input The base64url string to decode (automatically padded as necessary)
  * @returns The Uint8Array
  *
  * @see https://tools.ietf.org/html/rfc4648#section-5
  */
-export const base64urlDecode = (_input: string): Uint8Array<ArrayBuffer> => {
-  // added to pad with = to a multiple of 4
-  const input = _input + '='.repeat((4 - (_input.length % 4)) % 4)
-
-  let totalByteLength = (input.length / 4) * 3
-  if (input.endsWith('==')) {
-    totalByteLength -= 2
-  } else if (input.endsWith('=')) {
-    totalByteLength--
+export const base64urlDecode = (input: string): Uint8Array<ArrayBuffer> => {
+  // Strip valid trailing padding (at most two '=' when padded to a multiple of 4).
+  let end = input.length
+  if (end > 0 && end % 4 === 0 && input.charCodeAt(end - 1) === 61) {
+    end--
+    if (end > 0 && input.charCodeAt(end - 1) === 61) end--
   }
-  const out = new ArrayBuffer(totalByteLength)
-  const dataView = new DataView(out)
-  for (let i = 0; i < input.length; i += 4) {
-    let bits = 0
-    let bitLength = 0
-    for (let j = i, limit = i + 3; j <= limit; j++) {
-      if (input[j] === '=') {
-        bits >>= bitsPerLetter
-      } else {
-        // If we don't check for this, we'll end up using undefined in a bitwise
-        // operation, in which it will be treated as 0.
-        const ch = input[j]!
-        if (!(ch in alphabetByEncoding)) {
-          throw new TypeError(`Invalid character ${ch} in base64 string.`)
-        }
-        bits |= alphabetByEncoding[input[j]!]! << ((limit - j) * bitsPerLetter)
-        bitLength += bitsPerLetter
-      }
-    }
 
-    const chunkOffset = (i / 4) * 3
-    bits >>= bitLength % bitsPerByte
-    const byteLength = Math.floor(bitLength / bitsPerByte)
-    for (let k = 0; k < byteLength; k++) {
-      const offset = (byteLength - k - 1) * bitsPerByte
-      dataView.setUint8(chunkOffset + k, (bits & (255 << offset)) >> offset)
+  const len = end
+  if (len % 4 === 1) throw new TypeError('Invalid base64 string length.')
+
+  const body = end === input.length ? input : input.slice(0, end)
+  for (let i = 0; i < len; i++) {
+    const code = body.charCodeAt(i)
+    if (code > 127 || B64_VALUES[code]! > 63) {
+      throw new TypeError(`Invalid character ${body[i]} in base64 string.`)
     }
   }
 
-  return new Uint8Array(out)
+  if (Uint8Array.fromBase64) {
+    return Uint8Array.fromBase64(body, { alphabet: 'base64url' })
+  }
+
+  const out = new Uint8Array(Math.floor((len * 3) / 4))
+  const padded = body + 'AAA'.slice(0, -len & 3)
+  for (let i = 0, j = 0; i < padded.length; i += 4, j += 3) {
+    const v0 = B64_VALUES[padded.charCodeAt(i)]!
+    const v1 = B64_VALUES[padded.charCodeAt(i + 1)]!
+    const v2 = B64_VALUES[padded.charCodeAt(i + 2)]!
+    const v3 = B64_VALUES[padded.charCodeAt(i + 3)]!
+    out[j] = (v0 << 2) | (v1 >> 4)
+    out[j + 1] = (v1 << 4) | (v2 >> 2)
+    out[j + 2] = (v2 << 6) | v3
+  }
+
+  return out
 }
 
-// https://github.com/smithy-lang/smithy-typescript/blob/8e8f35138482f034b7ac092fc99d23ca4f611128/packages/util-base64/src/toBase64.browser.ts
-
 /**
- * Encode a Uint8Array to a base64url string.
- * @param _input The Uint8Array to encode
+ * Encode a Uint8Array or string to a base64url string.
+ * @param input The Uint8Array or string to encode
  * @returns The base64url string (without padding)
  *
  * @see https://tools.ietf.org/html/rfc4648#section-5
  */
-export const base64urlEncode = (_input: Uint8Array | string): string => {
-  const input = typeof _input === 'string' ? stringToBuffer(_input) : _input
-  let str = ''
-  for (let i = 0; i < input.length; i += 3) {
-    let bits = 0
-    let bitLength = 0
-    for (let j = i, limit = Math.min(i + 3, input.length); j < limit; j++) {
-      bits |= input[j]! << ((limit - j - 1) * bitsPerByte)
-      bitLength += bitsPerByte
-    }
+export const base64urlEncode = (input: Uint8Array | string): string => {
+  const bytes = typeof input === 'string' ? stringToBuffer(input) : input
+  if (bytes.toBase64) return bytes.toBase64({ alphabet: 'base64url', omitPadding: true })
 
-    const bitClusterCount = Math.ceil(bitLength / bitsPerLetter)
-    bits <<= bitClusterCount * bitsPerLetter - bitLength
-    for (let k = 1; k <= bitClusterCount; k++) {
-      const offset = (bitClusterCount - k) * bitsPerLetter
-      str += alphabetByValue[(bits & (maxLetterValue << offset)) >> offset]
-    }
+  const len = bytes.length
+  const out = new Uint8Array(Math.ceil((len * 4) / 3))
+  let i = 0
+  let j = 0
+
+  for (; i + 2 < len; i += 3) {
+    const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!
+    out[j++] = B64_CODES[n >> 18]!
+    out[j++] = B64_CODES[(n >> 12) & 63]!
+    out[j++] = B64_CODES[(n >> 6) & 63]!
+    out[j++] = B64_CODES[n & 63]!
   }
 
-  // removed padding
+  if (i < len) {
+    const n = (bytes[i]! << 16) | (i + 1 < len ? bytes[i + 1]! << 8 : 0)
+    out[j++] = B64_CODES[n >> 18]!
+    out[j++] = B64_CODES[(n >> 12) & 63]!
+    if (i + 1 < len) out[j] = B64_CODES[(n >> 6) & 63]!
+  }
 
-  return str
+  return bufferToString(out)
 }
