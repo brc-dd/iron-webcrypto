@@ -1,3 +1,4 @@
+// @ts-check
 import { strict as assert } from 'assert'
 import cryptoModule, { createHmac } from 'crypto'
 import { createRequire } from 'module'
@@ -7,23 +8,42 @@ import { registerTests } from './suite.mjs'
 
 const require = createRequire(import.meta.url)
 const { Crypto: PeculiarCrypto } = require('@peculiar/webcrypto')
+/** @type {typeof IronEsm} */
 const IronCjs = require('../dist/index.cjs')
 
+/** @type {Array<{ name: string; fn: () => unknown }>} */
 const suites = []
+/** @type {string[]} */
 const prefix = []
 
+/**
+ * @param {string} name
+ * @param {() => void} fn
+ */
 function describe(name, fn) {
   prefix.push(name)
   fn()
   prefix.pop()
 }
 
+/**
+ * @param {string} name
+ * @param {() => unknown} fn
+ */
 function it(name, fn) {
   suites.push({ name: `${prefix.join(' > ')} > ${name}`, fn })
 }
 
+/** @type {Array<{ name: string; webCrypto: Parameters<typeof IronEsm.randomBits>[0] }>} */
 const providers = [{ name: '@peculiar/webcrypto', webCrypto: new PeculiarCrypto() }]
-if (cryptoModule.webcrypto) providers.push({ name: 'node webcrypto', webCrypto: cryptoModule.webcrypto })
+if (cryptoModule.webcrypto) {
+  providers.push({
+    name: 'node webcrypto',
+    webCrypto: /** @type {Parameters<typeof IronEsm.randomBits>[0]} */ (
+      /** @type {unknown} */ (cryptoModule.webcrypto)
+    ),
+  })
+}
 
 for (const { name, webCrypto } of providers) {
   registerTests(IronEsm, webCrypto, { describe, it, assert, createHmac, label: `ESM (${name})` })
