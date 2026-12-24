@@ -26,22 +26,29 @@ jobs:
           runtime: node@26
           cache: true
           require-lockfile: true
-      - run: pnpm check:only
+      - run: pnpm check
+      - name: Verify committed dist is up to date
+        run: |
+          pnpm build
+          git diff --exit-code dist
+      - name: Check types with TypeScript 5.0
+        run: pnx --package=typescript@5.0 tsc --noEmit --strict --lib es2020,dom --moduleResolution node --target es2020 --skipLibCheck tests/compat-types.ts
       - run: pnpm audit --ignore-registry-errors
       - run: pnpm audit signatures
       - run: pnpm audit deprecations
 
   test:
-    name: test (${{ matrix.runtime }})
+    name: test (${{ matrix.name || matrix.runtime }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        runtime: [node@22, node@24, node@26]
         include:
-          - { script: test, dist: true }
+          - { name: node@14, runtime: node@26, legacyNode: '14' }
+          - { name: node@16, runtime: node@26, legacyNode: '16' }
+          - { name: node@18, runtime: node@26, legacyNode: '18' }
           - { runtime: bun@latest, script: 'test:bun' }
-          - { runtime: deno@latest, script: 'test:deno' }
+          - { runtime: deno@latest, script: 'test:deno', denoMod: true }
 
     steps:
       - uses: actions/checkout@v7.0.1
@@ -52,12 +59,10 @@ jobs:
           runtime: ${{ matrix.runtime }}
           cache: true
           require-lockfile: true
-      - run: pnpm ${{ matrix.script }}
-      - name: Test built dist
-        if: matrix.dist
+      - if: matrix.legacyNode
+        run: pnx "node@tool:${{ matrix.legacyNode }}" tests/node-legacy.mjs
+      - if: matrix.script
+        run: pnpm ${{ matrix.script }}
+      - if: matrix.denoMod
         run: |
-          pnpm build
-          manifest=$(pnpm pack --dry-run --json | jq '.manifest')
-          printf '%s\n' "$manifest" > package.json
-          pnpm test
-          node -e "const Iron = require('iron-webcrypto'); if (typeof Iron.seal !== 'function' || typeof Iron.unseal !== 'function') process.exit(1)"
+          deno eval "import * as Iron from './mod.ts'; const s = await Iron.seal(crypto, { ok: 1 }, 'a'.repeat(32), Iron.defaults); const u = await Iron.unseal(crypto, s, 'a'.repeat(32), Iron.defaults); if (u.ok !== 1) Deno.exit(1)"

@@ -8,6 +8,7 @@ import {
   hasOwn,
   isObject,
   timingSafeEqual,
+  utf8Encoder,
 } from './internal.ts'
 import type {
   _Algorithm,
@@ -21,7 +22,7 @@ import type {
   RawPassword,
   SealOptions,
 } from './types.ts'
-import { base64urlDecode, base64urlEncode, bufferToString, stringToBuffer } from './utils.ts'
+import { base64urlDecode, base64urlEncode, bufferToString } from './utils.ts'
 
 // re-export all types and utilities
 export type * from './types.ts'
@@ -89,7 +90,7 @@ const randomBytes = (_crypto: _Crypto, size: number): Bytes => {
  * @param bits Number of bits to generate
  * @returns Buffer
  */
-export const randomBits = (_crypto: _Crypto, bits: number): Uint8Array<ArrayBuffer> => {
+export const randomBits = (_crypto: _Crypto, bits: number): Uint8Array => {
   if (typeof bits !== 'number' || !Number.isFinite(bits) || bits < 1) {
     throw new Error('Invalid random bits count')
   }
@@ -149,7 +150,7 @@ function zeroSecret(secret: SecretMaterial): void {
 }
 
 function importPbkdf2BaseKey(_crypto: _Crypto, password: string, useDeriveKey: boolean): Promise<CryptoKey> {
-  const raw = stringToBuffer(password)
+  const raw = utf8Encoder.encode(password)
   try {
     return _crypto.subtle.importKey('raw', raw, { name: 'PBKDF2' }, false, [useDeriveKey ? 'deriveKey' : 'deriveBits'])
   } finally {
@@ -178,7 +179,7 @@ async function deriveOrImportKey(
     if (!copiedIv) throw new Error('Bad options: iv')
     iv = copiedIv
   } else if (alg.ivBits !== undefined) {
-    iv = randomBits(_crypto, alg.ivBits)
+    iv = randomBytes(_crypto, Math.ceil(alg.ivBits / 8))
   }
 
   if (typeof secret === 'string') {
@@ -196,7 +197,7 @@ async function deriveOrImportKey(
 
     const useDeriveKey = typeof _crypto.subtle.deriveKey === 'function'
     const baseKey = await (getBaseKey ? getBaseKey() : importPbkdf2BaseKey(_crypto, secret, useDeriveKey))
-    const pbkdf2Params = { name: 'PBKDF2', hash: 'SHA-1', salt: stringToBuffer(salt), iterations }
+    const pbkdf2Params = { name: 'PBKDF2', hash: 'SHA-1', salt: utf8Encoder.encode(salt), iterations }
 
     let derivedKey: CryptoKey
     if (useDeriveKey) {
@@ -247,7 +248,7 @@ const getEncryptParams = (
 ): [AesCbcParams | AesCtrParams, CryptoKey, Bytes] => {
   const iv = copyBytes(key.iv)
   if (!iv) throw new TypeError('Key IV must be a Uint8Array')
-  const bytes = typeof data === 'string' ? stringToBuffer(data) : copyBytes(data)
+  const bytes = typeof data === 'string' ? utf8Encoder.encode(data) : copyBytes(data)
   if (!bytes) throw new TypeError('Data must be a string or Uint8Array')
   return [
     algorithm === 'aes-128-ctr'
@@ -329,7 +330,7 @@ export const hmacWithPassword = async (
     if (!isObject(options)) throw new Error('Bad options')
     resolveAlgorithm(options.algorithm, 'integrity')
     const key = await deriveOrImportKey(_crypto, secret, options, ['sign', 'verify'], 'integrity')
-    const signed = await _crypto.subtle.sign({ name: 'HMAC' }, key.key, stringToBuffer(data))
+    const signed = await _crypto.subtle.sign({ name: 'HMAC' }, key.key, utf8Encoder.encode(data))
     return { digest: base64urlEncode(new Uint8Array(signed)), salt: key.salt }
   } finally {
     zeroSecret(secret)
@@ -426,7 +427,10 @@ export const seal = async (
     let sharedBaseKey: Promise<CryptoKey> | undefined
     const getBaseKey =
       typeof encryption === 'string' && encryption === integrity
-        ? () => (sharedBaseKey ??= importPbkdf2BaseKey(_crypto, encryption, useDeriveKey))
+        ? () => {
+            if (!sharedBaseKey) sharedBaseKey = importPbkdf2BaseKey(_crypto, encryption, useDeriveKey)
+            return sharedBaseKey
+          }
         : undefined
 
     const [encKey, intKey] = await Promise.all([
@@ -443,7 +447,7 @@ export const seal = async (
     const expiration = ttl ? now + ttl : ''
     const macBaseString = `${macPrefix}*${id}*${encKey.salt}*${iv}*${encryptedB64}*${expiration}`
 
-    const signed = await _crypto.subtle.sign({ name: 'HMAC' }, intKey.key, stringToBuffer(macBaseString))
+    const signed = await _crypto.subtle.sign({ name: 'HMAC' }, intKey.key, utf8Encoder.encode(macBaseString))
     return `${macBaseString}*${intKey.salt}*${base64urlEncode(new Uint8Array(signed))}`
   } finally {
     zeroSecret(encryption)
@@ -526,7 +530,10 @@ export const unseal = async (
     let sharedBaseKey: Promise<CryptoKey> | undefined
     const getBaseKey =
       typeof integrity === 'string' && integrity === encryption
-        ? () => (sharedBaseKey ??= importPbkdf2BaseKey(_crypto, integrity, useDeriveKey))
+        ? () => {
+            if (!sharedBaseKey) sharedBaseKey = importPbkdf2BaseKey(_crypto, integrity, useDeriveKey)
+            return sharedBaseKey
+          }
         : undefined
 
     const macKey = await deriveOrImportKey(
@@ -538,7 +545,7 @@ export const unseal = async (
       getBaseKey,
     )
 
-    const macData = stringToBuffer(macBaseString)
+    const macData = utf8Encoder.encode(macBaseString)
     let valid: boolean
     if (useVerify) {
       valid = await _crypto.subtle.verify!({ name: 'HMAC' }, macKey.key, tag, macData)

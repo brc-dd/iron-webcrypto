@@ -1,6 +1,6 @@
 export interface _Crypto {
   readonly subtle: _SubtleCrypto
-  getRandomValues: <T extends ArrayBufferView<ArrayBuffer>>(array: T) => T
+  getRandomValues: <T extends Exclude<BufferSource, ArrayBuffer>>(array: T) => T
 }
 
 interface _SubtleCrypto {

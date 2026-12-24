@@ -100,11 +100,13 @@ let typedArrayTag: ((this: unknown) => unknown) | undefined
 export function copyBytes(value: unknown): Bytes | undefined {
   if (!(value instanceof Uint8Array)) return undefined
   // %TypedArray%[Symbol.toStringTag] reads an internal slot, rejecting swapped prototypes and Proxies.
-  // oxlint-disable-next-line typescript/unbound-method -- invoked with .call(value) below
-  typedArrayTag ??= Object.getOwnPropertyDescriptor(
-    Object.getPrototypeOf(Uint8Array.prototype),
-    Symbol.toStringTag,
-  )!.get!
+  if (!typedArrayTag) {
+    // oxlint-disable-next-line typescript/unbound-method -- invoked with .call(value) below
+    typedArrayTag = Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(Uint8Array.prototype),
+      Symbol.toStringTag,
+    )!.get!
+  }
   if (typedArrayTag.call(value) !== 'Uint8Array') return undefined
   try {
     return new Uint8Array(value)
