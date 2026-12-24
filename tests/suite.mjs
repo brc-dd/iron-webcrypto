@@ -1,3 +1,23 @@
+// @ts-check
+/**
+ * @typedef {typeof import('iron-webcrypto')} IronModule
+ * @typedef {Parameters<IronModule['randomBits']>[0]} WebCryptoLike
+ * @typedef {typeof import('node:assert/strict')} AssertLike
+ * @typedef {typeof import('node:crypto').createHmac} CreateHmacLike
+ * @typedef {{
+ *   describe: (name: string, fn: () => void) => unknown
+ *   it: (name: string, fn: () => void | Promise<void>) => unknown
+ *   assert: AssertLike
+ *   createHmac: CreateHmacLike
+ *   label?: string
+ * }} TestHarness
+ */
+
+/**
+ * @param {AssertLike} assert
+ * @param {Promise<unknown>} promise
+ * @param {string | string[]} expectedMessage
+ */
 async function assertRejects(assert, promise, expectedMessage) {
   const expected = typeof expectedMessage === 'string' ? [expectedMessage] : expectedMessage
   await assert.rejects(promise, (err) => {
@@ -10,7 +30,19 @@ async function assertRejects(assert, promise, expectedMessage) {
   })
 }
 
-export function registerTests(Iron, webCrypto, { describe, it, assert, createHmac, label = 'Iron' }) {
+/**
+ * @param {IronModule} Iron
+ * @param {WebCryptoLike} webCrypto
+ * @param {TestHarness} harness
+ */
+export function registerTests(Iron, webCrypto, harness) {
+  /** @type {AssertLike} */
+  const assert = harness.assert
+  const { describe, it, createHmac, label = 'Iron' } = harness
+  /**
+   * @param {Promise<unknown>} promise
+   * @param {string | string[]} expectedMessage
+   */
   const checkRejects = (promise, expectedMessage) => assertRejects(assert, promise, expectedMessage)
   describe(label, () => {
     const obj = { a: 1, b: 2, c: [3, 4, 5], d: { e: 'f' } }
@@ -52,9 +84,11 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
     it('seals and unseals object without time offset', async () => {
       const options = Iron.clone(Iron.defaults)
       options.ttl = 200
+      // @ts-expect-error testing missing localtimeOffsetMsec
       delete options.localtimeOffsetMsec
       const sealed = await Iron.seal(webCrypto, obj, password, options)
       const options2 = Iron.clone(Iron.defaults)
+      // @ts-expect-error testing missing localtimeOffsetMsec
       delete options2.localtimeOffsetMsec
       const unsealed = await Iron.unseal(webCrypto, sealed, { default: password }, options2)
       assert.deepEqual(unsealed, obj)
@@ -95,6 +129,7 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
     })
 
     it('works with a minimal 5-method _Crypto implementation (without deriveKey or verify)', async () => {
+      /** @type {WebCryptoLike} */
       const minimalCrypto = {
         getRandomValues: (array) => webCrypto.getRandomValues(array),
         subtle: {
@@ -128,6 +163,7 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
     })
 
     it('fails to turn object into a ticket (failed to stringify object)', async () => {
+      /** @type {unknown[]} */
       const cyclic = []
       cyclic[0] = cyclic
       const key = Iron.randomBits(webCrypto, 128)
@@ -200,7 +236,9 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
       })
 
       it('returns an error when password is missing or spoofed', async () => {
+        // @ts-expect-error testing missing password and options
         await checkRejects(Iron.generateKey(webCrypto, null, null), 'Empty password')
+        // @ts-expect-error testing spoofed array-like password
         await checkRejects(Iron.generateKey(webCrypto, { length: 32 }, Iron.defaults.encryption), 'Empty password')
       })
 
@@ -212,27 +250,33 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
       })
 
       it('returns an error when options are missing', async () => {
+        // @ts-expect-error testing null options
         await checkRejects(Iron.generateKey(webCrypto, password, null), 'Bad options')
+        // @ts-expect-error testing non-object options
         await checkRejects(Iron.generateKey(webCrypto, password, 'abc'), 'Bad options')
       })
 
       it('returns an error when an unknown or prototype algorithm is specified', async () => {
         await checkRejects(
+          // @ts-expect-error testing unknown algorithm
           Iron.generateKey(webCrypto, password, { algorithm: 'unknown' }),
           'Unknown algorithm: unknown',
         )
         await checkRejects(
+          // @ts-expect-error testing prototype algorithm name
           Iron.generateKey(webCrypto, password, { algorithm: 'toString' }),
           'Unknown algorithm: toString',
         )
       })
 
       it('returns an error when no salt and no salt bits are provided', async () => {
+        /** @type {import('iron-webcrypto').GenerateKeyOptions<'sha256'>} */
         const options = { algorithm: 'sha256', iterations: 2, minPasswordlength: 32 }
         await checkRejects(Iron.generateKey(webCrypto, password, options), 'Missing salt and saltBits options')
       })
 
       it('returns an error when invalid salt bits are provided', async () => {
+        /** @type {import('iron-webcrypto').GenerateKeyOptions<'sha256'>} */
         const options = { saltBits: 999_999_999_999_999, algorithm: 'sha256', iterations: 2, minPasswordlength: 32 }
         await checkRejects(Iron.generateKey(webCrypto, password, options), [
           'Invalid typed array length',
@@ -256,8 +300,10 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
 
     describe('encrypt()', () => {
       it('returns an error when password is missing or algorithm is not a cipher', async () => {
+        // @ts-expect-error testing missing password and options
         await checkRejects(Iron.encrypt(webCrypto, null, null, 'data'), 'Empty password')
         await checkRejects(
+          // @ts-expect-error testing integrity options passed to encrypt
           Iron.encrypt(webCrypto, password, Iron.defaults.integrity, 'data'),
           'Unknown algorithm: sha256',
         )
@@ -266,8 +312,10 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
 
     describe('decrypt()', () => {
       it('returns an error when password is missing or algorithm is not a cipher', async () => {
+        // @ts-expect-error testing missing password and options
         await checkRejects(Iron.decrypt(webCrypto, null, null, 'data'), 'Empty password')
         await checkRejects(
+          // @ts-expect-error testing integrity options passed to decrypt
           Iron.decrypt(webCrypto, password, Iron.defaults.integrity, 'data'),
           'Unknown algorithm: sha256',
         )
@@ -276,8 +324,10 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
 
     describe('hmacWithPassword()', () => {
       it('returns an error when password is missing or algorithm is not a MAC', async () => {
+        // @ts-expect-error testing missing password and options
         await checkRejects(Iron.hmacWithPassword(webCrypto, null, null, 'data'), 'Empty password')
         await checkRejects(
+          // @ts-expect-error testing encryption options passed to hmacWithPassword
           Iron.hmacWithPassword(webCrypto, password, Iron.defaults.encryption, 'data'),
           'Unknown algorithm: aes-256-cbc',
         )
@@ -295,12 +345,15 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
 
     describe('seal()', () => {
       it('returns an error when password is missing', async () => {
+        // @ts-expect-error testing missing password
         await checkRejects(Iron.seal(webCrypto, 'data', null, Iron.defaults), 'Empty password')
       })
 
       it('returns an error when options are invalid', async () => {
+        // @ts-expect-error testing null options
         await checkRejects(Iron.seal(webCrypto, 'data', password, null), 'Bad options')
         const options = Iron.clone(Iron.defaults)
+        // @ts-expect-error testing empty integrity options
         options.integrity = {}
         await checkRejects(Iron.seal(webCrypto, 'data', password, options), 'Unknown algorithm: undefined')
         await checkRejects(
@@ -316,6 +369,7 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
           'Invalid password id',
         )
         await checkRejects(
+          // @ts-expect-error testing non-string password id
           Iron.seal(webCrypto, 'data', { id: 123, secret: password }, Iron.defaults),
           'Invalid password id',
         )
@@ -348,6 +402,7 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
           'Incorrect number of sealed components',
         )
         await checkRejects(
+          // @ts-expect-error testing non-string sealed input
           Iron.unseal(webCrypto, 123, password, Iron.defaults),
           'Incorrect number of sealed components',
         )
@@ -360,6 +415,7 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
       it('returns an error when password is missing or prototype-chain key id is used', async () => {
         const ticket =
           'Fe26.2**a6dc6339e5ea5dfe7a135631cf3b7dcf47ea38246369d45767c928ea81781694*D3DLEoi-Hn3c972TPpZXqw*mCBhmhHhRKk9KtBjwu3h-1lx1MHKkgloQPKRkQZxpnDwYnFkb3RqdVTQRcuhGf4M**ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5*HfWzyJlz_UP9odmXvUaVK1TtdDuOCaezr-TAg2GjBCU'
+        // @ts-expect-error testing missing password
         await checkRejects(Iron.unseal(webCrypto, ticket, null, Iron.defaults), 'Empty password')
 
         const baseParts = ticket.split('*')
@@ -394,6 +450,7 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
         const valid = await Iron.seal(webCrypto, obj, password, Iron.defaults)
         const parts = valid.split('*')
         const mac = parts[7]
+        assert.ok(mac)
         await checkRejects(
           Iron.unseal(webCrypto, `${parts.slice(0, 7).join('*')}*${mac}=`, password, Iron.defaults),
           'Bad hmac value',
@@ -403,7 +460,9 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
           'Bad hmac value',
         )
         const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
-        const flippedLast = alphabet[alphabet.indexOf(mac[mac.length - 1]) ^ 1]
+        const lastChar = mac[mac.length - 1]
+        assert.ok(lastChar)
+        const flippedLast = alphabet[alphabet.indexOf(lastChar) ^ 1]
         await checkRejects(
           Iron.unseal(
             webCrypto,
@@ -424,8 +483,10 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
       it('returns an error when decryption fails', async () => {
         const macBaseString =
           'Fe26.2**a6dc6339e5ea5dfe7a135631cf3b7dcf47ea38246369d45767c928ea81781694*D3DLEoi-Hn3c972TPpZXqw*mCBhmhHhRKk9KtBjwu3h-1lx1MHKkgloQPKRkQZxpnDwYnFkb3RqdVTQRcuhGf4M??*'
-        const options = Iron.clone(Iron.defaults).integrity
-        options.salt = 'ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5'
+        const options = {
+          ...Iron.defaults.integrity,
+          salt: 'ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5',
+        }
         const mac = await Iron.hmacWithPassword(webCrypto, password, options, macBaseString)
         const ticket = `${macBaseString}*${mac.salt}*${mac.digest}`
         await checkRejects(
@@ -437,8 +498,10 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
       it('returns an error when iv base64 decoding fails', async () => {
         const macBaseString =
           'Fe26.2**a6dc6339e5ea5dfe7a135631cf3b7dcf47ea38246369d45767c928ea81781694*D3DLEoi-Hn3c972TPpZXqw??*mCBhmhHhRKk9KtBjwu3h-1lx1MHKkgloQPKRkQZxpnDwYnFkb3RqdVTQRcuhGf4M*'
-        const options = Iron.clone(Iron.defaults).integrity
-        options.salt = 'ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5'
+        const options = {
+          ...Iron.defaults.integrity,
+          salt: 'ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5',
+        }
         const mac = await Iron.hmacWithPassword(webCrypto, password, options, macBaseString)
         const ticket = `${macBaseString}*${mac.salt}*${mac.digest}`
         await checkRejects(
@@ -482,8 +545,10 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
       it('returns an error when expired or timestampSkewSec is invalid', async () => {
         const macBaseString =
           'Fe26.2**a38dc7a7bf2f8ff650b103d8c669d76ad219527fbfff3d98e3b30bbecbe9bd3b*nTsatb7AQE1t0uMXDx-2aw*uIO5bRFTwEBlPC1Nd_hfSkZfqxkxuY1EO2Be_jJPNQCqFNumRBjQAl8WIKBW1beF*1380495854060'
-        const options = Iron.clone(Iron.defaults).integrity
-        options.salt = 'e4fe33b6dc4c7ef5ad7907f015deb7b03723b03a54764aceeb2ab1235cc8dce3'
+        const options = {
+          ...Iron.defaults.integrity,
+          salt: 'e4fe33b6dc4c7ef5ad7907f015deb7b03723b03a54764aceeb2ab1235cc8dce3',
+        }
         const mac = await Iron.hmacWithPassword(webCrypto, password, options, macBaseString)
         const ticket = `${macBaseString}*${mac.salt}*${mac.digest}`
         await checkRejects(Iron.unseal(webCrypto, ticket, password, Iron.defaults), 'Expired seal')
@@ -496,8 +561,10 @@ export function registerTests(Iron, webCrypto, { describe, it, assert, createHma
       it('returns an error when expiration NaN', async () => {
         const macBaseString =
           'Fe26.2**a38dc7a7bf2f8ff650b103d8c669d76ad219527fbfff3d98e3b30bbecbe9bd3b*nTsatb7AQE1t0uMXDx-2aw*uIO5bRFTwEBlPC1Nd_hfSkZfqxkxuY1EO2Be_jJPNQCqFNumRBjQAl8WIKBW1beF*a'
-        const options = Iron.clone(Iron.defaults).integrity
-        options.salt = 'e4fe33b6dc4c7ef5ad7907f015deb7b03723b03a54764aceeb2ab1235cc8dce3'
+        const options = {
+          ...Iron.defaults.integrity,
+          salt: 'e4fe33b6dc4c7ef5ad7907f015deb7b03723b03a54764aceeb2ab1235cc8dce3',
+        }
         const mac = await Iron.hmacWithPassword(webCrypto, password, options, macBaseString)
         const ticket = `${macBaseString}*${mac.salt}*${mac.digest}`
         await checkRejects(Iron.unseal(webCrypto, ticket, password, Iron.defaults), 'Invalid expiration')
