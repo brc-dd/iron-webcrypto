@@ -4,7 +4,9 @@ export function losslessJsonStringify(data: unknown): string {
       const stringified = JSON.stringify(data)
       if (stringified) return stringified
     }
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
   throw new Error('Data is not JSON serializable')
 }
 
@@ -12,11 +14,11 @@ export function jsonParse(string: string): unknown {
   try {
     return JSON.parse(string)
   } catch (err) {
-    throw new Error('Failed parsing sealed object JSON: ' + (err as Error).message)
+    throw new Error('Failed parsing sealed object JSON: ' + (err as Error).message, { cause: err })
   }
 }
 
-export function isJson(val: unknown): boolean {
+export function isJson(root: unknown): boolean {
   const stack: unknown[] = []
   const seen = new WeakSet()
 
@@ -35,7 +37,7 @@ export function isJson(val: unknown): boolean {
     return true
   }
 
-  if (!check(val)) return false
+  if (!check(root)) return false
 
   while (stack.length) {
     const obj = stack.pop()!
@@ -55,10 +57,10 @@ export function isJson(val: unknown): boolean {
     let i = keys.length
 
     while (i--) {
-      const val = (obj as Record<string, unknown>)[keys[i]!]
+      const prop = (obj as Record<string, unknown>)[keys[i]!]
       // allow undefined values even though they are lost during serialization
       // undefined elements in arrays are not allowed because they become null
-      if (val !== undefined && !check(val)) return false
+      if (prop !== undefined && !check(prop)) return false
     }
   }
 

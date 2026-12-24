@@ -1,9 +1,8 @@
-// deno-lint-ignore-file ban-ts-comment
-
-import { assertEquals, AssertionError } from '@std/assert'
-import { describe, it } from 'cross-bdd'
-import * as Iron from 'iron-webcrypto'
+import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
+import { describe, it } from 'node:test'
+
+import * as Iron from 'iron-webcrypto'
 import { uint8ArrayToBase64 } from 'uint8array-extras'
 
 describe('Iron', () => {
@@ -13,7 +12,7 @@ describe('Iron', () => {
   it('turns object into a ticket than parses the ticket successfully', async () => {
     const sealed = await Iron.seal(obj, password, Iron.defaults)
     const unsealed = await Iron.unseal(sealed, { default: password }, Iron.defaults)
-    assertEquals(unsealed, obj)
+    assert.deepEqual(unsealed, obj)
   })
 
   it('unseal and sealed object with expiration', async () => {
@@ -21,7 +20,7 @@ describe('Iron', () => {
     options.ttl = 200
     const sealed = await Iron.seal(obj, password, options)
     const unsealed = await Iron.unseal(sealed, { default: password }, Iron.defaults)
-    assertEquals(unsealed, obj)
+    assert.deepEqual(unsealed, obj)
   })
 
   it('unseal and sealed object with expiration and time offset', async () => {
@@ -32,7 +31,7 @@ describe('Iron', () => {
     const options2 = Iron.clone(Iron.defaults)
     options2.localtimeOffsetMsec = -100_000
     const unsealed = await Iron.unseal(sealed, { default: password }, options2)
-    assertEquals(unsealed, obj)
+    assert.deepEqual(unsealed, obj)
   })
 
   it('unseal and sealed object without time offset', async () => {
@@ -45,21 +44,21 @@ describe('Iron', () => {
     // @ts-expect-error
     delete options2.localtimeOffsetMsec
     const unsealed = await Iron.unseal(sealed, { default: password }, options2)
-    assertEquals(unsealed, obj)
+    assert.deepEqual(unsealed, obj)
   })
 
   it('turns object into a ticket than parses the ticket successfully (password buffer)', async () => {
     const key = Iron.randomBits(256)
     const sealed = await Iron.seal(obj, key, Iron.defaults)
     const unsealed = await Iron.unseal(sealed, key, Iron.defaults)
-    assertEquals(unsealed, obj)
+    assert.deepEqual(unsealed, obj)
   })
 
   it('turns object into a ticket than parses the ticket successfully (password buffer in object)', async () => {
     const key = Iron.randomBits(256)
     const sealed = await Iron.seal(obj, key, Iron.defaults)
     const unsealed = await Iron.unseal(sealed, { default: key }, Iron.defaults)
-    assertEquals(unsealed, obj)
+    assert.deepEqual(unsealed, obj)
   })
 
   it('fails to turns object into a ticket (password buffer too short)', async () => {
@@ -77,21 +76,21 @@ describe('Iron', () => {
   it('turns object into a ticket than parses the ticket successfully (password object)', async () => {
     const sealed = await Iron.seal(obj, { id: '1', secret: password }, Iron.defaults)
     const unsealed = await Iron.unseal(sealed, { '1': password }, Iron.defaults)
-    assertEquals(unsealed, obj)
+    assert.deepEqual(unsealed, obj)
   })
 
   it('handles separate password buffers (password object)', async () => {
     const key = { id: '1', encryption: Iron.randomBits(256), integrity: Iron.randomBits(256) }
     const sealed = await Iron.seal(obj, key, Iron.defaults)
     const unsealed = await Iron.unseal(sealed, { '1': key }, Iron.defaults)
-    assertEquals(unsealed, obj)
+    assert.deepEqual(unsealed, obj)
   })
 
   it('handles a common password buffer (password object)', async () => {
     const key = { id: '1', secret: Iron.randomBits(256) }
     const sealed = await Iron.seal(obj, key, Iron.defaults)
     const unsealed = await Iron.unseal(sealed, { '1': key }, Iron.defaults)
-    assertEquals(unsealed, obj)
+    assert.deepEqual(unsealed, obj)
   })
 
   it('fails to parse a sealed object when password not found', async () => {
@@ -120,7 +119,8 @@ describe('Iron', () => {
     })
 
     it('returns an error when an unknown algorithm is specified', async () => {
-      await assertRejects( // @ts-expect-error
+      await assertRejects(
+        // @ts-expect-error
         Iron.generateKey(password, { algorithm: 'unknown' }),
         'Unknown algorithm: unknown',
       )
@@ -173,7 +173,7 @@ describe('Iron', () => {
       const hmac = createHmac(Iron.defaults.integrity.algorithm, key).update(data)
       const digest = uint8ArrayToBase64(hmac.digest(), { urlSafe: true })
       const mac = await Iron.hmacWithPassword(key, Iron.defaults.integrity, data)
-      assertEquals(mac.digest, digest)
+      assert.deepEqual(mac.digest, digest)
     })
   })
 
@@ -200,7 +200,7 @@ describe('Iron', () => {
       const ticket =
         'Fe26.2**0cdd607945dd1dffb7da0b0bf5f1a7daa6218cbae14cac51dcbd91fb077aeb5b*aOZLCKLhCt0D5IU1qLTtYw*g0ilNDlQ3TsdFUqJCqAm9iL7Wa60H7eYcHL_5oP136TOJREkS3BzheDC1dlxz5oJ**05b8943049af490e913bbc3a2485bee2aaf7b823f4c41d0ff0b7c168371a3772*R8yscVdTBRMdsoVbdDiFmUL8zb-c3PQLGJn4Y8C-AqI'
       const unsealed = await Iron.unseal(ticket, password, Iron.defaults)
-      assertEquals(unsealed, obj)
+      assert.deepEqual(unsealed, obj)
     })
 
     it('unseals a aes-128-ctr ticket', async () => {
@@ -209,7 +209,7 @@ describe('Iron', () => {
       const options = Iron.clone(Iron.defaults)
       options.encryption.algorithm = 'aes-128-ctr'
       const unsealed = await Iron.unseal(ticket, password, options)
-      assertEquals(unsealed, obj)
+      assert.deepEqual(unsealed, obj)
     })
 
     it('returns an error when number of sealed components is wrong', async () => {
@@ -244,14 +244,11 @@ describe('Iron', () => {
       options.salt = 'ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5'
       const mac = await Iron.hmacWithPassword(password, options, macBaseString)
       const ticket = `${macBaseString}*${mac.salt}*${mac.digest}`
-      await assertRejects(
-        Iron.unseal(ticket, password, Iron.defaults),
-        [
-          'Invalid character', // node
-          'Found a character that cannot be part of a valid base64 string.', // deno
-          'Uint8Array.fromBase64 requires a valid base64 string', // bun
-        ],
-      )
+      await assertRejects(Iron.unseal(ticket, password, Iron.defaults), [
+        'Invalid character', // node
+        'Found a character that cannot be part of a valid base64 string.', // deno
+        'Uint8Array.fromBase64 requires a valid base64 string', // bun
+      ])
     })
 
     it('returns an error when iv base64 decoding fails', async () => {
@@ -261,14 +258,11 @@ describe('Iron', () => {
       options.salt = 'ff2bf988aa0edf2b34c02d220a45c4a3c572dac6b995771ed20de58da919bfa5'
       const mac = await Iron.hmacWithPassword(password, options, macBaseString)
       const ticket = `${macBaseString}*${mac.salt}*${mac.digest}`
-      await assertRejects(
-        Iron.unseal(ticket, password, Iron.defaults),
-        [
-          'Invalid character', // node
-          'Found a character that cannot be part of a valid base64 string.', // deno
-          'Uint8Array.fromBase64 requires a valid base64 string', // bun
-        ],
-      )
+      await assertRejects(Iron.unseal(ticket, password, Iron.defaults), [
+        'Invalid character', // node
+        'Found a character that cannot be part of a valid base64 string.', // deno
+        'Uint8Array.fromBase64 requires a valid base64 string', // bun
+      ])
     })
 
     it('returns an error when decrypted object is invalid', async () => {
@@ -305,19 +299,13 @@ describe('Iron', () => {
 })
 
 async function assertRejects(promise: Promise<unknown>, expectedMessage: string | string[]): Promise<void> {
-  let error = undefined
-  try {
-    await promise
-  } catch (err) {
-    error = err
-  }
-  if (!error) throw new AssertionError('Promise did not reject')
-  if (!(error instanceof Error)) throw new AssertionError('Rejected value is not an Error')
-  if (typeof expectedMessage === 'string') expectedMessage = [expectedMessage]
-  const matches = expectedMessage.some((msg) => error.message.includes(msg))
-  if (!matches) {
-    throw new AssertionError(
-      `Error message "${error.message}" does not include any of expected messages: ${expectedMessage.join(', ')}`,
+  const expected = typeof expectedMessage === 'string' ? [expectedMessage] : expectedMessage
+  await assert.rejects(promise, (err: unknown) => {
+    assert.ok(err instanceof Error, 'Rejected value is not an Error')
+    assert.ok(
+      expected.some((msg) => err.message.includes(msg)),
+      `Error message "${err.message}" does not include any of expected messages: ${expected.join(', ')}`,
     )
-  }
+    return true
+  })
 }

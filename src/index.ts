@@ -1,4 +1,5 @@
 import { base64ToUint8Array, uint8ArrayToBase64, uint8ArrayToHex } from 'uint8array-extras'
+
 import type {
   Algorithms,
   EncryptionAlgorithm,
@@ -74,7 +75,9 @@ export const defaults: SealOptions = /* @__PURE__ */ Object.freeze({
  *
  * @internal
  */
-export function clone(options: SealOptions): Mutable<SealOptions> & {
+export function clone(
+  options: SealOptions,
+): Mutable<SealOptions> & {
   encryption: Mutable<SealOptions['encryption']>
   integrity: Mutable<SealOptions['integrity']>
 } {
@@ -126,10 +129,7 @@ export async function generateKey(
   password: Password,
   options: GenerateKeyOptions<IntegrityAlgorithm>,
 ): Promise<Key<IntegrityAlgorithm>>
-export async function generateKey(
-  password: Password,
-  options: GenerateKeyOptions,
-): Promise<Key> {
+export async function generateKey(password: Password, options: GenerateKeyOptions): Promise<Key> {
   if (!password || !password.length) throw new Error('Empty password')
   if (!options || typeof options !== 'object') throw new Error('Bad options')
 
@@ -156,8 +156,8 @@ export async function generateKey(
     }
 
     const baseKey = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey'])
-    const algorithm = { name: 'PBKDF2', salt: enc.encode(salt), iterations: options.iterations, hash: 'SHA-1' }
-    const derivedKey = await crypto.subtle.deriveKey(algorithm, baseKey, id, false, usages)
+    const pbkdf2Params = { name: 'PBKDF2', salt: enc.encode(salt), iterations: options.iterations, hash: 'SHA-1' }
+    const derivedKey = await crypto.subtle.deriveKey(pbkdf2Params, baseKey, id, false, usages)
 
     return { key: derivedKey, iv, salt }
   }
@@ -240,19 +240,23 @@ export async function hmacWithPassword(
  * @returns The normalized password object.
  */
 function normalizePassword(password: password.Hash[string] | undefined): password.Specific {
-  const normalized = typeof password === 'string' || password instanceof Uint8Array
-    ? { encryption: password, integrity: password }
-    : password && typeof password === 'object'
-    ? 'secret' in password
-      ? { id: password.id, encryption: password.secret, integrity: password.secret }
-      : { id: password.id, encryption: password.encryption, integrity: password.integrity }
-    : undefined
+  const normalized =
+    typeof password === 'string' || password instanceof Uint8Array
+      ? { encryption: password, integrity: password }
+      : password && typeof password === 'object'
+        ? 'secret' in password
+          ? { id: password.id, encryption: password.secret, integrity: password.secret }
+          : { id: password.id, encryption: password.encryption, integrity: password.integrity }
+        : undefined
 
   if (
     !normalized ||
-    !normalized.encryption || normalized.encryption.length === 0 ||
-    !normalized.integrity || normalized.integrity.length === 0
-  ) throw new Error('Empty password')
+    !normalized.encryption ||
+    normalized.encryption.length === 0 ||
+    !normalized.integrity ||
+    normalized.integrity.length === 0
+  )
+    throw new Error('Empty password')
 
   return normalized
 }
@@ -328,11 +332,11 @@ export async function unseal(
   const verify = await crypto.subtle.verify('HMAC', key.key, b64ToU8(hmacDigestB64), enc.encode(macBaseString))
   if (!verify) throw new Error('Bad hmac value')
 
-  const decryptedString = await decrypt(pass.encryption, {
-    ...options.encryption,
-    salt: encryptionSalt,
-    iv: b64ToU8(ivB64),
-  }, b64ToU8(encryptedB64))
+  const decryptedString = await decrypt(
+    pass.encryption,
+    { ...options.encryption, salt: encryptionSalt, iv: b64ToU8(ivB64) },
+    b64ToU8(encryptedB64),
+  )
 
   return (options.decode || jsonParse)(decryptedString)
 }
