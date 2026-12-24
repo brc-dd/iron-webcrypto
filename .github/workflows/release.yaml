@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    branches: [v2]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: patch, minor, major, prepatch, preminor, premajor, prerelease, or an explicit version
+        type: string
+
+permissions: {}
+
+jobs:
+  plan:
+    if: github.repository == 'brc-dd/iron-webcrypto' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        uses: brc-dd/gh-bump@v0.3.0
+        with:
+          command: release
+          release-args: --dry-run
+
+  release:
+    needs: plan
+    if: needs.plan.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/iron-webcrypto/v/${{ needs.plan.outputs.version }}
+    concurrency:
+      group: gh-bump-release-${{ github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/setup@v3.2.0
+        with:
+          runtime: node@26
+          install: false
+      - uses: brc-dd/gh-bump@v0.3.0
+        env:
+          PNPM_CONFIG_RUNTIME: 'false'
+        with:
+          command: release
+
+  pr:
+    needs: release
+    if: ${{ !cancelled() && needs.release.result != 'failure' && github.repository == 'brc-dd/iron-webcrypto' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: gh-bump-pr-${{ github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/setup@v3.2.0
+        with:
+          runtime: node@26
+          install: false
+      - uses: brc-dd/gh-bump@v0.3.0
+        env:
+          PNPM_CONFIG_RUNTIME: 'false'
+        with:
+          command: pr
+          pr-args: ${{ inputs.bump != '' && format('--bump {0}', inputs.bump) || '' }}

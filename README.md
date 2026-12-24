@@ -58,7 +58,7 @@ const unsealed = await Iron.unseal(sealed, password, Iron.defaults)
 // => { userId: 123, scope: ['user'] }
 ```
 
-- Check out [unjs/h3](https://github.com/unjs/h3), [vvo/iron-session](https://github.com/vvo/iron-session), and [other examples](https://github.com/search?q=/from+%5B%22'%5D((npm:%7Cjsr:)?(iron-webcrypto%7C@brc-dd%5C/iron)%7Chttps:%5C/%5C/(deno%5C.land%5C/x%5C/iron%7Cesm%5C.sh%5C/(iron-webcrypto%7Cjsr%5C/@brc-dd%5C/iron)))/+(language:TypeScript+OR+language:JavaScript)+NOT+is:fork+&type=code) to see this module in use.
+- Check out [unjs/h3](https://github.com/unjs/h3), [vvo/iron-session](https://github.com/vvo/iron-session), and [other examples](<https://github.com/search?q=/from+%5B%22'%5D((npm:%7Cjsr:)?(iron-webcrypto%7C@brc-dd%5C/iron)%7Chttps:%5C/%5C/(deno%5C.land%5C/x%5C/iron%7Cesm%5C.sh%5C/(iron-webcrypto%7Cjsr%5C/@brc-dd%5C/iron)))/+(language:TypeScript+OR+language:JavaScript)+NOT+is:fork+&type=code>) to see this module in use.
 - Store secrets in environment variables or a secrets manager; avoid hardcoding keys.
 - While this module utilizes WebCrypto and technically works in a browser environment, it is not recommended for client-side code due to the security risks inherent in exposing encryption secrets to the client.
 
@@ -108,8 +108,8 @@ Swap the default JSON serializer for MessagePack, CBOR, Protobuf, or similar to 
 
 ```ts
 import msgpack from '@msgpack/msgpack'
-import { base64ToUint8Array, uint8ArrayToBase64 } from 'uint8array-extras'
 import * as Iron from 'iron-webcrypto'
+import { base64ToUint8Array, uint8ArrayToBase64 } from 'uint8array-extras'
 
 const options: Iron.SealOptions = {
   ...Iron.defaults,
@@ -132,7 +132,12 @@ const options = {
   v1: Iron.defaults, // drop older versions once their TTL window closes
   v2: {
     ...Iron.defaults,
-    encryption: { ...Iron.defaults.encryption, algorithm: 'aes-128-ctr', saltBits: 128, iterations: 1000 },
+    encryption: {
+      ...Iron.defaults.encryption,
+      algorithm: 'aes-128-ctr',
+      saltBits: 128,
+      iterations: 1000,
+    },
     integrity: { ...Iron.defaults.integrity, iterations: 1000 },
   },
 } as const
@@ -196,13 +201,20 @@ Note that implementation differences may result in variations in error messages 
   - Use the original JSON methods in options:
 
     ```ts
-    const sealed = await Iron.seal(payload, password, { ...Iron.defaults, encode: JSON.stringify })
+    const sealed = await Iron.seal(payload, password, {
+      ...Iron.defaults,
+      encode: JSON.stringify,
+    })
     ```
 
   - Pre-process data before sealing:
 
     ```ts
-    const sealed = await Iron.seal(JSON.parse(JSON.stringify(payload)), password, Iron.defaults)
+    const sealed = await Iron.seal(
+      JSON.parse(JSON.stringify(payload)),
+      password,
+      Iron.defaults,
+    )
     ```
 
 ## Security Considerations

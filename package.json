@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "iron-webcrypto",
+  "version": "2.0.0",
+  "description": "WebCrypto-based implementation of @hapi/iron (Fe26.2) for sealing and unsealing JSON-like data.",
+  "keywords": [
+    "authentication",
+    "cookies",
+    "data integrity",
+    "encryption",
+    "iron",
+    "sessions",
+    "tokens",
+    "webcrypto"
+  ],
+  "license": "MIT",
+  "author": "Divyansh Singh <brc-dd@hotmail.com> (https://github.com/brc-dd)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brc-dd/iron-webcrypto.git"
+  },
+  "funding": "https://github.com/sponsors/brc-dd",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": "./dist/index.js",
+      "./package.json": "./package.json"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "check": "pnpm check:only && pnpm test",
+    "check:only": "pnpm format:check && pnpm lint",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --type-check",
+    "lint:fix": "oxlint --type-check --fix",
+    "test": "node --test",
+    "test:all": "pnpm run --no-bail '/^test(:(bun|deno))?$/'",
+    "test:bun": "bun test",
+    "test:deno": "deno test",
+    "test:watch": "node --test --watch"
+  },
+  "dependencies": {
+    "uint8array-extras": "^1.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "jsr": "^0.16.1",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "publint": "^0.3.25",
+    "tsdown": "^0.23.11",
+    "tsrs": "^7.1.0"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "^12.30.0",
+      "onFail": "download"
+    },
+    "runtime": [
+      {
+        "name": "node",
+        "version": ">=22",
+        "onFail": "download"
+      },
+      {
+        "name": "deno",
+        "version": ">=2",
+        "onFail": "download"
+      },
+      {
+        "name": "bun",
+        "version": ">=1",
+        "onFail": "download"
+      }
+    ]
+  }
+}

@@ -16,13 +16,11 @@ export type _Algorithm = EncryptionAlgorithm | IntegrityAlgorithm
 /**
  * Configuration of each supported algorithm.
  */
-export type Algorithms = Readonly<
-  {
-    [Algorithm in EncryptionAlgorithm | IntegrityAlgorithm]: Algorithm extends EncryptionAlgorithm
-      ? Readonly<{ keyBits: number; ivBits: number; name: string }>
-      : Readonly<{ keyBits: number; ivBits: undefined; name: string }>
-  }
->
+export type Algorithms = Readonly<{
+  [Algorithm in EncryptionAlgorithm | IntegrityAlgorithm]: Algorithm extends EncryptionAlgorithm
+    ? Readonly<{ keyBits: number; ivBits: number; name: string }>
+    : Readonly<{ keyBits: number; ivBits: undefined; name: string }>
+}>
 
 /**
  * seal() method options.
@@ -95,13 +93,10 @@ export type SealOptions = Readonly<{
 /**
  * generateKey() method options.
  */
-export type GenerateKeyOptions<Algorithm extends _Algorithm = _Algorithm> =
-  & Pick<SealOptionsSub<Algorithm>, 'algorithm' | 'iterations' | 'minPasswordlength'>
-  & {
-    saltBits?: number | undefined
-    salt?: string | undefined
-    iv?: Uint8Array<ArrayBuffer> | undefined
-  }
+export type GenerateKeyOptions<Algorithm extends _Algorithm = _Algorithm> = Pick<
+  SealOptionsSub<Algorithm>,
+  'algorithm' | 'iterations' | 'minPasswordlength'
+> & { saltBits?: number | undefined; salt?: string | undefined; iv?: Uint8Array<ArrayBuffer> | undefined }
 
 /**
  * Generated internal key object.
@@ -115,10 +110,7 @@ export type Key<Algorithm extends _Algorithm = _Algorithm> = Readonly<{
 /**
  * Generated HMAC internal results.
  */
-export type HmacResult = Readonly<{
-  digest: string
-  salt: string
-}>
+export type HmacResult = Readonly<{ digest: string; salt: string }>
 
 /**
  * @deprecated Use {@link HmacResult} instead.
@@ -134,24 +126,15 @@ export declare namespace password {
   /**
    * Secret object with optional id.
    */
-  type Secret = Readonly<{
-    id?: string | undefined
-    secret: Password
-  }>
+  type Secret = Readonly<{ id?: string | undefined; secret: Password }>
 
   /**
    * Secret object with optional id and specified password for each encryption and integrity.
    */
-  type Specific = Readonly<{
-    id?: string | undefined
-    encryption: Password
-    integrity: Password
-  }>
+  type Specific = Readonly<{ id?: string | undefined; encryption: Password; integrity: Password }>
 
   /**
    * Key-value pairs hash of password id to value.
    */
-  type Hash = Readonly<{
-    [id: string]: Password | Secret | Specific
-  }>
+  type Hash = Readonly<{ [id: string]: Password | Secret | Specific }>
 }

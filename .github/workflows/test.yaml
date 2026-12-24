@@ -2,19 +2,61 @@ name: Test
 
 on:
   push:
-    branches: [main]
+    branches: [v2]
   pull_request:
-    branches: [main]
+    branches: [v2]
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3.2.0
+        with:
+          runtime: node@26
+          cache: true
+          require-lockfile: true
+      - run: pnpm check:only
+      - run: pnpm audit --ignore-registry-errors
+      - run: pnpm audit signatures
+      - run: pnpm audit deprecations
+
   test:
-    uses: brc-dd/cross-bdd/.github/workflows/test.reusable.yaml@main
-    with:
-      deno_versions: latest
-      bun_versions: latest
-      node_versions: 22 24 26
+    name: test (${{ matrix.runtime }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [node@22, node@24, node@26]
+        include:
+          - { script: test, dist: true }
+          - { runtime: bun@latest, script: 'test:bun' }
+          - { runtime: deno@latest, script: 'test:deno' }
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@v3.2.0
+        with:
+          runtime: ${{ matrix.runtime }}
+          cache: true
+          require-lockfile: true
+      - run: pnpm ${{ matrix.script }}
+      - name: Test built dist
+        if: matrix.dist
+        run: |
+          pnpm build
+          manifest=$(pnpm pack --dry-run --json | jq '.manifest')
+          printf '%s\n' "$manifest" > package.json
+          pnpm test
