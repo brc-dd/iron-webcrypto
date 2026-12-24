@@ -1,4 +1,4 @@
-import type { _Crypto } from './_crypto.js'
+import type { _Crypto } from './_crypto.ts'
 import type {
   EncryptionAlgorithm,
   GenerateKeyOptions,
@@ -8,13 +8,13 @@ import type {
   Password,
   RawPassword,
   SealOptions,
-  password
-} from './types.js'
-import { base64urlDecode, base64urlEncode, bufferToString, stringToBuffer } from './utils.js'
+  password,
+} from './types.ts'
+import { base64urlDecode, base64urlEncode, bufferToString, stringToBuffer } from './utils.ts'
 
 // re-export all types and utilities
-export type * from './types.js'
-export * from './utils.js'
+export type * from './types.ts'
+export * from './utils.ts'
 
 /**
  * The default encryption and integrity settings.
@@ -24,7 +24,7 @@ export const defaults: SealOptions = {
   integrity: { saltBits: 256, algorithm: 'sha256', iterations: 1, minPasswordlength: 32 },
   ttl: 0,
   timestampSkewSec: 60,
-  localtimeOffsetMsec: 0
+  localtimeOffsetMsec: 0,
 }
 
 /**
@@ -35,7 +35,7 @@ export const defaults: SealOptions = {
 export const clone = (options: SealOptions): SealOptions => ({
   ...options,
   encryption: { ...options.encryption },
-  integrity: { ...options.integrity }
+  integrity: { ...options.integrity },
 })
 
 /**
@@ -44,7 +44,7 @@ export const clone = (options: SealOptions): SealOptions => ({
 export const algorithms = {
   'aes-128-ctr': { keyBits: 128, ivBits: 128, name: 'AES-CTR' },
   'aes-256-cbc': { keyBits: 256, ivBits: 128, name: 'AES-CBC' },
-  sha256: { keyBits: 256, name: 'SHA-256' }
+  sha256: { keyBits: 256, name: 'SHA-256' },
 } as const
 
 /**
@@ -96,16 +96,10 @@ const pbkdf2 = async (
   salt: string,
   iterations: number,
   keyLength: number,
-  hash: HashAlgorithmIdentifier
+  hash: HashAlgorithmIdentifier,
 ): Promise<ArrayBuffer> => {
   const passwordBuffer = stringToBuffer(password)
-  const importedKey = await _crypto.subtle.importKey(
-    'raw',
-    passwordBuffer,
-    { name: 'PBKDF2' },
-    false,
-    ['deriveBits']
-  )
+  const importedKey = await _crypto.subtle.importKey('raw', passwordBuffer, { name: 'PBKDF2' }, false, ['deriveBits'])
   const saltBuffer = stringToBuffer(salt)
   const params = { name: 'PBKDF2', hash, salt: saltBuffer, iterations }
   const derivation = await _crypto.subtle.deriveBits(params, importedKey, keyLength * 8)
@@ -119,14 +113,8 @@ const pbkdf2 = async (
  * @param options Object used to customize the key derivation algorithm
  * @returns An object with keys: key, salt, iv
  */
-export const generateKey = async (
-  _crypto: _Crypto,
-  password: Password,
-  options: GenerateKeyOptions
-): Promise<Key> => {
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+export const generateKey = async (_crypto: _Crypto, password: Password, options: GenerateKeyOptions): Promise<Key> => {
   if (!password?.length) throw new Error('Empty password')
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
   if (options == null || typeof options !== 'object') throw new Error('Bad options')
   if (!(options.algorithm in algorithms)) throw new Error(`Unknown algorithm: ${options.algorithm}`)
 
@@ -139,9 +127,7 @@ export const generateKey = async (
 
   if (typeof password === 'string') {
     if (password.length < options.minPasswordlength)
-      throw new Error(
-        `Password string too short (min ${options.minPasswordlength} characters required)`
-      )
+      throw new Error(`Password string too short (min ${options.minPasswordlength} characters required)`)
 
     let { salt = '' } = options
     if (!salt) {
@@ -151,28 +137,15 @@ export const generateKey = async (
       salt = [...new Uint8Array(randomSalt)].map((x) => x.toString(16).padStart(2, '0')).join('')
     }
 
-    const derivedKey = await pbkdf2(
-      _crypto,
-      password,
-      salt,
-      options.iterations,
-      algorithm.keyBits / 8,
-      'SHA-1'
-    )
-    const importedEncryptionKey = await _crypto.subtle.importKey(
-      'raw',
-      derivedKey,
-      id,
-      false,
-      usage
-    )
+    const derivedKey = await pbkdf2(_crypto, password, salt, options.iterations, algorithm.keyBits / 8, 'SHA-1')
+    const importedEncryptionKey = await _crypto.subtle.importKey('raw', derivedKey, id, false, usage)
     result.key = importedEncryptionKey
     result.salt = salt
 
     //
   } else {
     if (password.length < algorithm.keyBits / 8) throw new Error('Key buffer (password) too small')
-    result.key = await _crypto.subtle.importKey('raw', password, id, false, usage)
+    result.key = await _crypto.subtle.importKey('raw', new Uint8Array(password), id, false, usage)
     result.salt = ''
   }
 
@@ -187,14 +160,15 @@ export const generateKey = async (
 const getEncryptParams = (
   algorithm: EncryptionAlgorithm,
   key: Key,
-  data: Uint8Array | string
-): [AesCbcParams | AesCtrParams, CryptoKey, Uint8Array] => {
+  data: Uint8Array | string,
+): [AesCbcParams | AesCtrParams, CryptoKey, Uint8Array<ArrayBuffer>] => {
+  const iv = new Uint8Array(key.iv)
   return [
     algorithm === 'aes-128-ctr'
-      ? ({ name: 'AES-CTR', counter: key.iv, length: 128 } satisfies AesCtrParams)
-      : ({ name: 'AES-CBC', iv: key.iv } satisfies AesCbcParams),
+      ? ({ name: 'AES-CTR', counter: iv, length: 128 } satisfies AesCtrParams)
+      : ({ name: 'AES-CBC', iv } satisfies AesCbcParams),
     key.key,
-    typeof data === 'string' ? stringToBuffer(data) : data
+    typeof data === 'string' ? stringToBuffer(data) : new Uint8Array(data),
   ]
 }
 
@@ -210,7 +184,7 @@ export const encrypt = async (
   _crypto: _Crypto,
   password: Password,
   options: GenerateKeyOptions<EncryptionAlgorithm>,
-  data: string
+  data: string,
 ): Promise<{ encrypted: Uint8Array; key: Key }> => {
   const key = await generateKey(_crypto, password, options)
   const encrypted = await _crypto.subtle.encrypt(...getEncryptParams(options.algorithm, key, data))
@@ -229,7 +203,7 @@ export const decrypt = async (
   _crypto: _Crypto,
   password: Password,
   options: GenerateKeyOptions<EncryptionAlgorithm>,
-  data: Uint8Array | string
+  data: Uint8Array | string,
 ): Promise<string> => {
   const key = await generateKey(_crypto, password, options)
   const decrypted = await _crypto.subtle.decrypt(...getEncryptParams(options.algorithm, key, data))
@@ -248,7 +222,7 @@ export const hmacWithPassword = async (
   _crypto: _Crypto,
   password: Password,
   options: GenerateKeyOptions<IntegrityAlgorithm>,
-  data: string
+  data: string,
 ): Promise<HMacResult> => {
   const key = await generateKey(_crypto, password, { ...options, hmac: true })
   const textBuffer = stringToBuffer(data)
@@ -265,8 +239,7 @@ export const hmacWithPassword = async (
 const normalizePassword = (password: RawPassword): password.Specific => {
   if (typeof password === 'string' || password instanceof Uint8Array)
     return { encryption: password, integrity: password }
-  if ('secret' in password)
-    return { id: password.id, encryption: password.secret, integrity: password.secret }
+  if ('secret' in password) return { id: password.id, encryption: password.secret, integrity: password.secret }
   return { id: password.id, encryption: password.encryption, integrity: password.integrity }
 }
 
@@ -282,9 +255,8 @@ export const seal = async (
   _crypto: _Crypto,
   object: unknown,
   password: RawPassword,
-  options: SealOptions
+  options: SealOptions,
 ): Promise<string> => {
-  // eslint-disable-next-line @typescript-eslint/strict-boolean-expressions
   if (!password) throw new Error('Empty password')
 
   const opts = clone(options)
@@ -316,9 +288,7 @@ export const seal = async (
  */
 const fixedTimeComparison = (a: string, b: string): boolean => {
   let mismatch = a.length === b.length ? 0 : 1
-  // eslint-disable-next-line no-param-reassign
   if (mismatch) b = a
-  // eslint-disable-next-line no-bitwise, unicorn/prefer-code-point
   for (let i = 0; i < a.length; i += 1) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i)
   return mismatch === 0
 }
@@ -335,9 +305,8 @@ export const unseal = async (
   _crypto: _Crypto,
   sealed: string,
   password: Password | password.Hash,
-  options: SealOptions
+  options: SealOptions,
 ): Promise<unknown> => {
-  // eslint-disable-next-line @typescript-eslint/strict-boolean-expressions
   if (!password) throw new Error('Empty password')
 
   const opts = clone(options)
@@ -346,7 +315,6 @@ export const unseal = async (
   const parts = sealed.split('*')
   if (parts.length !== 8) throw new Error('Incorrect number of sealed components')
 
-  /* eslint-disable @typescript-eslint/no-non-null-assertion */
   const prefix = parts[0]!
   let passwordId = parts[1]!
   const encryptionSalt = parts[2]!
@@ -356,7 +324,6 @@ export const unseal = async (
   const hmacSalt = parts[6]!
   const hmac = parts[7]!
   const macBaseString = `${prefix}*${passwordId}*${encryptionSalt}*${encryptionIv}*${encryptedB64}*${expiration}`
-  /* eslint-enable */
 
   if (macPrefix !== prefix) throw new Error('Wrong mac prefix')
 
@@ -371,7 +338,6 @@ export const unseal = async (
 
   if (typeof password === 'string' || password instanceof Uint8Array) pass = password
   else if (passwordId in password) {
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     pass = password[passwordId]!
   } else {
     throw new Error(`Cannot find password: ${passwordId}`)

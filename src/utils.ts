@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/dot-notation, @typescript-eslint/no-non-null-assertion, no-bitwise, no-plusplus, unicorn/prefer-code-point */
-
 // https://github.com/smithy-lang/smithy-typescript/blob/d4cd0661109dd77e65f382f9b8d6d6d7abee92b6/packages/util-base64/src/constants.browser.ts
 
 const alphabetByEncoding: Record<string, number> = {}
@@ -41,7 +39,7 @@ const maxLetterValue = 0b11_1111
  * @param value The string to convert
  * @returns The Uint8Array
  */
-export const stringToBuffer = (value: string): Uint8Array => {
+export const stringToBuffer = (value: string): Uint8Array<ArrayBuffer> => {
   return new TextEncoder().encode(value)
 }
 
@@ -63,7 +61,7 @@ export const bufferToString = (value: Uint8Array): string => {
  *
  * @see https://tools.ietf.org/html/rfc4648#section-5
  */
-export const base64urlDecode = (_input: string): Uint8Array => {
+export const base64urlDecode = (_input: string): Uint8Array<ArrayBuffer> => {
   // added to pad with = to a multiple of 4
   const input = _input + '='.repeat((4 - (_input.length % 4)) % 4)
 
@@ -84,8 +82,9 @@ export const base64urlDecode = (_input: string): Uint8Array => {
       } else {
         // If we don't check for this, we'll end up using undefined in a bitwise
         // operation, in which it will be treated as 0.
-        if (!(input[j]! in alphabetByEncoding)) {
-          throw new TypeError(`Invalid character ${input[j]} in base64 string.`)
+        const ch = input[j]!
+        if (!(ch in alphabetByEncoding)) {
+          throw new TypeError(`Invalid character ${ch} in base64 string.`)
         }
         bits |= alphabetByEncoding[input[j]!]! << ((limit - j) * bitsPerLetter)
         bitLength += bitsPerLetter
@@ -136,5 +135,3 @@ export const base64urlEncode = (_input: Uint8Array | string): string => {
 
   return str
 }
-
-/* eslint-enable */

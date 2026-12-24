@@ -1,6 +1,3 @@
-node_modules
+coverage
 dist
-*.log
-*.tgz
-.dccache
-*.sarif
+node_modules
