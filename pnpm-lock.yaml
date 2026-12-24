@@ -184,10 +184,6 @@ settings:
 importers:
 
   .:
-    dependencies:
-      uint8array-extras:
-        specifier: ^1.5.0
-        version: 1.6.0
     devDependencies:
       '@types/node':
         specifier: ^26.6.12
@@ -1151,10 +1147,6 @@ packages:
     engines: {node: '>=16.20.0'}
     hasBin: true
 
-  uint8array-extras@1.6.0:
-    resolution: {integrity: sha512-8iAasVS4wUx0gPLjH8Xtz2PeDzTSiy8QiLGu2DT3X5GU+egFEQhpnbtkehbAwjvDcxIERmCYcysiODFmE3Ud0Q==}
-    engines: {node: '>=18'}
-
   unconfig-core@7.5.0:
     resolution: {integrity: sha512-Su3FauozOGP44ZmKdHy2oE6LPjk51M/TRRjHv2HNCWiDvfvCoxC2lno6jevMA91MYAdCdwP05QnWdWpSbncX/w==}
 
@@ -1578,8 +1570,6 @@ snapshots:
       '@tsrs/linux-x64-musl': 7.1.0
       '@tsrs/win32-arm64': 7.1.0
       '@tsrs/win32-x64': 7.1.0
-
-  uint8array-extras@1.6.0: {}
 
   unconfig-core@7.5.0:
     dependencies:
