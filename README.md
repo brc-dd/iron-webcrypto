@@ -1,92 +1,78 @@
-# iron-webcrypto
+# iron-webcrypto (v1)
 
-[![jsDocs.io](https://img.shields.io/badge/jsDocs.io-reference-blue?style=flat-square)](https://www.jsdocs.io/package/iron-webcrypto) [![downloads](https://img.shields.io/npm/dm/iron-webcrypto?style=flat-square)](https://www.npmjs.com/package/iron-webcrypto) [![npm](https://img.shields.io/npm/v/iron-webcrypto?style=flat-square)](https://www.npmjs.com/package/iron-webcrypto) [![deno](https://img.shields.io/badge/deno-iron@v1.2.1-blue.svg?style=flat-square)](https://deno.land/x/iron@v1.2.1/mod.ts) [![jsr](https://img.shields.io/badge/jsr-@brc--dd/iron@v1.2.1-blue.svg?style=flat-square)](https://jsr.io/@brc-dd/iron)
+[![version](https://npmx.dev/api/registry/badge/version/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![license](https://npmx.dev/api/registry/badge/license/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![install size](https://npmx.dev/api/registry/badge/size/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![monthly downloads](https://npmx.dev/api/registry/badge/downloads-month/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto)
 
-This module is a replacement for `@hapi/iron`, written using standard APIs like Web Crypto and Uint8Array, which make this compatible with a variety of runtimes like Node.js, Deno, Bun, browsers, workers, and edge environments. Refer `@hapi/iron`'s docs on what it does and how it works.
+WebCrypto-based replacement for `@hapi/iron` (`Fe26.2`), written using standard Web Crypto and `Uint8Array` APIs with zero runtime dependencies and dual ESM/CJS support.
 
-> Check out [**unjs/h3**](https://github.com/unjs/h3) and [**vvo/iron-session**](https://github.com/vvo/iron-session) to see this module in use!
-
----
+> **Maintenance branch (`v1`):** For new projects, prefer `iron-webcrypto` v3 on the `main` branch (`Fe26.3` with AEAD, HKDF, `aad`, and `iron-webcrypto/legacy` for `Fe26.2` migration). This branch receives non-breaking security and bug fixes for existing v1 users. Note that `deno.land/x/iron` is read-only; install updates from npm or JSR.
 
 ## Installation
 
-For Node.js and Bun, run any of the following commands depending on your package manager / runtime:
+```sh
+# npm / pnpm / yarn / bun
+npm install iron-webcrypto@^1
+
+# Deno
+deno add npm:iron-webcrypto@^1
+```
+
+<details>
+<summary>JSR package</summary>
 
 ```sh
-npm add iron-webcrypto
-yarn add iron-webcrypto
-pnpm add iron-webcrypto
-bun add iron-webcrypto
+npx jsr add @brc-dd/iron@^1
+pnpm add jsr:@brc-dd/iron@^1
+yarn add jsr:@brc-dd/iron@^1
+deno add jsr:@brc-dd/iron@^1
+bunx jsr add @brc-dd/iron@^1
 ```
-
-You can then import it using:
-
-```ts
-import * as Iron from 'iron-webcrypto'
-```
-
-If using JSR, run any of the following commands depending on your package manager / runtime:
-
-```sh
-npx jsr add @brc-dd/iron
-yarn dlx jsr add @brc-dd/iron
-pnpm dlx jsr add @brc-dd/iron
-bunx jsr add @brc-dd/iron
-deno add @brc-dd/iron
-```
-
-You can then import it using:
 
 ```ts
 import * as Iron from '@brc-dd/iron'
 ```
 
-On Deno, you can also use any of the following imports:
+</details>
 
-```ts
-import * as Iron from 'https://deno.land/x/iron@v1.2.1/mod.ts'
-import * as Iron from 'https://esm.sh/iron-webcrypto@1.2.1'
-import * as Iron from 'npm:iron-webcrypto@1.2.1'
-```
-
-Don't use this module directly in the browser. While it will work, it's not recommended to use it in client-side code because of the security implications.
+Keep secrets on the server. Any secret shipped to a browser can be extracted and used to forge tickets.
 
 ## Usage
 
-Refer [`@hapi/iron`'s docs](https://hapi.dev/module/iron/). There are certain differences.
-
-You need to pass a Web Crypto implementation as the first parameter to each function. For example:
+Refer to [`@hapi/iron`'s docs](https://hapi.dev/module/iron/) and [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/1.2.1). The main difference in v1 is passing a Web Crypto implementation as the first argument to every function:
 
 ```ts
-Iron.seal(obj, password, Iron.defaults)
+import * as Iron from 'iron-webcrypto'
+
+const password = 'a_long_random_secret_please_change_me'
+const sealed = await Iron.seal(crypto, { userId: 123 }, password, Iron.defaults)
+const unsealed = await Iron.unseal(crypto, sealed, password, Iron.defaults)
 ```
 
-becomes:
+Pass `globalThis.crypto` in Node.js 19+, Deno, Bun, and edge runtimes, `require('node:crypto').webcrypto` in older Node.js versions, or [`uncrypto`](https://github.com/unjs/uncrypto).
 
-```ts
-Iron.seal(_crypto, obj, password, Iron.defaults)
-```
-
-where `_crypto` is your Web Crypto implementation. Generally, this will be available in your context. For example, `globalThis.crypto` in browsers, workers, edge runtimes, Deno, Bun, and Node.js v19+; `require('crypto').webcrypto` in Node.js v15+. You can directly use [`uncrypto`](https://github.com/unjs/uncrypto) for this too. Also, you might need to polyfill this for older Node.js versions. I recommend using [`@peculiar/webcrypto`](https://github.com/PeculiarVentures/webcrypto) for that.
-
-There are certain other differences because of the underlying implementation using standard APIs instead of Node.js-specific ones like `node:crypto` and `node:buffer`. There might also be differences in certain error messages because of this.
+> **Important:** `unseal()` treats every plain object as a `{ [id]: password }` map (`default` handles tickets without an ID). Never pass a `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal()`—wrap it in a map such as `{ [key.id]: key }`.
 
 ## Security Considerations
 
-**Users are responsible for implementing `iron-webcrypto` in a secure manner and ensuring the security of their cryptographic keys. I DO NOT guarantee the security of this module.** So far, no security vulnerabilities have been reported, but I am no cryptography expert. Quoting [MDN](https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API):
+- **High-entropy secrets:** `defaults` uses 1 PBKDF2 iteration, so string passwords must be high-entropy random strings (e.g., `openssl rand -base64 24`).
+- **Bound untrusted ticket length:** `Fe26.2` has no built-in `maxLength`. Reject oversized input strings before calling `unseal()`.
+- **Raw `Uint8Array` keys with `aes-128-ctr`:** Always use a 16-byte encryption buffer (separate from a 32-byte integrity buffer) when using `aes-128-ctr` with raw `Uint8Array` keys. WebCrypto infers AES key size from buffer length, so a 32-byte buffer silently uses AES-256-CTR (incompatible with `@hapi/iron` and `iron-webcrypto` v3).
+- **Prototype pollution:** `JSON.parse` keeps `__proto__` as an own property. Validate or strip `__proto__` before deep-merging unsealed values.
+- **Replay and revocation:** Tickets are stateless bearer tokens until expiration. Track revoked ticket hashes or token IDs on the server if you need immediate revocation.
 
-> The Web Crypto API provides a number of low-level cryptographic primitives. It's very easy to misuse them, and the pitfalls involved can be very subtle.
->
-> Even assuming you use the basic cryptographic functions correctly, secure key management and overall security system design are extremely hard to get right, and are generally the domain of specialist security experts.
->
-> Errors in security system design and implementation can make the security of the system completely ineffective.
+## Development
 
-As a request, it would be great if someone with expertise in this field could thoroughly review the code.
+```sh
+pnpm check            # format:check + lint (with type-check) + test
+pnpm test:all         # run tests on Node.js, Bun, and Deno concurrently
+pnpm build            # bundle ESM + CJS + .d.ts/.d.cts into dist/ and run publint
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for full contributor details.
 
 ## Sponsors
 
 <p align="center">
   <a href="https://cdn.jsdelivr.net/gh/brc-dd/static/sponsors.svg">
-    <img alt="brc-dd's sponsors" src='https://cdn.jsdelivr.net/gh/brc-dd/static/sponsors.svg'/>
+    <img alt="brc-dd's sponsors" src="https://cdn.jsdelivr.net/gh/brc-dd/static/sponsors.svg" />
   </a>
 </p>
