@@ -257,16 +257,6 @@ This library is designed to provide confidentiality and integrity for data store
 - Test: `deno task test`
 - Type check: `deno task type`
 
-## Credits
-
-```txt
-@hapi/iron
-    Copyright (c) 2012-2022, Project contributors
-    Copyright (c) 2012-2020, Sideway Inc
-    All rights reserved.
-    https://cdn.jsdelivr.net/npm/@hapi/iron@7.0.1/LICENSE.md
-```
-
 ## Sponsors
 
 <p align="center">
