@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runtime: [node@22, node@24, node@26]
+        runtime: [node@22, node@24, node@26, node@27]
         include:
           - { script: test, dist: true }
           - { runtime: bun@latest, script: 'test:bun' }
