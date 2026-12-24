@@ -9,6 +9,7 @@ workflows:
         - 'pnpm/setup@v3.2.0'
     '.github/workflows/test.yaml':
         - 'actions/checkout@v7.0.1'
+        - 'denoland/setup-deno@v2.0.5'
         - 'pnpm/setup@v3.2.0'
 dependencies:
     'actions/checkout@v7.0.1':
@@ -21,6 +22,11 @@ dependencies:
         commit: 'sha256-2ba6828caf30c93f2d450a76f0636f87862562e6d232d8a75066904a962ff3e7'
         owner_id: 40380293
         repo_id: 1505586410
+    'denoland/setup-deno@v2.0.5':
+        ref: 'v2.0.5'
+        commit: 'sha1-22d081ff2d3a40755e97629de92e3bcbfa7cf2ed'
+        owner_id: 42048915
+        repo_id: 356423100
     'pnpm/setup@v3.2.0':
         ref: 'v3.2.0'
         commit: 'sha1-731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1'

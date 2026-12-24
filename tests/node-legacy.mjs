@@ -1,4 +1,5 @@
-import cryptoModule from 'crypto'
+import { strict as assert } from 'assert'
+import cryptoModule, { createHmac } from 'crypto'
 import { createRequire } from 'module'
 
 import * as IronEsm from '../dist/index.js'
@@ -25,8 +26,8 @@ const providers = [{ name: '@peculiar/webcrypto', webCrypto: new PeculiarCrypto(
 if (cryptoModule.webcrypto) providers.push({ name: 'node webcrypto', webCrypto: cryptoModule.webcrypto })
 
 for (const { name, webCrypto } of providers) {
-  registerTests(IronEsm, webCrypto, { describe, it, label: `ESM (${name})` })
-  registerTests(IronCjs, webCrypto, { describe, it, label: `CJS (${name})` })
+  registerTests(IronEsm, webCrypto, { describe, it, assert, createHmac, label: `ESM (${name})` })
+  registerTests(IronCjs, webCrypto, { describe, it, assert, createHmac, label: `CJS (${name})` })
 }
 
 ;(async () => {

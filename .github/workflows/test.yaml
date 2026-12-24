@@ -47,22 +47,29 @@ jobs:
           - { name: node@14, runtime: node@26, legacyNode: '14' }
           - { name: node@16, runtime: node@26, legacyNode: '16' }
           - { name: node@18, runtime: node@26, legacyNode: '18' }
+          - { name: node@20, runtime: node@26, legacyNode: '20' }
+          - { name: deno@1, denoVersion: v1.x }
           - { runtime: bun@latest, script: 'test:bun' }
-          - { runtime: deno@latest, script: 'test:deno', denoMod: true }
 
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/setup@v3.2.0
+      - if: matrix.runtime
+        uses: pnpm/setup@v3.2.0
         with:
           runtime: ${{ matrix.runtime }}
           cache: true
           require-lockfile: true
+      - if: matrix.denoVersion
+        uses: denoland/setup-deno@v2.0.5
+        with:
+          deno-version: ${{ matrix.denoVersion }}
       - if: matrix.legacyNode
         run: pnx "node@tool:${{ matrix.legacyNode }}" tests/node-legacy.mjs
+      - if: matrix.denoVersion
+        run: |
+          deno check mod.ts
+          deno run tests/deno-v1.mjs
       - if: matrix.script
         run: pnpm ${{ matrix.script }}
-      - if: matrix.denoMod
-        run: |
-          deno eval "import * as Iron from './mod.ts'; const s = await Iron.seal(crypto, { ok: 1 }, 'a'.repeat(32), Iron.defaults); const u = await Iron.unseal(crypto, s, 'a'.repeat(32), Iron.defaults); if (u.ok !== 1) Deno.exit(1)"
