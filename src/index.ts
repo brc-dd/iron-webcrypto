@@ -1,4 +1,4 @@
-import type { _Crypto } from './_crypto.ts'
+import type { _Crypto, Aes, Cipher, Hmac, Usage } from './_crypto.ts'
 import {
   type Bytes,
   copyBytes,
@@ -7,7 +7,6 @@ import {
   encodeHex,
   hasOwn,
   isObject,
-  timingSafeEqual,
   utf8Encoder,
 } from './internal.ts'
 import type {
@@ -101,7 +100,7 @@ export const randomBits = (_crypto: _Crypto, bits: number): Uint8Array => {
 interface ResolvedAlgorithm {
   readonly keyBits: number
   readonly ivBits: number | undefined
-  readonly name: string
+  readonly keyParams: Aes | Hmac
   readonly isHmac: boolean
 }
 
@@ -109,12 +108,24 @@ function resolveAlgorithm(name: unknown, expected?: 'encryption' | 'integrity'):
   if (typeof name !== 'string' || !hasOwn(algorithms, name)) {
     throw new Error(`Unknown algorithm: ${String(name)}`)
   }
-  const spec = algorithms[name as _Algorithm]
-  const isHmac = !('ivBits' in spec)
+  const alg = name as _Algorithm
+  const isHmac = alg === 'sha256'
   if ((expected === 'encryption' && isHmac) || (expected === 'integrity' && !isHmac)) {
-    throw new Error(`Unknown algorithm: ${name}`)
+    throw new Error(`Unknown algorithm: ${alg}`)
   }
-  return { keyBits: spec.keyBits, ivBits: 'ivBits' in spec ? spec.ivBits : undefined, name: spec.name, isHmac }
+  if (alg === 'sha256') {
+    const spec = algorithms.sha256
+    return {
+      keyBits: spec.keyBits,
+      ivBits: undefined,
+      keyParams: { name: 'HMAC', hash: spec.name, length: spec.keyBits },
+      isHmac: true,
+    }
+  }
+  const spec = algorithms[alg]
+  const keyParams: Aes =
+    spec.name === 'AES-CTR' ? { name: 'AES-CTR', length: spec.keyBits } : { name: 'AES-CBC', length: spec.keyBits }
+  return { keyBits: spec.keyBits, ivBits: spec.ivBits, keyParams, isHmac: false }
 }
 
 function validatePasswordStepOptions(options: GenerateKeyOptions): { iterations: number; minPasswordlength: number } {
@@ -149,10 +160,10 @@ function zeroSecret(secret: SecretMaterial): void {
   if (typeof secret !== 'string') secret.fill(0)
 }
 
-function importPbkdf2BaseKey(_crypto: _Crypto, password: string, useDeriveKey: boolean): Promise<CryptoKey> {
+function importPbkdf2BaseKey(_crypto: _Crypto, password: string): Promise<object> {
   const raw = utf8Encoder.encode(password)
   try {
-    return _crypto.subtle.importKey('raw', raw, { name: 'PBKDF2' }, false, [useDeriveKey ? 'deriveKey' : 'deriveBits'])
+    return _crypto.subtle.importKey('raw', raw, { name: 'PBKDF2' }, false, ['deriveKey'])
   } finally {
     raw.fill(0)
   }
@@ -162,16 +173,13 @@ async function deriveOrImportKey(
   _crypto: _Crypto,
   secret: SecretMaterial,
   options: GenerateKeyOptions,
-  usages: KeyUsage[],
+  usages: Usage[],
   expected?: 'encryption' | 'integrity',
-  getBaseKey?: () => Promise<CryptoKey>,
+  getBaseKey?: () => Promise<object>,
 ): Promise<Key> {
   if (!isObject(options)) throw new Error('Bad options')
 
   const alg = resolveAlgorithm(options.algorithm, expected)
-  const keyParams = alg.isHmac
-    ? { name: 'HMAC', hash: alg.name, length: alg.keyBits }
-    : { name: alg.name, length: alg.keyBits }
 
   let iv: Bytes | undefined
   if (options.iv !== undefined) {
@@ -195,27 +203,15 @@ async function deriveOrImportKey(
       salt = encodeHex(randomBits(_crypto, saltBits))
     }
 
-    const useDeriveKey = typeof _crypto.subtle.deriveKey === 'function'
-    const baseKey = await (getBaseKey ? getBaseKey() : importPbkdf2BaseKey(_crypto, secret, useDeriveKey))
-    const pbkdf2Params = { name: 'PBKDF2', hash: 'SHA-1', salt: utf8Encoder.encode(salt), iterations }
-
-    let derivedKey: CryptoKey
-    if (useDeriveKey) {
-      derivedKey = await _crypto.subtle.deriveKey!(pbkdf2Params, baseKey, keyParams, false, usages)
-    } else {
-      const bits = new Uint8Array(await _crypto.subtle.deriveBits(pbkdf2Params, baseKey, alg.keyBits))
-      try {
-        derivedKey = await _crypto.subtle.importKey('raw', bits, keyParams, false, usages)
-      } finally {
-        bits.fill(0)
-      }
-    }
+    const baseKey = await (getBaseKey ? getBaseKey() : importPbkdf2BaseKey(_crypto, secret))
+    const pbkdf2Params = { name: 'PBKDF2' as const, hash: 'SHA-1' as const, salt: utf8Encoder.encode(salt), iterations }
+    const derivedKey = await _crypto.subtle.deriveKey(pbkdf2Params, baseKey, alg.keyParams, false, usages)
 
     return { key: derivedKey, salt, iv } as Key
   }
 
   if (secret.length < alg.keyBits / 8) throw new Error('Key buffer (password) too small')
-  const key = await _crypto.subtle.importKey('raw', secret, keyParams, false, usages)
+  const key = await _crypto.subtle.importKey('raw', secret, alg.keyParams, false, usages)
   return { key, salt: '', iv } as Key
 }
 
@@ -231,7 +227,7 @@ export const generateKey = async (_crypto: _Crypto, password: Password, options:
   try {
     if (!isObject(options)) throw new Error('Bad options')
     const alg = resolveAlgorithm(options.algorithm)
-    const usages: KeyUsage[] = alg.isHmac ? ['sign', 'verify'] : ['encrypt', 'decrypt']
+    const usages: Usage[] = alg.isHmac ? ['sign', 'verify'] : ['encrypt', 'decrypt']
     return await deriveOrImportKey(_crypto, secret, options, usages)
   } finally {
     zeroSecret(secret)
@@ -245,15 +241,13 @@ const getEncryptParams = (
   algorithm: EncryptionAlgorithm,
   key: Key,
   data: Uint8Array | string,
-): [AesCbcParams | AesCtrParams, CryptoKey, Bytes] => {
+): [Cipher, CryptoKey, Bytes] => {
   const iv = copyBytes(key.iv)
   if (!iv) throw new TypeError('Key IV must be a Uint8Array')
   const bytes = typeof data === 'string' ? utf8Encoder.encode(data) : copyBytes(data)
   if (!bytes) throw new TypeError('Data must be a string or Uint8Array')
   return [
-    algorithm === 'aes-128-ctr'
-      ? ({ name: 'AES-CTR', counter: iv, length: 128 } satisfies AesCtrParams)
-      : ({ name: 'AES-CBC', iv } satisfies AesCbcParams),
+    algorithm === 'aes-128-ctr' ? { name: 'AES-CTR', counter: iv, length: 128 } : { name: 'AES-CBC', iv },
     key.key,
     bytes,
   ]
@@ -423,12 +417,11 @@ export const seal = async (
     resolveAlgorithm(encOpts.algorithm, 'encryption')
     resolveAlgorithm(intOpts.algorithm, 'integrity')
 
-    const useDeriveKey = typeof _crypto.subtle.deriveKey === 'function'
-    let sharedBaseKey: Promise<CryptoKey> | undefined
+    let sharedBaseKey: Promise<object> | undefined
     const getBaseKey =
       typeof encryption === 'string' && encryption === integrity
         ? () => {
-            if (!sharedBaseKey) sharedBaseKey = importPbkdf2BaseKey(_crypto, encryption, useDeriveKey)
+            if (!sharedBaseKey) sharedBaseKey = importPbkdf2BaseKey(_crypto, encryption)
             return sharedBaseKey
           }
         : undefined
@@ -525,13 +518,11 @@ export const unseal = async (
     const tag = decodeCanonicalBase64url(hmac)
     if (!tag || tag.length !== 32) throw new Error('Bad hmac value')
 
-    const useDeriveKey = typeof _crypto.subtle.deriveKey === 'function'
-    const useVerify = typeof _crypto.subtle.verify === 'function'
-    let sharedBaseKey: Promise<CryptoKey> | undefined
+    let sharedBaseKey: Promise<object> | undefined
     const getBaseKey =
       typeof integrity === 'string' && integrity === encryption
         ? () => {
-            if (!sharedBaseKey) sharedBaseKey = importPbkdf2BaseKey(_crypto, integrity, useDeriveKey)
+            if (!sharedBaseKey) sharedBaseKey = importPbkdf2BaseKey(_crypto, integrity)
             return sharedBaseKey
           }
         : undefined
@@ -540,19 +531,12 @@ export const unseal = async (
       _crypto,
       integrity,
       { ...intOpts, salt: hmacSalt },
-      [useVerify ? 'verify' : 'sign'],
+      ['verify'],
       'integrity',
       getBaseKey,
     )
 
-    const macData = utf8Encoder.encode(macBaseString)
-    let valid: boolean
-    if (useVerify) {
-      valid = await _crypto.subtle.verify!({ name: 'HMAC' }, macKey.key, tag, macData)
-    } else {
-      const expected = new Uint8Array(await _crypto.subtle.sign({ name: 'HMAC' }, macKey.key, macData))
-      valid = timingSafeEqual(expected, tag)
-    }
+    const valid = await _crypto.subtle.verify({ name: 'HMAC' }, macKey.key, tag, utf8Encoder.encode(macBaseString))
     if (!valid) throw new Error('Bad hmac value')
 
     const encrypted = base64urlDecode(encryptedB64)

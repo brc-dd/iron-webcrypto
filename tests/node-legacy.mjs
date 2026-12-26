@@ -37,12 +37,7 @@ function it(name, fn) {
 /** @type {Array<{ name: string; webCrypto: Parameters<typeof IronEsm.randomBits>[0] }>} */
 const providers = [{ name: '@peculiar/webcrypto', webCrypto: new PeculiarCrypto() }]
 if (cryptoModule.webcrypto) {
-  providers.push({
-    name: 'node webcrypto',
-    webCrypto: /** @type {Parameters<typeof IronEsm.randomBits>[0]} */ (
-      /** @type {unknown} */ (cryptoModule.webcrypto)
-    ),
-  })
+  providers.push({ name: 'node webcrypto', webCrypto: cryptoModule.webcrypto })
 }
 
 for (const { name, webCrypto } of providers) {

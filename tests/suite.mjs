@@ -128,16 +128,17 @@ export function registerTests(Iron, webCrypto, harness) {
       assert.deepEqual(await Iron.unseal(webCrypto, sealed, key, Iron.defaults), obj)
     })
 
-    it('works with a minimal 5-method _Crypto implementation (without deriveKey or verify)', async () => {
+    it('works with a minimal _Crypto implementation', async () => {
       /** @type {WebCryptoLike} */
       const minimalCrypto = {
         getRandomValues: (array) => webCrypto.getRandomValues(array),
         subtle: {
-          decrypt: webCrypto.subtle.decrypt.bind(webCrypto.subtle),
-          deriveBits: webCrypto.subtle.deriveBits.bind(webCrypto.subtle),
-          encrypt: webCrypto.subtle.encrypt.bind(webCrypto.subtle),
           importKey: webCrypto.subtle.importKey.bind(webCrypto.subtle),
+          deriveKey: webCrypto.subtle.deriveKey.bind(webCrypto.subtle),
+          encrypt: webCrypto.subtle.encrypt.bind(webCrypto.subtle),
+          decrypt: webCrypto.subtle.decrypt.bind(webCrypto.subtle),
           sign: webCrypto.subtle.sign.bind(webCrypto.subtle),
+          verify: webCrypto.subtle.verify.bind(webCrypto.subtle),
         },
       }
       const sealed = await Iron.seal(minimalCrypto, obj, password, Iron.defaults)
@@ -283,6 +284,7 @@ export function registerTests(Iron, webCrypto, harness) {
           'Array buffer allocation failed',
           'length too large',
           'Out of memory',
+          'exceeds the number of bytes of entropy',
         ])
       })
 

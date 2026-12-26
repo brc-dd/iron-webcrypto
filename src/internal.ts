@@ -74,14 +74,6 @@ export function decodeCanonicalBase64url(text: string): Bytes | undefined {
   return invalid === 0 ? out : undefined
 }
 
-/** Compares two byte arrays in constant time (after verifying equal lengths). */
-export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false
-  let diff = 0
-  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!
-  return diff === 0
-}
-
 /** Returns `true` for non-null objects excluding arrays, typed arrays, DataViews, and ArrayBuffers. */
 export function isObject(value: unknown): value is Record<string, unknown> {
   return (
