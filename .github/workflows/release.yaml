@@ -27,7 +27,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: check
-        uses: brc-dd/gh-bump@v0.3.0
+        uses: brc-dd/gh-bump@v0.3.1
         with:
           command: release
           release-args: --dry-run
@@ -55,7 +55,7 @@ jobs:
         with:
           runtime: node@26
           install: false
-      - uses: brc-dd/gh-bump@v0.3.0
+      - uses: brc-dd/gh-bump@v0.3.1
         env:
           PNPM_CONFIG_RUNTIME: 'false'
         with:
@@ -80,7 +80,7 @@ jobs:
         with:
           runtime: node@26
           install: false
-      - uses: brc-dd/gh-bump@v0.3.0
+      - uses: brc-dd/gh-bump@v0.3.1
         env:
           PNPM_CONFIG_RUNTIME: 'false'
         with:
