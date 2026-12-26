@@ -31,8 +31,11 @@ jobs:
         run: |
           pnpm build
           git diff --exit-code dist
-      - name: Check types with TypeScript 5.0
-        run: pnx --package=typescript@5.0 tsc --noEmit --strict --lib es2020,dom --moduleResolution node --target es2020 --skipLibCheck tests/compat-types.ts
+      - name: Check types with TypeScript 5.6-5.9
+        run: |
+          for v in 5.6 5.7 5.8 5.9; do
+            pnx --package="typescript@$v" tsc --noEmit --strict --lib es2020,dom --module nodenext --moduleResolution nodenext --target es2020 --skipLibCheck tests/compat-types.ts
+          done
       - run: pnpm audit --ignore-registry-errors
       - run: pnpm audit signatures
       - run: pnpm audit deprecations
