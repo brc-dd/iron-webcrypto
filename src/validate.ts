@@ -27,7 +27,6 @@ export function isObject(value: unknown): value is Record<string, unknown> {
     value !== null &&
     !Array.isArray(value) &&
     !ArrayBuffer.isView(value) &&
-    !(value instanceof Uint8Array) &&
     !(value instanceof ArrayBuffer)
   )
 }
@@ -35,21 +34,15 @@ export function isObject(value: unknown): value is Record<string, unknown> {
 /** Normalizes a single item or array into a fresh dense array, reading each index at most once. */
 export function toList<T>(value: T | readonly T[]): T[] {
   if (!Array.isArray(value)) return [value as T]
-  return Array.from({ length: value.length }, (_, i) => value[i] as T)
+  const len = value.length
+  const out: T[] = []
+  for (let i = 0; i < len; i++) out.push(value[i] as T)
+  return out
 }
-
-let typedArrayTag: ((this: unknown) => unknown) | undefined
 
 /** Returns a fresh `ArrayBuffer`-backed copy of a `Uint8Array`, or `undefined` for any other value. */
 export function copyBytes(value: unknown): Bytes | undefined {
   if (!(value instanceof Uint8Array)) return undefined
-  // %TypedArray%[Symbol.toStringTag] reads an internal slot, rejecting swapped prototypes and Proxies.
-  // oxlint-disable-next-line typescript/unbound-method -- invoked with .call(value) below
-  typedArrayTag ??= Object.getOwnPropertyDescriptor(
-    Object.getPrototypeOf(Uint8Array.prototype),
-    Symbol.toStringTag,
-  )!.get!
-  if (typedArrayTag.call(value) !== 'Uint8Array') return undefined
   try {
     return new Uint8Array(value)
   } catch {

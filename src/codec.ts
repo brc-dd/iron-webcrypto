@@ -47,13 +47,19 @@ export interface Codec {
  */
 export const json: Readonly<Codec> = /* @__PURE__ */ Object.freeze<Codec>({
   encode: (value) => encodeUtf8(stringifyStrict(value)),
-  decode: (payload) => parseJson(() => decodeUtf8(payload)),
+  decode: (payload) => {
+    try {
+      return JSON.parse(decodeUtf8(payload))
+    } catch {
+      throw new SyntaxError('Payload is not valid JSON')
+    }
+  },
 })
 
 /** Parses JSON without leaking payload content in the thrown `SyntaxError`. */
-export function parseJson(readText: () => string): unknown {
+export function parseJson(text: string): unknown {
   try {
-    return JSON.parse(readText())
+    return JSON.parse(text)
   } catch {
     throw new SyntaxError('Payload is not valid JSON')
   }
