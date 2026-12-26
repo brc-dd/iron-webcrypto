@@ -104,8 +104,7 @@ export function decodeCanonicalBase64url(text: string): Bytes | undefined {
 }
 
 /** Encodes bytes as lowercase hexadecimal. */
-export function encodeHex(input: Uint8Array | ArrayBuffer): string {
-  const bytes = input instanceof ArrayBuffer ? new Uint8Array(input) : input
+export function encodeHex(bytes: Uint8Array): string {
   if (bytes.toHex) return bytes.toHex()
 
   let out = ''

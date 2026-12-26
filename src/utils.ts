@@ -17,23 +17,13 @@ export function isObject(value: unknown): value is Record<string, unknown> {
     value !== null &&
     !Array.isArray(value) &&
     !ArrayBuffer.isView(value) &&
-    !(value instanceof Uint8Array) &&
     !(value instanceof ArrayBuffer)
   )
 }
 
-let typedArrayTag: ((this: unknown) => unknown) | undefined
-
 /** Returns a fresh `ArrayBuffer`-backed copy of a `Uint8Array`, or `undefined` for any other value. */
 export function copyBytes(value: unknown): Bytes | undefined {
   if (!(value instanceof Uint8Array)) return undefined
-  // %TypedArray%[Symbol.toStringTag] reads an internal slot, rejecting swapped prototypes and Proxies.
-  // oxlint-disable-next-line typescript/unbound-method -- invoked with .call(value) below
-  typedArrayTag ??= Object.getOwnPropertyDescriptor(
-    Object.getPrototypeOf(Uint8Array.prototype),
-    Symbol.toStringTag,
-  )!.get!
-  if (typedArrayTag.call(value) !== 'Uint8Array') return undefined
   try {
     return new Uint8Array(value)
   } catch {
@@ -65,30 +55,28 @@ function serializeJson(value: unknown, ancestors?: Set<object>): string {
     case 'boolean':
       return value ? 'true' : 'false'
     case 'number':
-      if (!Number.isFinite(value)) throw new TypeError('Value is not JSON-serializable')
+      if (!Number.isFinite(value)) throw new TypeError()
       return String(value)
     case 'string':
       return JSON.stringify(value)
     case 'object':
       break
     default:
-      throw new TypeError('Value is not JSON-serializable')
+      throw new TypeError()
   }
 
   const seen = ancestors ?? new Set<object>()
-  if (seen.has(value)) throw new TypeError('Value contains a circular reference')
+  if (seen.has(value)) throw new TypeError()
 
   const proto = Object.getPrototypeOf(value)
   if (Array.isArray(value)) {
     const len = value.length
-    if (proto !== Array.prototype || Reflect.ownKeys(value).length !== len + 1) {
-      throw new TypeError('Value is not JSON-serializable')
-    }
+    if (proto !== Array.prototype || Reflect.ownKeys(value).length !== len + 1) throw new TypeError()
     seen.add(value)
     try {
       let out = '['
       for (let i = 0; i < len; i++) {
-        if (!Object.hasOwn(value, i)) throw new TypeError('Value is not JSON-serializable')
+        if (!Object.hasOwn(value, i)) throw new TypeError()
         if (i > 0) out += ','
         out += serializeJson(value[i], seen)
       }
@@ -98,14 +86,10 @@ function serializeJson(value: unknown, ancestors?: Set<object>): string {
     }
   }
 
-  if (proto !== Object.prototype && proto !== null) {
-    throw new TypeError('Value is not JSON-serializable')
-  }
+  if (proto !== Object.prototype && proto !== null) throw new TypeError()
 
   const keys = Object.keys(value)
-  if (keys.length !== Reflect.ownKeys(value).length) {
-    throw new TypeError('Value is not JSON-serializable')
-  }
+  if (keys.length !== Reflect.ownKeys(value).length) throw new TypeError()
 
   seen.add(value)
   try {
