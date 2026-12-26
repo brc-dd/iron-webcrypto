@@ -5,7 +5,7 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/release.yaml':
         - 'actions/checkout@v7.0.1'
-        - 'brc-dd/gh-bump@v0.3.0'
+        - 'brc-dd/gh-bump@v0.3.1'
         - 'pnpm/setup@v3.2.0'
     '.github/workflows/test.yaml':
         - 'actions/checkout@v7.0.1'
@@ -17,9 +17,9 @@ dependencies:
         commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
         owner_id: 44036562
         repo_id: 197814629
-    'brc-dd/gh-bump@v0.3.0':
-        ref: 'v0.3.0'
-        commit: 'sha256-2ba6828caf30c93f2d450a76f0636f87862562e6d232d8a75066904a962ff3e7'
+    'brc-dd/gh-bump@v0.3.1':
+        ref: 'v0.3.1'
+        commit: 'sha256-9205344d002b34cf91a8489451d0ee50deb1667ea244686a214771127f3a0274'
         owner_id: 40380293
         repo_id: 1505586410
     'denoland/setup-deno@v2.0.5':
