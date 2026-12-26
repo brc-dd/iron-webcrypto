@@ -1,6 +1,6 @@
 type U8 = ReturnType<Uint8Array['slice']>;
 type Bytes = U8 | ArrayBuffer;
-type Password$1 = 'PBKDF2' | {
+type Password$1 = {
   name: 'PBKDF2';
 };
 type Pbkdf2 = {
@@ -29,7 +29,7 @@ type Cipher = {
   counter: U8;
   length: 128;
 };
-type Mac = 'HMAC' | {
+type Mac = {
   name: 'HMAC';
 };
 type Usage = 'encrypt' | 'decrypt' | 'sign' | 'verify';
