@@ -58,20 +58,8 @@ const SAMPLE_TYPES: Record<string, () => unknown> = {
   'boxed Number': () => new Number(5),
   'Uint8Array': () => new Uint8Array(32).fill(7),
   'ArrayBuffer': () => new ArrayBuffer(32),
-  'Proxy of Uint8Array': () => new Proxy(new Uint8Array(32).fill(7), {}),
-  'Object.create(Uint8Array.prototype)': () => Object.create(Uint8Array.prototype),
-  'iterable Object.create(Uint8Array.prototype)': () =>
-    Object.assign(Object.create(Uint8Array.prototype), {
-      *[Symbol.iterator]() {
-        yield* new Uint8Array(32).fill(7)
-      },
-    }),
   'detached Uint8Array': detachedBytes,
   'out-of-bounds resizable Uint8Array': outOfBoundsResizableBytes,
-  'Float64Array with the Uint8Array prototype': () =>
-    Object.setPrototypeOf(new Float64Array(32).fill(0.5), Uint8Array.prototype),
-  'object with the CryptoKey prototype': () =>
-    Object.create(CryptoKey.prototype, { algorithm: { value: { name: 'HKDF' } }, usages: { value: ['deriveBits'] } }),
 }
 
 type TypePredicate = (value: unknown) => boolean
@@ -81,12 +69,7 @@ const isNumber: TypePredicate = (v) => typeof v === 'number'
 const isFunction: TypePredicate = (v) => typeof v === 'function'
 const isArray: TypePredicate = (v) => Array.isArray(v)
 const isObject: TypePredicate = (v) =>
-  typeof v === 'object' &&
-  v !== null &&
-  !Array.isArray(v) &&
-  !ArrayBuffer.isView(v) &&
-  !(v instanceof Uint8Array) &&
-  !(v instanceof ArrayBuffer)
+  typeof v === 'object' && v !== null && !Array.isArray(v) && !ArrayBuffer.isView(v) && !(v instanceof ArrayBuffer)
 const isBytes: TypePredicate = (v) => {
   try {
     return Object.prototype.toString.call(v) === '[object Uint8Array]' && (v as Uint8Array).length > 0
@@ -255,7 +238,7 @@ const LEGACY_SLOTS: Record<string, Slot> = {
     /^Bad options: saltBits$|^Missing salt and saltBits options$/,
     (saltBits) => legacySeal({}, { saltBits }),
   ],
-  'options.ttl': [anyOf(isUndefined, isNumber), /^Bad options: ttl$/, (ttl) => legacySeal({ ttl })],
+  'options.ttl': [isNumber, /^Bad options: ttl$/, (ttl) => legacySeal({ ttl })],
   'seal localtimeOffsetMsec': [
     anyOf(isUndefined, isNumber),
     /^Bad options: localtimeOffsetMsec$/,

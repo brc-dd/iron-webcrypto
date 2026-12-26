@@ -208,19 +208,9 @@ describe('custom codecs', () => {
     assert.deepEqual(await custom.unseal(await sealer.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
   })
 
-  const fakeBytes = Object.assign(Object.create(Uint8Array.prototype), {
-    *[Symbol.iterator]() {
-      yield* new Uint8Array(4)
-    },
-  })
   const badEncoders: [label: string, encode: (value: unknown) => unknown][] = [
     ['string', (value) => JSON.stringify(value)],
     ['promise', (value) => Promise.resolve(json.encode(value))],
-    ['Object.create(Uint8Array.prototype) with iterator', () => fakeBytes],
-    [
-      'Float64Array with the Uint8Array prototype',
-      () => Object.setPrototypeOf(new Float64Array(4), Uint8Array.prototype),
-    ],
     [
       'detached Uint8Array',
       () => {

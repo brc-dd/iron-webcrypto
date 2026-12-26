@@ -171,13 +171,17 @@ export async function createSealer(keys: Key | readonly [Key, ...Key[]], options
     now = () => Date.now(),
   } = options
 
-  const suiteList = toList(algorithm).map(resolveSuite)
-  const sealingSuite = suiteList[0]
-  if (!sealingSuite) throw new RangeError('algorithm must not be empty')
   const suites = new Map<string, Suite>()
-  for (const suite of suiteList) {
-    if (!suites.has(suite.code)) suites.set(suite.code, suite)
+  const seenAlgs = new Set<Algorithm>()
+  let sealingSuite: Suite | undefined
+  for (const alg of toList(algorithm)) {
+    if (seenAlgs.has(alg)) continue
+    const suite = resolveSuite(alg)
+    seenAlgs.add(alg)
+    sealingSuite ??= suite
+    suites.set(suite.code, suite)
   }
+  if (!sealingSuite) throw new RangeError('algorithm must not be empty')
 
   assertNonNegativeInt(ttl, 'ttl')
   const sealerAadFramed = frameAadParts(parseAad(aad))
@@ -204,7 +208,7 @@ export async function createSealer(keys: Key | readonly [Key, ...Key[]], options
       const { ttl: lifetime = ttl, aad: callAad } = callOptions
       assertNonNegativeInt(lifetime, 'ttl')
       const callAadParts = callAad === undefined ? EMPTY_BYTES_LIST : parseAad(callAad)
-      const payload = encodePayload(() => encode.call(codec, value), isDefaultJson)
+      const payload = encodePayload(codec, encode, value, isDefaultJson)
 
       let expiration = ''
       if (lifetime > 0) {
@@ -345,10 +349,15 @@ async function runSuite(
   }
 }
 
-function encodePayload(encode: () => Uint8Array, isDefaultJson: boolean): Bytes {
+function encodePayload(
+  codec: unknown,
+  encode: (this: unknown, value: unknown) => unknown,
+  value: unknown,
+  isDefaultJson: boolean,
+): Bytes {
   let payload: unknown
   try {
-    payload = encode()
+    payload = encode.call(codec, value)
   } catch (cause) {
     throw new IronError('ENCODE', 'Failed to encode payload', { cause })
   }

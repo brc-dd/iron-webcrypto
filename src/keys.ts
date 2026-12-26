@@ -168,13 +168,12 @@ function parseKey(key: unknown): ParsedKey {
   }
   const parsedKdf = parseKdf(kdf)
 
-  const cryptoKey = readCryptoKey(secret)
-  if (cryptoKey) {
+  if (secret instanceof CryptoKey) {
     const expectedAlgorithm = parsedKdf.passphraseKdf?.name ?? 'HKDF'
-    if (cryptoKey.name !== expectedAlgorithm || !cryptoKey.usages.includes('deriveBits')) {
+    if (secret.algorithm.name !== expectedAlgorithm || !secret.usages.includes('deriveBits')) {
       throw new RangeError('key.secret CryptoKey must match the key KDF and allow deriveBits')
     }
-    return { id, secret: secret as CryptoKey, ...parsedKdf }
+    return { id, secret, ...parsedKdf }
   }
 
   const bytes = toBytes(secret, 'key.secret', 'a string, Uint8Array, or CryptoKey')
@@ -183,21 +182,6 @@ function parseKey(key: unknown): ParsedKey {
     throw new RangeError(`key.secret must be at least ${MIN_SECRET_BYTES} bytes`)
   }
   return { id, secret: bytes, ...parsedKdf }
-}
-
-/** Reads `algorithm` and `usages` through `CryptoKey.prototype` getters, which only real `CryptoKey` objects pass. */
-function readCryptoKey(value: unknown): { name: unknown; usages: unknown[] } | undefined {
-  if (!(value instanceof CryptoKey)) return undefined
-  try {
-    const read = (name: 'algorithm' | 'usages') =>
-      Object.getOwnPropertyDescriptor(CryptoKey.prototype, name)!.get!.call(value)
-    const algorithm = read('algorithm')
-    const usages = read('usages')
-    // Node.js 22 returns undefined instead of throwing for an object that is not a CryptoKey.
-    return isObject(algorithm) && Array.isArray(usages) ? { name: algorithm.name, usages } : undefined
-  } catch {
-    return undefined
-  }
 }
 
 function parseKdf(kdf: unknown): ParsedKdf {

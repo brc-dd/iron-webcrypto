@@ -164,8 +164,6 @@ const MAX_SALT_BITS = 524_288
 const LEGACY_ID_RE = /^[A-Za-z0-9_]*$/
 const EXPIRATION_RE = /^[1-9]\d*$/
 
-const parseJsonText = (text: string): unknown => parseJson(() => text)
-
 /**
  * Seals `value` into an `Fe26.2` ticket.
  *
@@ -183,8 +181,7 @@ export async function seal(
   try {
     if (typeof id !== 'string' || !LEGACY_ID_RE.test(id)) throw argError(typeof id === 'string', 'Invalid password id')
 
-    // oxlint-disable-next-line typescript/no-useless-default-assignment -- JS callers may pass undefined
-    const { ttl = 0, localtimeOffsetMsec, encode = stringifyStrict } = options
+    const { ttl, localtimeOffsetMsec, encode = stringifyStrict } = options
     assertInt(ttl, 0, Number.MAX_SAFE_INTEGER, 'Bad options: ttl')
     const now = readClock(localtimeOffsetMsec)
     if (!Number.isSafeInteger(now + ttl)) throw new RangeError('Bad options: ttl')
@@ -193,19 +190,28 @@ export async function seal(
 
     const cipher = parseStep('seal', steps.encryption, encryption, CIPHERS)
     const mac = parseStep('seal', steps.integrity, integrity, MACS)
-    const payload = encodePayload(() => encode(value))
+    const payload = encodePayload(encode, value)
 
     try {
       const cipherSalt = generateSalt(cipher)
-      const cipherKey = await deriveLegacyKey(cipher, cipherSalt, 'encrypt')
       const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
+      const macSalt = generateSalt(mac)
+
+      let sharedBaseKey: Promise<CryptoKey> | undefined
+      const getBaseKey =
+        typeof cipher.password === 'string' && cipher.password === mac.password
+          ? () => (sharedBaseKey ??= importPbkdf2BaseKey(cipher.password as string))
+          : undefined
+
+      const [cipherKey, macKey] = await Promise.all([
+        deriveLegacyKey(cipher, cipherSalt, 'encrypt', getBaseKey),
+        deriveLegacyKey(mac, macSalt, 'sign', getBaseKey),
+      ])
+
       const ciphertext = new Uint8Array(
         await crypto.subtle.encrypt(cipherParams(cipher.algorithm.name, iv), cipherKey, payload),
       )
       const base = `Fe26.2*${id}*${cipherSalt}*${encodeBase64url(iv)}*${encodeBase64url(ciphertext)}*${expiration}`
-
-      const macSalt = generateSalt(mac)
-      const macKey = await deriveLegacyKey(mac, macSalt, 'sign')
       const hmac = new Uint8Array(await crypto.subtle.sign('HMAC', macKey, encodeUtf8(base)))
       return `${base}*${macSalt}*${encodeBase64url(hmac)}`
     } catch (cause) {
@@ -251,8 +257,8 @@ export async function unseal(
 ): Promise<unknown> {
   assertWebCrypto()
   const steps = parseSteps(options)
-  const { timestampSkewSec, localtimeOffsetMsec, decode = parseJsonText } = options
-  if (typeof timestampSkewSec !== 'number' || !Number.isFinite(timestampSkewSec)) {
+  const { timestampSkewSec, localtimeOffsetMsec, decode = parseJson } = options
+  if (!Number.isFinite(timestampSkewSec)) {
     throw argError(typeof timestampSkewSec === 'number', 'Bad options: timestampSkewSec')
   }
   const now = readClock(localtimeOffsetMsec)
@@ -269,13 +275,19 @@ export async function unseal(
     const mac = parseStep('unseal', steps.integrity, integrity, MACS)
     const cipher = parseStep('unseal', steps.encryption, encryption, CIPHERS)
 
+    let sharedBaseKey: Promise<CryptoKey> | undefined
+    const getBaseKey =
+      typeof mac.password === 'string' && mac.password === cipher.password
+        ? () => (sharedBaseKey ??= importPbkdf2BaseKey(mac.password as string))
+        : undefined
+
     // Enforce canonical 32-byte HMAC encoding and an empty macSalt for raw key buffers (macSalt is outside the HMAC).
     const tag = decodeCanonicalBase64url(hmac)
     let valid = false
     if (tag && tag.length === mac.keyLength && (typeof mac.password === 'string' || macSalt === '')) {
       try {
         const base = fields.slice(0, 6).join('*')
-        const macKey = await deriveLegacyKey(mac, macSalt, 'verify')
+        const macKey = await deriveLegacyKey(mac, macSalt, 'verify', getBaseKey)
         valid = await crypto.subtle.verify('HMAC', macKey, tag, encodeUtf8(base))
       } catch (cause) {
         if (cause instanceof Error && cause.name === 'NotSupportedError') {
@@ -292,7 +304,7 @@ export async function unseal(
 
     let plaintext: ArrayBuffer
     try {
-      const cipherKey = await deriveLegacyKey(cipher, cipherSalt, 'decrypt')
+      const cipherKey = await deriveLegacyKey(cipher, cipherSalt, 'decrypt', getBaseKey)
       const params = cipherParams(cipher.algorithm.name, decodeBase64url(iv))
       plaintext = await crypto.subtle.decrypt(params, cipherKey, decodeBase64url(ciphertext))
     } catch (cause) {
@@ -409,16 +421,24 @@ function generateSalt({ password, saltBits }: ParsedStep): string {
   return encodeHex(crypto.getRandomValues(new Uint8Array(Math.ceil(saltBits / 8))))
 }
 
-async function deriveLegacyKey(step: ParsedStep, salt: string, usage: KeyUsage): Promise<CryptoKey> {
-  const { algorithm, keyLength, password, iterations } = step
-  if (typeof password !== 'string') return await crypto.subtle.importKey('raw', password, algorithm, false, [usage])
+async function importPbkdf2BaseKey(password: string): Promise<CryptoKey> {
   const passwordBytes = encodeUtf8(password)
-  let passwordKey: CryptoKey
   try {
-    passwordKey = await crypto.subtle.importKey('raw', passwordBytes, 'PBKDF2', false, ['deriveKey'])
+    return await crypto.subtle.importKey('raw', passwordBytes, 'PBKDF2', false, ['deriveKey'])
   } finally {
     passwordBytes.fill(0)
   }
+}
+
+async function deriveLegacyKey(
+  step: ParsedStep,
+  salt: string,
+  usage: KeyUsage,
+  getBaseKey?: () => Promise<CryptoKey>,
+): Promise<CryptoKey> {
+  const { algorithm, keyLength, password, iterations } = step
+  if (typeof password !== 'string') return await crypto.subtle.importKey('raw', password, algorithm, false, [usage])
+  const passwordKey = await (getBaseKey ? getBaseKey() : importPbkdf2BaseKey(password))
   return await crypto.subtle.deriveKey(
     { name: 'PBKDF2', hash: 'SHA-1', salt: encodeUtf8(salt), iterations },
     passwordKey,
@@ -428,10 +448,10 @@ async function deriveLegacyKey(step: ParsedStep, salt: string, usage: KeyUsage):
   )
 }
 
-function encodePayload(encode: () => string): Bytes {
+function encodePayload(encode: (value: unknown) => string, value: unknown): Bytes {
   let text: unknown
   try {
-    text = encode()
+    text = encode(value)
   } catch (cause) {
     throw new IronError('ENCODE', 'Data is not JSON serializable', { cause })
   }
