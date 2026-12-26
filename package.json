@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "iron-webcrypto",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Encrypted, authenticated stateless tickets built on WebCrypto (Fe26.3), with a legacy entry for @hapi/iron (Fe26.2).",
   "keywords": [
     "aead",
