@@ -34,7 +34,7 @@ import * as Iron from '@brc-dd/iron'
 For Deno v1 / HTTPS imports over GitHub raw content:
 
 ```ts
-import * as Iron from 'https://raw.githubusercontent.com/brc-dd/iron-webcrypto/v1.2.1/mod.ts'
+import * as Iron from 'https://raw.githubusercontent.com/brc-dd/iron-webcrypto/v1.2.2/mod.ts'
 ```
 
 </details>
@@ -43,7 +43,7 @@ Keep secrets on the server. Any secret shipped to a browser can be extracted and
 
 ## Usage
 
-Refer to [`@hapi/iron`'s docs](https://hapi.dev/module/iron/) and [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/1.2.1). The main difference in v1 is passing a Web Crypto implementation as the first argument to every function:
+Refer to [`@hapi/iron`'s docs](https://hapi.dev/module/iron/) and [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/1.2.2). The main difference in v1 is passing a Web Crypto implementation as the first argument to every function:
 
 ```ts
 import * as Iron from 'iron-webcrypto'

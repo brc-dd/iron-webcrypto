@@ -1,3 +1,11 @@
+# Changelog
+
+## [1.2.2](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.1...v1.2.2) (2026-12-26)
+
+### Bug Fixes
+
+- backport security, performance, and clean-room encoding fixes ([#22](https://github.com/brc-dd/iron-webcrypto/issues/22)) ([4bb17a1](https://github.com/brc-dd/iron-webcrypto/commit/4bb17a17413178540d2ae8b9c4328d487de5e851))
+
 ## [1.2.1](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.0...v1.2.1) (2024-05-09)
 
 ### Bug Fixes
