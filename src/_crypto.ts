@@ -1,11 +1,11 @@
 type U8 = ReturnType<Uint8Array['slice']>
 type Bytes = U8 | ArrayBuffer
-type Password = 'PBKDF2' | { name: 'PBKDF2' }
+type Password = { name: 'PBKDF2' }
 type Pbkdf2 = { name: 'PBKDF2'; hash: 'SHA-1'; salt: U8; iterations: number }
 export type Aes = { name: 'AES-CBC'; length: 256 } | { name: 'AES-CTR'; length: 128 }
 export type Hmac = { name: 'HMAC'; hash: 'SHA-256'; length: 256 }
 export type Cipher = { name: 'AES-CBC'; iv: U8 } | { name: 'AES-CTR'; counter: U8; length: 128 }
-type Mac = 'HMAC' | { name: 'HMAC' }
+type Mac = { name: 'HMAC' }
 export type Usage = 'encrypt' | 'decrypt' | 'sign' | 'verify'
 
 export interface _Crypto<K = object> {

@@ -1,4 +1,4 @@
-import { B64_CODES, B64_VALUES, utf8Decoder, utf8Encoder } from './internal.ts'
+import { B64_CODES, B64_VALUES, decodeBase64urlBody, utf8Decoder, utf8Encoder } from './internal.ts'
 
 /**
  * Convert a string to a Uint8Array.
@@ -44,23 +44,7 @@ export const base64urlDecode = (input: string): Uint8Array => {
     }
   }
 
-  if (Uint8Array.fromBase64) {
-    return Uint8Array.fromBase64(body, { alphabet: 'base64url' })
-  }
-
-  const out = new Uint8Array(Math.floor((len * 3) / 4))
-  const padded = body + 'AAA'.slice(0, -len & 3)
-  for (let i = 0, j = 0; i < padded.length; i += 4, j += 3) {
-    const v0 = B64_VALUES[padded.charCodeAt(i)]!
-    const v1 = B64_VALUES[padded.charCodeAt(i + 1)]!
-    const v2 = B64_VALUES[padded.charCodeAt(i + 2)]!
-    const v3 = B64_VALUES[padded.charCodeAt(i + 3)]!
-    out[j] = (v0 << 2) | (v1 >> 4)
-    out[j + 1] = (v1 << 4) | (v2 >> 2)
-    out[j + 2] = (v2 << 6) | v3
-  }
-
-  return out
+  return decodeBase64urlBody(body)
 }
 
 /**
