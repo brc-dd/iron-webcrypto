@@ -25,8 +25,16 @@ export type * from './types.ts'
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
 
-type TupleOf<L extends number, T, R extends unknown[] = []> = //
-  R['length'] extends L ? R : TupleOf<L, T, [T, ...R]>
+type SealedParts = [
+  prefix: string,
+  passwordId: string,
+  encryptionSalt: string,
+  ivB64: string,
+  encryptedB64: string,
+  expiration: string,
+  hmacSalt: string,
+  hmacDigestB64: string,
+]
 
 const MAX_UINT32 = 0xffff_ffff
 
@@ -98,7 +106,7 @@ export const macPrefix = 'Fe26.2' // 'Fe26.' + macFormatVersion
  */
 export function randomBits(bits: number): Uint8Array<ArrayBuffer> {
   assertWebCrypto()
-  if (typeof bits !== 'number' || !Number.isFinite(bits) || bits < 1) {
+  if (!Number.isFinite(bits) || bits < 1) {
     throw new Error('Invalid random bits count')
   }
   return crypto.getRandomValues(new Uint8Array(Math.ceil(bits / 8)))
@@ -125,15 +133,10 @@ function resolveAlgorithm(name: unknown, expected?: 'encryption' | 'integrity'):
 
 function validatePasswordStepOptions(options: GenerateKeyOptions): { iterations: number; minPasswordlength: number } {
   const { iterations, minPasswordlength } = options
-  if (
-    typeof iterations !== 'number' ||
-    !Number.isSafeInteger(iterations) ||
-    iterations < 1 ||
-    iterations > MAX_UINT32
-  ) {
+  if (!Number.isSafeInteger(iterations) || iterations < 1 || iterations > MAX_UINT32) {
     throw new Error('Bad options: iterations')
   }
-  if (typeof minPasswordlength !== 'number' || !Number.isSafeInteger(minPasswordlength) || minPasswordlength < 0) {
+  if (!Number.isSafeInteger(minPasswordlength) || minPasswordlength < 0) {
     throw new Error('Bad options: minPasswordlength')
   }
   return { iterations, minPasswordlength }
@@ -155,10 +158,10 @@ function zeroSecret(secret: SecretMaterial): void {
   if (typeof secret !== 'string') secret.fill(0)
 }
 
-function importPbkdf2BaseKey(password: string): Promise<CryptoKey> {
+async function importPbkdf2BaseKey(password: string): Promise<CryptoKey> {
   const raw = encodeUtf8(password)
   try {
-    return crypto.subtle.importKey('raw', raw, 'PBKDF2', false, ['deriveKey'])
+    return await crypto.subtle.importKey('raw', raw, 'PBKDF2', false, ['deriveKey'])
   } finally {
     raw.fill(0)
   }
@@ -167,14 +170,10 @@ function importPbkdf2BaseKey(password: string): Promise<CryptoKey> {
 async function deriveOrImportKey(
   secret: SecretMaterial,
   options: GenerateKeyOptions,
+  alg: ResolvedAlgorithm,
   usages: KeyUsage[],
-  expected?: 'encryption' | 'integrity',
   getBaseKey?: () => Promise<CryptoKey>,
 ): Promise<Key> {
-  assertWebCrypto()
-  if (!isObject(options)) throw new Error('Bad options')
-
-  const alg = resolveAlgorithm(options.algorithm, expected)
   const keyParams = alg.isHmac
     ? { name: 'HMAC', hash: alg.name, length: alg.keyBits }
     : { name: alg.name, length: alg.keyBits }
@@ -185,7 +184,7 @@ async function deriveOrImportKey(
     if (!copiedIv) throw new Error('Bad options: iv')
     iv = copiedIv
   } else if (alg.ivBits !== undefined) {
-    iv = randomBits(alg.ivBits)
+    iv = crypto.getRandomValues(new Uint8Array(Math.ceil(alg.ivBits / 8)))
   }
 
   if (typeof secret === 'string') {
@@ -197,7 +196,8 @@ async function deriveOrImportKey(
     let salt = options.salt
     if (!salt) {
       if (!options.saltBits) throw new Error('Missing salt and saltBits options')
-      salt = encodeHex(randomBits(options.saltBits))
+      if (!Number.isFinite(options.saltBits) || options.saltBits < 1) throw new Error('Invalid random bits count')
+      salt = encodeHex(crypto.getRandomValues(new Uint8Array(Math.ceil(options.saltBits / 8))))
     }
 
     const baseKey = await (getBaseKey ? getBaseKey() : importPbkdf2BaseKey(secret))
@@ -227,32 +227,26 @@ export async function generateKey(
   options: GenerateKeyOptions<IntegrityAlgorithm>,
 ): Promise<Key<IntegrityAlgorithm>>
 export async function generateKey(password: Password, options: GenerateKeyOptions): Promise<Key> {
+  assertWebCrypto()
   const secret = snapshotSecret(password)
   try {
     if (!isObject(options)) throw new Error('Bad options')
     const alg = resolveAlgorithm(options.algorithm)
     const usages: KeyUsage[] = alg.isHmac ? ['sign', 'verify'] : ['encrypt', 'decrypt']
-    return await deriveOrImportKey(secret, options, usages)
+    return await deriveOrImportKey(secret, options, alg, usages)
   } finally {
     zeroSecret(secret)
   }
 }
 
-/**
- * @internal
- */
-function getEncryptParams(
-  algorithm: EncryptionAlgorithm,
-  key: Key<EncryptionAlgorithm>,
-  data: Uint8Array | string,
-): [AesCbcParams | AesCtrParams, CryptoKey, Bytes] {
+function cipherParams(algorithm: EncryptionAlgorithm, iv: Bytes): AesCbcParams | AesCtrParams {
+  return algorithm === 'aes-128-ctr' ? { name: 'AES-CTR', counter: iv, length: 128 } : { name: 'AES-CBC', iv }
+}
+
+function toDataBytes(data: Uint8Array | string): Bytes {
   const bytes = typeof data === 'string' ? encodeUtf8(data) : copyBytes(data)
   if (!bytes) throw new TypeError('Data must be a string or Uint8Array')
-  return [
-    algorithm === 'aes-128-ctr' ? { name: 'AES-CTR', counter: key.iv, length: 128 } : { name: 'AES-CBC', iv: key.iv },
-    key.key,
-    bytes,
-  ]
+  return bytes
 }
 
 /**
@@ -267,17 +261,13 @@ export async function encrypt(
   options: GenerateKeyOptions<EncryptionAlgorithm>,
   data: Uint8Array | string,
 ): Promise<{ encrypted: Uint8Array<ArrayBuffer>; key: Key<EncryptionAlgorithm> }> {
+  assertWebCrypto()
   const secret = snapshotSecret(password)
   try {
     if (!isObject(options)) throw new Error('Bad options')
-    resolveAlgorithm(options.algorithm, 'encryption')
-    const key = (await deriveOrImportKey(
-      secret,
-      options,
-      ['encrypt', 'decrypt'],
-      'encryption',
-    )) as Key<EncryptionAlgorithm>
-    const encrypted = await crypto.subtle.encrypt(...getEncryptParams(options.algorithm, key, data))
+    const alg = resolveAlgorithm(options.algorithm, 'encryption')
+    const key = (await deriveOrImportKey(secret, options, alg, ['encrypt', 'decrypt'])) as Key<EncryptionAlgorithm>
+    const encrypted = await crypto.subtle.encrypt(cipherParams(options.algorithm, key.iv), key.key, toDataBytes(data))
     return { encrypted: new Uint8Array(encrypted), key }
   } finally {
     zeroSecret(secret)
@@ -296,17 +286,13 @@ export async function decrypt(
   options: GenerateKeyOptions<EncryptionAlgorithm>,
   data: Uint8Array | string,
 ): Promise<string> {
+  assertWebCrypto()
   const secret = snapshotSecret(password)
   try {
     if (!isObject(options)) throw new Error('Bad options')
-    resolveAlgorithm(options.algorithm, 'encryption')
-    const key = (await deriveOrImportKey(
-      secret,
-      options,
-      ['encrypt', 'decrypt'],
-      'encryption',
-    )) as Key<EncryptionAlgorithm>
-    const decrypted = await crypto.subtle.decrypt(...getEncryptParams(options.algorithm, key, data))
+    const alg = resolveAlgorithm(options.algorithm, 'encryption')
+    const key = (await deriveOrImportKey(secret, options, alg, ['encrypt', 'decrypt'])) as Key<EncryptionAlgorithm>
+    const decrypted = await crypto.subtle.decrypt(cipherParams(options.algorithm, key.iv), key.key, toDataBytes(data))
     return decodeUtf8(decrypted)
   } finally {
     zeroSecret(secret)
@@ -325,11 +311,12 @@ export async function hmacWithPassword(
   options: GenerateKeyOptions<IntegrityAlgorithm>,
   data: string,
 ): Promise<HmacResult> {
+  assertWebCrypto()
   const secret = snapshotSecret(password)
   try {
     if (!isObject(options)) throw new Error('Bad options')
-    resolveAlgorithm(options.algorithm, 'integrity')
-    const key = (await deriveOrImportKey(secret, options, ['sign', 'verify'], 'integrity')) as Key<IntegrityAlgorithm>
+    const alg = resolveAlgorithm(options.algorithm, 'integrity')
+    const key = (await deriveOrImportKey(secret, options, alg, ['sign', 'verify'])) as Key<IntegrityAlgorithm>
     const signed = await crypto.subtle.sign('HMAC', key.key, encodeUtf8(data))
     return { digest: encodeBase64url(signed), salt: key.salt }
   } finally {
@@ -346,43 +333,28 @@ interface SnapshottedPassword {
 /**
  * Normalizes and snapshots a password parameter synchronously before any `await`.
  */
-function normalizePassword(raw: unknown): SnapshottedPassword {
-  let id: unknown
-  let encRaw: unknown
-  let intRaw: unknown
-
+function normalizePassword(raw: unknown, readId: boolean): SnapshottedPassword {
   if (typeof raw === 'string' || raw instanceof Uint8Array) {
-    encRaw = raw
-    intRaw = raw
-  } else if (isObject(raw)) {
-    id = raw.id
-    if (raw.secret != null) {
-      encRaw = raw.secret
-      intRaw = raw.secret
-    } else {
-      encRaw = raw.encryption
-      intRaw = raw.integrity
-    }
-  } else {
-    throw new Error('Empty password')
+    const single = snapshotSecret(raw)
+    return { id: '', encryption: single, integrity: single }
+  }
+  if (!isObject(raw)) throw new Error('Empty password')
+
+  const id = readId ? raw.id : undefined
+  if (id !== undefined && typeof id !== 'string') throw new Error('Invalid password id')
+
+  if (raw.secret != null) {
+    const single = snapshotSecret(raw.secret)
+    return { id: id ?? '', encryption: single, integrity: single }
   }
 
-  const encryption = snapshotSecret(encRaw)
-  let integrity: SecretMaterial
+  const encryption = snapshotSecret(raw.encryption)
   try {
-    integrity = snapshotSecret(intRaw)
+    return { id: id ?? '', encryption, integrity: snapshotSecret(raw.integrity) }
   } catch (err) {
     zeroSecret(encryption)
     throw err
   }
-
-  if (id !== undefined && typeof id !== 'string') {
-    zeroSecret(encryption)
-    zeroSecret(integrity)
-    throw new Error('Invalid password id')
-  }
-
-  return { id: id ?? '', encryption, integrity }
 }
 
 function getNow(offset: unknown): number {
@@ -404,10 +376,10 @@ export async function seal(object: unknown, password: password.Hash[string], opt
 
   const now = getNow(options.localtimeOffsetMsec)
   const { ttl, encode, encryption: encOpts, integrity: intOpts } = options
-  if (typeof ttl !== 'number' || !Number.isSafeInteger(ttl) || ttl < 0) throw new Error('Bad options: ttl')
+  if (!Number.isSafeInteger(ttl) || ttl < 0) throw new Error('Bad options: ttl')
   if (encode !== undefined && typeof encode !== 'function') throw new Error('Bad options: encode')
 
-  const { id, encryption, integrity } = normalizePassword(password)
+  const { id, encryption, integrity } = normalizePassword(password, true)
   try {
     if (id && !/^\w+$/.test(id)) throw new Error('Invalid password id')
     if (!isObject(encOpts) || !isObject(intOpts)) throw new Error('Bad options')
@@ -415,8 +387,8 @@ export async function seal(object: unknown, password: password.Hash[string], opt
     // Serialize before running crypto so unserializable payloads fail fast (matching v2.0.0 behavior).
     const objectString = (encode ?? losslessJsonStringify)(object)
 
-    resolveAlgorithm(encOpts.algorithm, 'encryption')
-    resolveAlgorithm(intOpts.algorithm, 'integrity')
+    const encAlg = resolveAlgorithm(encOpts.algorithm, 'encryption')
+    const intAlg = resolveAlgorithm(intOpts.algorithm, 'integrity')
 
     // Share one PBKDF2 base key when both steps use the same string password, and derive both keys concurrently.
     let sharedBaseKey: Promise<CryptoKey> | undefined
@@ -426,14 +398,12 @@ export async function seal(object: unknown, password: password.Hash[string], opt
         : undefined
 
     const [encKey, intKey] = await Promise.all([
-      deriveOrImportKey(encryption, encOpts, ['encrypt'], 'encryption', getBaseKey) as Promise<
-        Key<EncryptionAlgorithm>
-      >,
-      deriveOrImportKey(integrity, intOpts, ['sign'], 'integrity', getBaseKey) as Promise<Key<IntegrityAlgorithm>>,
+      deriveOrImportKey(encryption, encOpts, encAlg, ['encrypt'], getBaseKey) as Promise<Key<EncryptionAlgorithm>>,
+      deriveOrImportKey(integrity, intOpts, intAlg, ['sign'], getBaseKey) as Promise<Key<IntegrityAlgorithm>>,
     ])
 
     const encrypted = new Uint8Array(
-      await crypto.subtle.encrypt(...getEncryptParams(encOpts.algorithm, encKey, objectString)),
+      await crypto.subtle.encrypt(cipherParams(encOpts.algorithm, encKey.iv), encKey.key, toDataBytes(objectString)),
     )
 
     const expiration = ttl ? now + ttl : ''
@@ -475,7 +445,7 @@ export async function unseal(
 
   const now = getNow(options.localtimeOffsetMsec)
   const { timestampSkewSec, decode, encryption: encOpts, integrity: intOpts } = options
-  if (typeof timestampSkewSec !== 'number' || !Number.isFinite(timestampSkewSec)) {
+  if (!Number.isFinite(timestampSkewSec)) {
     throw new Error('Bad options: timestampSkewSec')
   }
   if (decode !== undefined && typeof decode !== 'function') throw new Error('Bad options: decode')
@@ -484,7 +454,7 @@ export async function unseal(
   if (parts.length !== 8) throw new Error('Incorrect number of sealed components')
 
   const [prefix, passwordId, encryptionSalt, ivB64, encryptedB64, expiration, hmacSalt, hmacDigestB64] =
-    parts as TupleOf<8, string>
+    parts as SealedParts
 
   if (prefix !== macPrefix) throw new Error('Wrong mac prefix')
 
@@ -505,11 +475,11 @@ export async function unseal(
     rawPass = password[passwordIdKey]
   }
 
-  const { encryption, integrity } = normalizePassword(rawPass)
+  const { encryption, integrity } = normalizePassword(rawPass, false)
   try {
     if (!isObject(encOpts) || !isObject(intOpts)) throw new Error('Bad options')
-    resolveAlgorithm(intOpts.algorithm, 'integrity')
-    resolveAlgorithm(encOpts.algorithm, 'encryption')
+    const intAlg = resolveAlgorithm(intOpts.algorithm, 'integrity')
+    const encAlg = resolveAlgorithm(encOpts.algorithm, 'encryption')
 
     // Raw integrity keys bypass PBKDF2 and ignore hmacSalt (which is outside the HMAC); require it to be empty.
     if (typeof integrity !== 'string' && hmacSalt !== '') throw new Error('Bad hmac value')
@@ -526,8 +496,8 @@ export async function unseal(
     const macKey = (await deriveOrImportKey(
       integrity,
       { ...intOpts, salt: hmacSalt },
+      intAlg,
       ['verify'],
-      'integrity',
       getBaseKey,
     )) as Key<IntegrityAlgorithm>
 
@@ -543,12 +513,12 @@ export async function unseal(
     const encKey = (await deriveOrImportKey(
       encryption,
       { ...encOpts, salt: encryptionSalt, iv },
+      encAlg,
       ['decrypt'],
-      'encryption',
       getBaseKey,
     )) as Key<EncryptionAlgorithm>
 
-    const decrypted = await crypto.subtle.decrypt(...getEncryptParams(encOpts.algorithm, encKey, ciphertext))
+    const decrypted = await crypto.subtle.decrypt(cipherParams(encOpts.algorithm, encKey.iv), encKey.key, ciphertext)
     const decryptedString = decodeUtf8(decrypted)
 
     return (decode ?? jsonParse)(decryptedString)
