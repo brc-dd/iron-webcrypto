@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "iron-webcrypto",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "WebCrypto-based implementation of @hapi/iron (Fe26.2) for sealing and unsealing JSON-like data.",
   "keywords": [
     "authentication",

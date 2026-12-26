@@ -1,3 +1,15 @@
+# Changelog
+
+## [2.0.1](https://github.com/brc-dd/iron-webcrypto/compare/v2.0.0...v2.0.1) (2026-12-26)
+
+### Bug Fixes
+
+- backport security, performance, and zero-dependency encoding fixes ([#23](https://github.com/brc-dd/iron-webcrypto/issues/23)) ([aeee301](https://github.com/brc-dd/iron-webcrypto/commit/aeee30135eef5c6e9884e1913bf34cd144a8bf79))
+
+### Performance Improvements
+
+- avoid per-key descriptor checks in JSON validation ([3e1e6f4](https://github.com/brc-dd/iron-webcrypto/commit/3e1e6f42e7802184a13ececcacb519ea1b6d0bb9))
+
 ## [2.0.0](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.1...v2.0.0) (2025-11-25)
 
 ### ⚠ BREAKING CHANGES
