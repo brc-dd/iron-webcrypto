@@ -68,7 +68,7 @@ export interface SealOptions {
   readonly encryption: SealOptionsSub<EncryptionAlgorithm>
   /** HMAC integrity configuration. */
   readonly integrity: SealOptionsSub<IntegrityAlgorithm>
-  /** Ticket lifetime in milliseconds (non-negative integer; `0` disables expiration). Used by `seal` only. */
+  /** Ticket lifetime in milliseconds (non-negative finite number; `0` disables expiration). Used by `seal` only. */
   readonly ttl: number
   /** Clock skew tolerance in seconds (any finite number). Used by `unseal` only. */
   readonly timestampSkewSec: number
@@ -182,10 +182,10 @@ export async function seal(
     if (typeof id !== 'string' || !LEGACY_ID_RE.test(id)) throw argError(typeof id === 'string', 'Invalid password id')
 
     const { ttl, localtimeOffsetMsec, encode = stringifyStrict } = options
-    assertInt(ttl, 0, Number.MAX_SAFE_INTEGER, 'Bad options: ttl')
-    const now = readClock(localtimeOffsetMsec)
-    if (!Number.isSafeInteger(now + ttl)) throw new RangeError('Bad options: ttl')
-    const expiration = ttl > 0 ? String(now + ttl) : ''
+    if (!Number.isFinite(ttl) || ttl < 0) throw argError(typeof ttl === 'number', 'Bad options: ttl')
+    const expiresAt = Math.floor(readClock(localtimeOffsetMsec) + ttl)
+    if (!Number.isSafeInteger(expiresAt)) throw new RangeError('Bad options: ttl')
+    const expiration = ttl > 0 ? String(expiresAt) : ''
     if (typeof encode !== 'function') throw new TypeError('Bad options: encode')
 
     const cipher = parseStep('seal', steps.encryption, encryption, CIPHERS)
@@ -421,13 +421,10 @@ function generateSalt({ password, saltBits }: ParsedStep): string {
   return encodeHex(crypto.getRandomValues(new Uint8Array(Math.ceil(saltBits / 8))))
 }
 
-async function importPbkdf2BaseKey(password: string): Promise<CryptoKey> {
-  const passwordBytes = encodeUtf8(password)
-  try {
-    return await crypto.subtle.importKey('raw', passwordBytes, 'PBKDF2', false, ['deriveKey'])
-  } finally {
-    passwordBytes.fill(0)
-  }
+// Do not zero the encoded password after importKey: some WebCrypto implementations (e.g. webcrypto-core 1.7.x in
+// Next.js 12.2-13.4.4 edge runtimes) retain a view of the imported buffer rather than copying it.
+function importPbkdf2BaseKey(password: string): Promise<CryptoKey> {
+  return crypto.subtle.importKey('raw', encodeUtf8(password), 'PBKDF2', false, ['deriveKey'])
 }
 
 async function deriveLegacyKey(

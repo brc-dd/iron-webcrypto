@@ -65,8 +65,8 @@ export interface Key {
   id?: string | undefined
   /**
    * Secret key of at least 32 bytes (UTF-8 encoded if a well-formed string, never decoded from hex/base64 or
-   * normalized), or a matching `CryptoKey` with `deriveBits` usage. Byte arrays are copied and cleared after import;
-   * `CryptoKey` byte length is not exposed by WebCrypto and is not checked.
+   * normalized), or a matching `CryptoKey` with `deriveBits` usage. Byte arrays are copied before import so caller
+   * buffers are never mutated; `CryptoKey` byte length is not exposed by WebCrypto and is not checked.
    */
   secret: string | Uint8Array | CryptoKey
   /** HKDF name for random secrets, or PBKDF2/Argon2 options for passphrases. */
@@ -117,28 +117,21 @@ const MAX_ARGON2_PARALLELISM = 0xff_ffff
 
 /** Validates all keys synchronously before running any KDF, then derives master keys sequentially. */
 export async function importKeys(keys: Key | readonly Key[]): Promise<MasterKey[]> {
-  const parsedKeys: ParsedKey[] = []
-  try {
-    for (const key of toList(keys)) parsedKeys.push(parseKey(key))
-    if (parsedKeys.length === 0) throw new RangeError('keys must not be empty')
+  const parsedKeys = toList(keys).map(parseKey)
+  if (parsedKeys.length === 0) throw new RangeError('keys must not be empty')
 
-    const seenIds = new Set<string>()
-    for (const { id } of parsedKeys) {
-      if (seenIds.has(id)) {
-        throw new RangeError(id ? `key.id ${formatValue(id)} is duplicated` : 'only one key may omit id')
-      }
-      seenIds.add(id)
+  const seenIds = new Set<string>()
+  for (const { id } of parsedKeys) {
+    if (seenIds.has(id)) {
+      throw new RangeError(id ? `key.id ${formatValue(id)} is duplicated` : 'only one key may omit id')
     }
-
-    // Derive sequentially so multiple Argon2 keys do not spike peak memory simultaneously.
-    const masterKeys: MasterKey[] = []
-    for (const key of parsedKeys) masterKeys.push(await deriveMasterKey(key))
-    return masterKeys
-  } finally {
-    for (const { secret } of parsedKeys) {
-      if (secret instanceof Uint8Array) secret.fill(0)
-    }
+    seenIds.add(id)
   }
+
+  // Derive sequentially so multiple Argon2 keys do not spike peak memory simultaneously.
+  const masterKeys: MasterKey[] = []
+  for (const key of parsedKeys) masterKeys.push(await deriveMasterKey(key))
+  return masterKeys
 }
 
 /**
@@ -177,10 +170,7 @@ function parseKey(key: unknown): ParsedKey {
   }
 
   const bytes = toBytes(secret, 'key.secret', 'a string, Uint8Array, or CryptoKey')
-  if (bytes.length < MIN_SECRET_BYTES) {
-    bytes.fill(0)
-    throw new RangeError(`key.secret must be at least ${MIN_SECRET_BYTES} bytes`)
-  }
+  if (bytes.length < MIN_SECRET_BYTES) throw new RangeError(`key.secret must be at least ${MIN_SECRET_BYTES} bytes`)
   return { id, secret: bytes, ...parsedKdf }
 }
 
@@ -228,12 +218,15 @@ function resolvePrefixedHash(value: unknown, prefix: string): string | undefined
 
 async function deriveMasterKey(key: ParsedKey): Promise<MasterKey> {
   const { id, secret, kdfName, ticketKdf, passphraseKdf, hash } = key
+  // Do not zero buffers passed to importKey: some WebCrypto implementations (e.g. webcrypto-core 1.7.x in Next.js
+  // 12.2-13.4.4 edge runtimes) retain a view of the imported buffer rather than copying it.
   let target = passphraseKdf ? `${kdfName} with the given parameters` : kdfName
   try {
-    let cryptoKey = secret instanceof Uint8Array ? await importAndClear(passphraseKdf?.name ?? 'HKDF', secret) : secret
+    let cryptoKey =
+      secret instanceof Uint8Array ? await importRawKey(passphraseKdf?.name ?? 'HKDF', secret, 'deriveBits') : secret
     if (passphraseKdf) {
       const derived = await crypto.subtle.deriveBits(passphraseKdf, cryptoKey, MASTER_KEY_BYTES * 8)
-      cryptoKey = await importAndClear('HKDF', new Uint8Array(derived))
+      cryptoKey = await importRawKey('HKDF', new Uint8Array(derived), 'deriveBits')
     }
 
     target = ticketKdf
@@ -244,13 +237,5 @@ async function deriveMasterKey(key: ParsedKey): Promise<MasterKey> {
     return masterKey
   } catch (cause) {
     throw new IronError('UNSUPPORTED', `Runtime does not support ${target}`, { cause })
-  }
-}
-
-async function importAndClear(algorithm: string, bytes: Bytes): Promise<CryptoKey> {
-  try {
-    return await importRawKey(algorithm, bytes, 'deriveBits')
-  } finally {
-    bytes.fill(0)
   }
 }
