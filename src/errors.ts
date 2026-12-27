@@ -34,19 +34,16 @@ export type IronErrorCode = 'MALFORMED' | 'INTEGRITY' | 'EXPIRED' | 'UNRECOGNIZE
  * ```
  */
 export class IronError extends Error {
-  /** Always `'IronError'`. */
   override readonly name = 'IronError'
   /** Machine-readable failure category. */
   readonly code: IronErrorCode
 
-  /** Creates a new `IronError`. */
   constructor(code: IronErrorCode, message: string, options?: ErrorOptions) {
     super(message, options)
     this.code = code
   }
 }
 
-/** Ensures the global WebCrypto primitives required by this package are available. */
 export function assertWebCrypto(): void {
   if (!globalThis.crypto?.subtle || !globalThis.crypto.getRandomValues || !globalThis.CryptoKey) {
     throw new IronError('UNSUPPORTED', 'WebCrypto API is not available')

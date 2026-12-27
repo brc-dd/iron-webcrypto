@@ -47,7 +47,7 @@ The host process, caller configuration, and WebCrypto runtime are trusted:
 - **Caller configuration:** Keys, options, codecs, and clocks are assumed to originate from trusted application code. Arguments are read and validated once before the first `await` using standard property access. Defense against a polluted `Object.prototype` is out of scope. In `iron-webcrypto/legacy` password maps, only the key-ID lookup restricts to own properties; the resolved entry itself uses standard property access for `@hapi/iron` compatibility.
 - **Custom hooks:** Return values from `codec.decode` are passed back to the caller unchecked. Callers are responsible for schema validation and sanitizing `__proto__` properties before deep-merging decoded objects.
 - **Realm boundary:** `Uint8Array` values (inputs and custom `codec.encode` return values), `CryptoKey` secrets, and plain objects and arrays serialized by the default JSON codec must come from the current JavaScript realm (`Object.prototype` or `null` for plain objects, `Array.prototype` for arrays); cross-realm instances are rejected.
-- **WebCrypto:** The runtime's `crypto.subtle` and `crypto.getRandomValues` implementations are trusted for primitive correctness, constant-time MAC and AEAD verification, CSPRNG quality, and copying imported key bytes.
+- **WebCrypto:** The runtime's `crypto.subtle` and `crypto.getRandomValues` implementations are trusted for primitive correctness, constant-time MAC and AEAD verification, and CSPRNG quality.
 
 ### Non-Goals and Limitations
 
@@ -67,11 +67,11 @@ The host process, caller configuration, and WebCrypto runtime are trusted:
 
 ## Key Material in Memory
 
-- Caller `Uint8Array` secrets are copied internally before WebCrypto import so caller buffers are never mutated and can be zeroed by the caller once `createSealer` (or a legacy call) starts.
-- Per-ticket HKDF output keying material and raw key buffer copies in `iron-webcrypto/legacy` are zero-filled (`fill(0)`) in `finally` blocks after use completes.
-- Buffers passed to `crypto.subtle.importKey` for keys that remain in use (such as master `CryptoKey`s in `createSealer` and PBKDF2 base keys in `iron-webcrypto/legacy`) are intentionally not zeroed afterward, because some WebCrypto implementations (e.g. `webcrypto-core` 1.7.x bundled in Next.js 12.2–13.4.4 edge runtimes) keep a view of the imported buffer rather than copying it.
+- Caller `Uint8Array` secrets are copied synchronously before the first `await`, so caller buffers are never mutated and callers can zero their own buffers immediately after calling `createSealer` or legacy `seal`/`unseal`.
+- Per-ticket HKDF output keying material (plus its setup probe) and legacy raw key buffer copies are zero-filled (`fill(0)`) in `finally` blocks after their last use.
+- Buffers passed to `crypto.subtle.importKey` in `createSealer` (copied secrets and derived master-key bytes) and PBKDF2 base-key buffers in `iron-webcrypto/legacy` are intentionally not zeroed afterward, because some WebCrypto implementations (e.g. `webcrypto-core` 1.7.x bundled in Next.js 12.2–13.4.4 edge runtimes) retain a view of the imported buffer rather than copying it.
 - All WebCrypto `CryptoKey` objects are imported as non-extractable (`extractable = false`).
-- JavaScript strings are immutable and cannot be cleared. Callers requiring explicit memory zeroization should pass `Uint8Array` secrets and clear their own buffers after `createSealer` resolves.
+- JavaScript strings are immutable and cannot be cleared; pass `Uint8Array` secrets when you want to zero your own copies.
 
 ## Legacy Entry (`Fe26.2`) Caveats
 

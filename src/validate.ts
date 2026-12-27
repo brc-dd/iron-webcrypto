@@ -7,7 +7,6 @@ export function argError(rightType: boolean, message: string): TypeError | Range
   return new (rightType ? RangeError : TypeError)(message)
 }
 
-/** Returns a type/range error for a value that failed a string-name check. */
 export function nameError(value: unknown, rule: string): TypeError | RangeError {
   return argError(typeof value === 'string', `${rule}, got ${formatValue(value)}`)
 }
@@ -20,7 +19,6 @@ export function formatValue(value: unknown): string {
   return typeof value === 'object' ? 'an object' : `a ${typeof value}`
 }
 
-/** Returns `true` for non-null objects excluding arrays, typed-array/DataView views, and `ArrayBuffer`s. */
 export function isObject(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === 'object' &&
@@ -51,7 +49,6 @@ export function copyBytes(value: unknown): Bytes | undefined {
   }
 }
 
-/** Copies a `Uint8Array` or UTF-8-encodes a well-formed string. */
 export function toBytes(value: unknown, name: string, expected = 'a string or Uint8Array'): Bytes {
   if (typeof value === 'string') {
     if (!value.isWellFormed()) throw new RangeError(`${name} must be well-formed Unicode`)
@@ -62,18 +59,15 @@ export function toBytes(value: unknown, name: string, expected = 'a string or Ui
   return bytes
 }
 
-/** Asserts that `value` is a safe integer within `[min, max]`. */
 export function assertInt(value: unknown, min: number, max: number, message: string): asserts value is number {
   if (typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max) return
   throw argError(typeof value === 'number', message)
 }
 
-/** Asserts that `value` is a non-negative safe integer. */
 export function assertNonNegativeInt(value: unknown, name: string): asserts value is number {
   assertInt(value, 0, Number.MAX_SAFE_INTEGER, `${name} must be a non-negative integer, got ${formatValue(value)}`)
 }
 
-/** Asserts that `value` is an integer within `[min, max]` (typically a WebCrypto uint32 parameter). */
 export function assertRangeInt(value: unknown, min: number, max: number, name: string): asserts value is number {
   assertInt(value, min, max, `${name} must be an integer between ${min} and ${max}, got ${formatValue(value)}`)
 }

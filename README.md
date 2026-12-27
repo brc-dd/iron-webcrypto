@@ -1,6 +1,6 @@
 # iron-webcrypto
 
-[![version](https://npmx.dev/api/registry/badge/version/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![license](https://npmx.dev/api/registry/badge/license/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![install size](https://npmx.dev/api/registry/badge/size/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![monthly downloads](https://npmx.dev/api/registry/badge/downloads/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto)
+[![version](https://npmx.dev/api/registry/badge/version/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![license](https://npmx.dev/api/registry/badge/license/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![install size](https://npmx.dev/api/registry/badge/size/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![monthly downloads](https://npmx.dev/api/registry/badge/downloads-month/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto)
 
 Encrypt and authenticate stateless data into compact, URL-safe tickets using WebCrypto.
 
@@ -25,7 +25,7 @@ const value = await sealer.unseal(ticket)
 
 The example above generates a new random secret on every run, so tickets stop working after a restart. In production, generate a secret once and load it from your environment or secret store (see [Secrets](#secrets)).
 
-> **Coming from `@hapi/iron` or `iron-webcrypto` v1/v2?** Version 3 introduces the **Fe26.3** ticket format. Existing **Fe26.2** tickets remain supported through `iron-webcrypto/legacy`. See [Migration](#migration) for a zero-downtime upgrade path.
+> **Coming from `@hapi/iron` or `iron-webcrypto` v1/v2?** Version 3 introduces the `Fe26.3` ticket format. Existing `Fe26.2` tickets remain supported through `iron-webcrypto/legacy`. See [Migration](#migration) for a zero-downtime upgrade path.
 
 ## Installation
 
@@ -44,7 +44,7 @@ npx jsr add @brc-dd/iron
 
 When installed from JSR, import from `@brc-dd/iron` and `@brc-dd/iron/legacy`.
 
-- **Runtimes:** Tested on Node.js 22, 24, and 26, Deno, and Bun.
+- **Runtimes:** Tested on Node.js 22, 24, 26, and 27, Deno, and Bun.
 - **TypeScript:** Requires TypeScript 5.7+. If you use `@types/node` 22 (which omits the global `CryptoKey` type), add `"dom"` to your `tsconfig.json` `lib` array.
 - **Server-side only:** Keep secrets on the server. Any secret shipped to a browser can be extracted and used to forge tickets.
 
@@ -65,7 +65,7 @@ const secret = process.env.SESSION_SECRET
 if (!secret) throw new Error('SESSION_SECRET is not set')
 ```
 
-Strings are UTF-8 encoded directly. `iron-webcrypto` never decodes hex or Base64 and never normalizes Unicode. You can also pass a `Uint8Array` (copied internally so caller buffers are never mutated) or a pre-imported `CryptoKey` matching the key's KDF with `deriveBits` usage. WebCrypto does not expose key length on a `CryptoKey`, so make sure the underlying key is at least 32 bytes.
+Strings are UTF-8 encoded directly. `iron-webcrypto` never decodes hex or base64 and never normalizes Unicode. You can also pass a `Uint8Array` (copied internally so caller buffers are never mutated) or a pre-imported `CryptoKey` matching the key's KDF with `deriveBits` usage. WebCrypto does not expose key length on a `CryptoKey`, so make sure the underlying key is at least 32 bytes.
 
 If your secret is a human-chosen passphrase rather than random bytes, use PBKDF2 or Argon2 instead of HKDF (see [Passphrases](#passphrases)).
 
@@ -101,7 +101,7 @@ Without a `ttl` (or with `ttl: 0`), tickets never expire. Because server clocks 
 
 ### Cookies and Ticket Size
 
-Fe26.3 tickets only use the characters `A-Z`, `a-z`, `0-9`, `-`, `_`, `.`, and `*`, so they can go straight into a cookie or URL without encoding:
+`Fe26.3` tickets only use the characters `A-Z`, `a-z`, `0-9`, `-`, `_`, `.`, and `*`, so they can go straight into a cookie or URL without encoding:
 
 ```ts
 const ticket = await sealer.seal({ user: 42 })
@@ -178,7 +178,7 @@ await sealer.unseal(ticket, { aad: 'team-7' }) // { user: 42 }
 await sealer.unseal(ticket, { aad: 'team-8' }) // rejects with IronError('INTEGRITY')
 ```
 
-`aad` accepts a string, a `Uint8Array`, or an array of them. Sealer-level parts come before per-call parts in a single length-prefixed list, so `['ab', 'c']` and `['a', 'bc']` never collide, while `aad: undefined` binds nothing. Because both levels share one list, a ticket sealed with per-call `aad: 'invite'` and no sealer `aad` will unseal on a sealer configured with `aad: 'invite'` under the same key—to isolate sealers sharing a key, give every sealer its own distinct sealer-level `aad` (or separate keys).
+`aad` accepts a string, a `Uint8Array`, or an array of them. Sealer-level parts come before per-call parts in a single length-prefixed list, so `['ab', 'c']` and `['a', 'bc']` never collide, while `aad: undefined` binds nothing. Because both levels share one list, a ticket sealed with per-call `aad: 'invite'` and no sealer `aad` will unseal on a sealer configured with `aad: 'invite'` under the same key — to isolate sealers sharing a key, give every sealer its own distinct sealer-level `aad` (or separate keys).
 
 ### Custom Codecs
 
@@ -269,7 +269,7 @@ function getSealer(env: { SESSION_SECRET: string }): Promise<Sealer> {
 }
 ```
 
-Avoid running PBKDF2 or Argon2 on cold starts (some platforms also cap PBKDF2 iterations or omit Argon2). Either use a random 32-byte secret with `hkdf-sha256`, or pre-derive the 32-byte master key once offline and deploy it Base64-encoded:
+Avoid running PBKDF2 or Argon2 on cold starts (some platforms also cap PBKDF2 iterations or omit Argon2). Either use a random 32-byte secret with `hkdf-sha256`, or pre-derive the 32-byte master key once offline and deploy it base64-encoded:
 
 ```ts
 const encoder = new TextEncoder()
@@ -291,7 +291,7 @@ const bytes = new Uint8Array(await crypto.subtle.deriveBits(params, base, 256))
 console.log(btoa(String.fromCharCode(...bytes))) // store as SESSION_SECRET
 ```
 
-Decode the Base64 string back to its 32 raw bytes in `getSealer` and pass them with the passphrase key's `ticketKdf` (passing the Base64 string directly as `secret` derives a different key):
+Decode the base64 string back to its 32 raw bytes in `getSealer` and pass them with the passphrase key's `ticketKdf` (passing the base64 string directly as `secret` derives a different key):
 
 ```ts
 const secret = Uint8Array.from(atob(env.SESSION_SECRET), (char) => char.charCodeAt(0))
@@ -350,7 +350,7 @@ Because `createSealer` probes every configured KDF and algorithm at startup, uns
 
 | Runtime | Unsupported Primitives |
 | --- | --- |
-| Node.js 24 & 26 | None (full support) |
+| Node.js 24, 26 & 27 | None (full support) |
 | Deno 2.9 | HKDF and PBKDF2 with SHA-3 hashes |
 | Bun 1.4 | AES-OCB, KMAC, and Argon2 |
 | LLRT 0.10.0-beta | AES-OCB, KMAC, Argon2, and all SHA-3 primitives |
@@ -359,11 +359,11 @@ Because `createSealer` probes every configured KDF and algorithm at startup, uns
 | Firefox 157, Safari 27.2 | Same as Node.js 22 |
 | Chromium 156 | 192-bit AES, AES-OCB, KMAC, Argon2, and all SHA-3 primitives |
 
-[LLRT](https://github.com/awslabs/llrt), Cloudflare Workers, and browser support was verified in December 2026.
+Support on [LLRT](https://github.com/awslabs/llrt), Cloudflare Workers, and browsers was verified in December 2026.
 
 ## Legacy Entry (`Fe26.2`)
 
-`iron-webcrypto/legacy` seals and unseals **Fe26.2** tickets interoperably with [`@hapi/iron`](https://github.com/hapijs/iron) and `iron-webcrypto` v1/v2. Use it while migrating existing tickets; prefer `createSealer` for new ones.
+`iron-webcrypto/legacy` seals and unseals `Fe26.2` tickets interoperably with [`@hapi/iron`](https://github.com/hapijs/iron) and `iron-webcrypto` v1/v2. Use it while migrating existing tickets; prefer `createSealer` for new ones.
 
 ```ts
 import { defaults, seal, unseal } from 'iron-webcrypto/legacy'
@@ -399,16 +399,16 @@ Key differences compared to `createSealer`:
 - Tickets do not embed cipher or iteration settings; `unseal` must receive the same options used to `seal`.
 - Raw `Uint8Array` encryption key buffers must match the exact cipher key length (32 bytes for `aes-256-cbc`, 16 bytes for `aes-128-ctr`); integrity buffers must be at least 32 bytes.
 - Error messages keep `@hapi/iron` 7.0.1 wording for consumers matching on message strings, while also exposing `IronError.code`. The deliberate exceptions are:
-  - A missing `default` entry for an ID-less ticket gives `Cannot find password: default` (instead of `Cannot find password:`).
+  - A missing `default` entry for an ID-less ticket gives `Cannot find password: default` (instead of `` `Cannot find password: ` ``).
   - `Failed parsing sealed object JSON` omits the parser suffix so payload bytes never leak (`cause` holds a generic `SyntaxError`, a `TypeError` on invalid UTF-8, or the error thrown by a custom `decode`).
-  - Unserializable values rejected by the strict JSON encoder give `Data is not JSON serializable`; invalid UTF-8 payloads give `DECODE` (`Failed parsing sealed object JSON`); leading-zero expirations give `Invalid expiration`; non-string tickets give `Incorrect number of sealed components`.
-  - Decryption failures under a valid HMAC (including malformed IVs or ciphertexts) give `Bad encrypted value`, and invalid arguments throw `TypeError`/`RangeError` (such as `Key buffer (password) too large` or `Bad options: <field>`) instead of plain `Error`s or runtime errors.
+  - Any `encode` failure (or non-string return) gives `Data is not JSON serializable`; invalid UTF-8 payloads give `DECODE` (`Failed parsing sealed object JSON`); leading-zero expirations give `Invalid expiration`; non-string tickets give `Incorrect number of sealed components`.
+  - Decryption failures under a valid HMAC (including malformed IVs or ciphertexts) give `Bad encrypted value`, unsupported crypto in `seal`/`unseal` gives `UNSUPPORTED`, and invalid arguments throw `TypeError`/`RangeError` (such as `Key buffer (password) too large` or `Bad options: <field>`).
 
 ## Migration
 
 ### Step 1: Switch to `iron-webcrypto/legacy`
 
-Existing Fe26.2 tickets continue to unseal with no wire format changes.
+Existing `Fe26.2` tickets continue to unseal with no wire format changes.
 
 - **From `iron-webcrypto` v1 (1.2.1):** Change the import to `iron-webcrypto/legacy` (CommonJS `require()` requires Node.js 22.12+), remove the leading `crypto` argument from `seal` and `unseal`, and remove any use of `base64urlEncode`, `base64urlDecode`, `stringToBuffer`, `bufferToString`, or `RawPassword`. Everything under v2 and the shared changes below also applies.
 - **From `iron-webcrypto` v2 (2.0.0):** Change the import from `iron-webcrypto` to `iron-webcrypto/legacy`. Custom `encode`/`decode` errors are now wrapped in `IronError` (`ENCODE`/`DECODE`) with the original error on `cause`, and the legacy types `Key`, `Algorithms`, `GenerateKeyOptions`, `HmacResult`, `HMacResult`, and `_Algorithm` have been removed.
@@ -419,12 +419,12 @@ Behavioral changes across all upgrades into v3's legacy entry:
 - **HMAC before expiration:** `unseal` resolves the password and verifies the HMAC before checking expiration, so an expired ticket with a missing password ID or bad HMAC rejects with `Cannot find password` or `Bad hmac value` instead of `Expired seal`.
 - **Strict JSON and UTF-8:** `seal` uses strict JSON by default (pass `encode: JSON.stringify` to keep permissive serialization), and `unseal` no longer strips a leading UTF-8 BOM silently.
 - **Exact encryption key buffer length:** Oversized encryption buffers now throw `RangeError('Key buffer (password) too large')`. v1 and v2 silently upgraded a 32-byte buffer for `aes-128-ctr` to AES-256 (unreadable by `@hapi/iron` and v3); reseal any such tickets before upgrading or let them expire.
-- **Strict options and frozen `defaults`:** `defaults` is frozen (spread to customize), `seal` ignores `salt` on steps and requires `saltBits` for string passwords, `id` must be a string, password map lookups check own properties only, and options (`ttl`, `iterations`, `timestampSkewSec`, `saltBits`, `minPasswordlength`) are strictly validated (e.g. omitting `timestampSkewSec` now throws `TypeError`).
+- **Strict options and frozen `defaults`:** `defaults` is deeply frozen (spread to customize, as in v2), `seal` ignores `salt` on steps and requires `saltBits` for string passwords, `id` must be a string, password map lookups check own properties only, and options (`ttl`, `iterations`, `timestampSkewSec`, `saltBits`, `minPasswordlength`) are strictly validated (e.g., omitting `timestampSkewSec` now throws `TypeError`).
 - **Errors and exports:** Errors are `IronError` (or `TypeError`/`RangeError` for invalid arguments; see [Legacy Entry](#legacy-entry-fe262) for message exceptions), and internal helpers (`encrypt`, `decrypt`, `generateKey`, `hmacWithPassword`, `clone`, `randomBits`, `algorithms`, `macPrefix`, `macFormatVersion`) have been removed.
 
 ### Step 2: Migrate to `Fe26.3`
 
-Run a `Fe26.3` sealer alongside legacy `unseal`, routing incoming tickets by prefix (`Fe26.2*` vs `Fe26.3*`):
+Run an `Fe26.3` sealer alongside legacy `unseal`, routing incoming tickets by prefix (`Fe26.2*` vs `Fe26.3*`):
 
 ```ts
 import { defaults, unseal as unsealLegacy } from 'iron-webcrypto/legacy'

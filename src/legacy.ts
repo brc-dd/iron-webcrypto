@@ -8,8 +8,9 @@
  * - Missing `default` entry for an ID-less ticket reports `Cannot find password: default` (not `Cannot find password: `).
  * - `Failed parsing sealed object JSON` omits the parser suffix (avoiding payload leaks); `cause` holds a generic
  *   `SyntaxError`, a `TypeError` on invalid UTF-8, or the error thrown by a custom `decode`.
- * - Unserializable values report `Data is not JSON serializable`; invalid UTF-8 payloads report `DECODE`; leading-zero
- *   expirations report `Invalid expiration`; non-string tickets report `Incorrect number of sealed components`.
+ * - Any `encode` failure (or non-string return) reports `Data is not JSON serializable`; invalid UTF-8 payloads report
+ *   `DECODE`; leading-zero expirations report `Invalid expiration`; non-string tickets report
+ *   `Incorrect number of sealed components`.
  * - Decryption failures under a valid HMAC report `Bad encrypted value`, unsupported crypto in `seal`/`unseal` reports
  *   `UNSUPPORTED`, and invalid arguments throw `RangeError`/`TypeError` (e.g. `Key buffer (password) too large`,
  *   `Bad options: <field>`).
@@ -68,7 +69,7 @@ export interface SealOptions {
   readonly encryption: SealOptionsSub<EncryptionAlgorithm>
   /** HMAC integrity configuration. */
   readonly integrity: SealOptionsSub<IntegrityAlgorithm>
-  /** Ticket lifetime in milliseconds (non-negative finite number; `0` disables expiration). Used by `seal` only. */
+  /** Ticket lifetime in milliseconds (non-negative finite number; expiration is floored to whole milliseconds; `0` disables expiration). Used by `seal` only. */
   readonly ttl: number
   /** Clock skew tolerance in seconds (any finite number). Used by `unseal` only. */
   readonly timestampSkewSec: number
@@ -99,8 +100,8 @@ export declare namespace password {
   type Specific = Readonly<{ id?: string | undefined; encryption: Password; integrity: Password }>
   /**
    * Map of key IDs to passwords for `unseal` (`default` handles tickets without an ID).
-   * Only own properties are consulted; `undefined` entries count as missing. Never pass a `seal` password object
-   * (`{ id, secret }` or `{ encryption, integrity }`) directly to `unseal`.
+   * Only own properties are consulted; empty-string or `undefined` entries count as missing. Never pass a `seal`
+   * password object (`{ id, secret }` or `{ encryption, integrity }`) directly to `unseal`.
    */
   type Hash = Readonly<{ [id: string]: Password | Secret | Specific | undefined }>
 }
@@ -184,7 +185,7 @@ export async function seal(
     const { ttl, localtimeOffsetMsec, encode = stringifyStrict } = options
     if (!Number.isFinite(ttl) || ttl < 0) throw argError(typeof ttl === 'number', 'Bad options: ttl')
     const expiresAt = Math.floor(readClock(localtimeOffsetMsec) + ttl)
-    if (!Number.isSafeInteger(expiresAt)) throw new RangeError('Bad options: ttl')
+    if (!Number.isSafeInteger(expiresAt) || (ttl > 0 && expiresAt < 1)) throw new RangeError('Bad options: ttl')
     const expiration = ttl > 0 ? String(expiresAt) : ''
     if (typeof encode !== 'function') throw new TypeError('Bad options: encode')
 
@@ -236,9 +237,9 @@ export async function seal(
  * 3. `MALFORMED`: `Incorrect number of sealed components`, `Wrong mac prefix`, or `Invalid expiration`.
  * 4. `UNRECOGNIZED`: `Cannot find password: <id>` (`default` when the ticket has no ID).
  * 5. `TypeError`/`RangeError`: invalid resolved password or step options.
- * 6. `INTEGRITY`: `Bad hmac value` (tampered ticket or wrong integrity key/settings).
+ * 6. `INTEGRITY`: `Bad hmac value` (tampered ticket or wrong integrity key/settings; `NotSupportedError` throws `UNSUPPORTED`).
  * 7. `EXPIRED`: `Expired seal` (checked after HMAC, unlike `@hapi/iron`).
- * 8. `INTEGRITY`: `Bad encrypted value` (wrong encryption key/settings or invalid IV/ciphertext).
+ * 8. `INTEGRITY`: `Bad encrypted value` (wrong encryption key/settings or invalid IV/ciphertext; `NotSupportedError` throws `UNSUPPORTED`).
  * 9. `DECODE`: `Failed parsing sealed object JSON` (invalid UTF-8/JSON or `decode` threw; wrong `aes-128-ctr` keys
  *    typically surface here).
  *
