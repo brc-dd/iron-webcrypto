@@ -6,6 +6,7 @@ import {
   encodeBase64url,
   encodeHex,
   encodeUtf8,
+  lossyDecodeUtf8,
 } from './encoding.ts'
 import type {
   _Algorithm,
@@ -132,7 +133,8 @@ function resolveAlgorithm(name: unknown, expected?: 'encryption' | 'integrity'):
 }
 
 function validatePasswordStepOptions(options: GenerateKeyOptions): { iterations: number; minPasswordlength: number } {
-  const { iterations, minPasswordlength } = options
+  const { iterations } = options
+  const minPasswordlength = options.minPasswordlength ?? 0
   if (!Number.isSafeInteger(iterations) || iterations < 1 || iterations > MAX_UINT32) {
     throw new Error('Bad options: iterations')
   }
@@ -158,13 +160,10 @@ function zeroSecret(secret: SecretMaterial): void {
   if (typeof secret !== 'string') secret.fill(0)
 }
 
-async function importPbkdf2BaseKey(password: string): Promise<CryptoKey> {
-  const raw = encodeUtf8(password)
-  try {
-    return await crypto.subtle.importKey('raw', raw, 'PBKDF2', false, ['deriveKey'])
-  } finally {
-    raw.fill(0)
-  }
+// Do not zero the encoded password after importKey: some WebCrypto implementations (e.g. webcrypto-core 1.7.x in
+// Next.js 12.2-13.4.4 edge runtimes) retain a view of the imported buffer rather than copying it.
+function importPbkdf2BaseKey(password: string): Promise<CryptoKey> {
+  return crypto.subtle.importKey('raw', encodeUtf8(password), 'PBKDF2', false, ['deriveKey'])
 }
 
 async function deriveOrImportKey(
@@ -179,7 +178,7 @@ async function deriveOrImportKey(
     : { name: alg.name, length: alg.keyBits }
 
   let iv: Bytes | undefined
-  if (options.iv !== undefined) {
+  if (options.iv != null) {
     const copiedIv = copyBytes(options.iv)
     if (!copiedIv) throw new Error('Bad options: iv')
     iv = copiedIv
@@ -208,7 +207,9 @@ async function deriveOrImportKey(
   }
 
   if (secret.length < alg.keyBits / 8) throw new Error('Key buffer (password) too small')
-  const key = await crypto.subtle.importKey('raw', secret, keyParams, false, usages)
+  // Omit `length` for raw HMAC imports so keys longer than 32 bytes use all their bytes instead of throwing.
+  const importParams = alg.isHmac ? { name: 'HMAC', hash: alg.name } : keyParams
+  const key = await crypto.subtle.importKey('raw', secret, importParams, false, usages)
   return { key, iv, salt: '' }
 }
 
@@ -229,14 +230,10 @@ export async function generateKey(
 export async function generateKey(password: Password, options: GenerateKeyOptions): Promise<Key> {
   assertWebCrypto()
   const secret = snapshotSecret(password)
-  try {
-    if (!isObject(options)) throw new Error('Bad options')
-    const alg = resolveAlgorithm(options.algorithm)
-    const usages: KeyUsage[] = alg.isHmac ? ['sign', 'verify'] : ['encrypt', 'decrypt']
-    return await deriveOrImportKey(secret, options, alg, usages)
-  } finally {
-    zeroSecret(secret)
-  }
+  if (!isObject(options)) throw new Error('Bad options')
+  const alg = resolveAlgorithm(options.algorithm)
+  const usages: KeyUsage[] = alg.isHmac ? ['sign', 'verify'] : ['encrypt', 'decrypt']
+  return deriveOrImportKey(secret, options, alg, usages)
 }
 
 function cipherParams(algorithm: EncryptionAlgorithm, iv: Bytes): AesCbcParams | AesCtrParams {
@@ -263,15 +260,11 @@ export async function encrypt(
 ): Promise<{ encrypted: Uint8Array<ArrayBuffer>; key: Key<EncryptionAlgorithm> }> {
   assertWebCrypto()
   const secret = snapshotSecret(password)
-  try {
-    if (!isObject(options)) throw new Error('Bad options')
-    const alg = resolveAlgorithm(options.algorithm, 'encryption')
-    const key = (await deriveOrImportKey(secret, options, alg, ['encrypt', 'decrypt'])) as Key<EncryptionAlgorithm>
-    const encrypted = await crypto.subtle.encrypt(cipherParams(options.algorithm, key.iv), key.key, toDataBytes(data))
-    return { encrypted: new Uint8Array(encrypted), key }
-  } finally {
-    zeroSecret(secret)
-  }
+  if (!isObject(options)) throw new Error('Bad options')
+  const alg = resolveAlgorithm(options.algorithm, 'encryption')
+  const key = (await deriveOrImportKey(secret, options, alg, ['encrypt', 'decrypt'])) as Key<EncryptionAlgorithm>
+  const encrypted = await crypto.subtle.encrypt(cipherParams(options.algorithm, key.iv), key.key, toDataBytes(data))
+  return { encrypted: new Uint8Array(encrypted), key }
 }
 
 /**
@@ -293,7 +286,7 @@ export async function decrypt(
     const alg = resolveAlgorithm(options.algorithm, 'encryption')
     const key = (await deriveOrImportKey(secret, options, alg, ['encrypt', 'decrypt'])) as Key<EncryptionAlgorithm>
     const decrypted = await crypto.subtle.decrypt(cipherParams(options.algorithm, key.iv), key.key, toDataBytes(data))
-    return decodeUtf8(decrypted)
+    return lossyDecodeUtf8(decrypted)
   } finally {
     zeroSecret(secret)
   }
@@ -358,7 +351,7 @@ function normalizePassword(raw: unknown, readId: boolean): SnapshottedPassword {
 }
 
 function getNow(offset: unknown): number {
-  if (offset === undefined) return Date.now()
+  if (offset == null) return Date.now()
   if (typeof offset !== 'number' || !Number.isFinite(offset)) throw new Error('Bad options: localtimeOffsetMsec')
   return Math.floor(Date.now() + offset)
 }
@@ -375,14 +368,16 @@ export async function seal(object: unknown, password: password.Hash[string], opt
   if (!isObject(options)) throw new Error('Bad options')
 
   const now = getNow(options.localtimeOffsetMsec)
-  const { ttl, encode, encryption: encOpts, integrity: intOpts } = options
-  if (!Number.isSafeInteger(ttl) || ttl < 0) throw new Error('Bad options: ttl')
-  if (encode !== undefined && typeof encode !== 'function') throw new Error('Bad options: encode')
+  const { encode } = options
+  const ttl = options.ttl ?? 0
+  if (!Number.isFinite(ttl) || Math.abs(ttl) > Number.MAX_SAFE_INTEGER) throw new Error('Bad options: ttl')
+  if (encode != null && typeof encode !== 'function') throw new Error('Bad options: encode')
 
   const { id, encryption, integrity } = normalizePassword(password, true)
   try {
     if (id && !/^\w+$/.test(id)) throw new Error('Invalid password id')
-    if (!isObject(encOpts) || !isObject(intOpts)) throw new Error('Bad options')
+    if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error('Bad options')
+    const { encryption: encOpts, integrity: intOpts } = clone(options)
 
     // Serialize before running crypto so unserializable payloads fail fast (matching v2.0.0 behavior).
     const objectString = (encode ?? losslessJsonStringify)(object)
@@ -406,7 +401,7 @@ export async function seal(object: unknown, password: password.Hash[string], opt
       await crypto.subtle.encrypt(cipherParams(encOpts.algorithm, encKey.iv), encKey.key, toDataBytes(objectString)),
     )
 
-    const expiration = ttl ? now + ttl : ''
+    const expiration = ttl ? Math.floor(now + ttl) : ''
     const macBaseString = //
       macPrefix +
       '*' +
@@ -444,11 +439,12 @@ export async function unseal(
   if (!isObject(options)) throw new Error('Bad options')
 
   const now = getNow(options.localtimeOffsetMsec)
-  const { timestampSkewSec, decode, encryption: encOpts, integrity: intOpts } = options
+  const { decode } = options
+  const timestampSkewSec = options.timestampSkewSec ?? 60
   if (!Number.isFinite(timestampSkewSec)) {
     throw new Error('Bad options: timestampSkewSec')
   }
-  if (decode !== undefined && typeof decode !== 'function') throw new Error('Bad options: decode')
+  if (decode != null && typeof decode !== 'function') throw new Error('Bad options: decode')
 
   const parts = typeof sealed === 'string' ? sealed.split('*', 9) : []
   if (parts.length !== 8) throw new Error('Incorrect number of sealed components')
@@ -477,7 +473,8 @@ export async function unseal(
 
   const { encryption, integrity } = normalizePassword(rawPass, false)
   try {
-    if (!isObject(encOpts) || !isObject(intOpts)) throw new Error('Bad options')
+    if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error('Bad options')
+    const { encryption: encOpts, integrity: intOpts } = clone(options)
     const intAlg = resolveAlgorithm(intOpts.algorithm, 'integrity')
     const encAlg = resolveAlgorithm(encOpts.algorithm, 'encryption')
 

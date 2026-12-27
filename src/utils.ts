@@ -68,10 +68,8 @@ function serializeJson(value: unknown, ancestors?: Set<object>): string {
   const seen = ancestors ?? new Set<object>()
   if (seen.has(value)) throw new TypeError()
 
-  const proto = Object.getPrototypeOf(value)
   if (Array.isArray(value)) {
     const len = value.length
-    if (proto !== Array.prototype || Reflect.ownKeys(value).length !== len + 1) throw new TypeError()
     seen.add(value)
     try {
       let out = '['
@@ -86,6 +84,7 @@ function serializeJson(value: unknown, ancestors?: Set<object>): string {
     }
   }
 
+  const proto = Object.getPrototypeOf(value)
   if (proto !== Object.prototype && proto !== null) throw new TypeError()
 
   const keys = Object.keys(value)

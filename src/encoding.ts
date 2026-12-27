@@ -3,6 +3,7 @@ export type Bytes = Uint8Array<ArrayBuffer>
 
 const utf8Encoder = /* @__PURE__ */ new TextEncoder()
 const utf8Decoder = /* @__PURE__ */ new TextDecoder('utf-8', { fatal: true })
+const lossyUtf8Decoder = /* @__PURE__ */ new TextDecoder()
 
 // Lookup tables used by the O(1) canonical check and pure-JS fallbacks (e.g. Node.js 22 and 24).
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
@@ -21,6 +22,11 @@ export function encodeUtf8(text: string): Bytes {
 /** Decodes UTF-8 bytes. Throws `TypeError` on invalid UTF-8. */
 export function decodeUtf8(bytes: Uint8Array | ArrayBuffer): string {
   return utf8Decoder.decode(bytes)
+}
+
+/** Decodes UTF-8 bytes, replacing invalid sequences with U+FFFD. */
+export function lossyDecodeUtf8(bytes: ArrayBuffer): string {
+  return lossyUtf8Decoder.decode(bytes)
 }
 
 /** Encodes bytes as unpadded base64url (RFC 4648 §5). */
