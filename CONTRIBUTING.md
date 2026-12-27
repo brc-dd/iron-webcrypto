@@ -1,6 +1,6 @@
 # Contributing (`v2` Maintenance Branch)
 
-This is the `v2` maintenance branch of `iron-webcrypto`, reserved for non-breaking security, bug, and compatibility fixes. New features belong on `main` (`v3`).
+This is the `v2` maintenance branch of `iron-webcrypto`, reserved for non-breaking security, bug, and compatibility fixes. New features belong on `main` (`v3`). For security vulnerabilities, report privately via [GitHub Security Advisories](https://github.com/brc-dd/iron-webcrypto/security/advisories/new) instead of opening a public issue.
 
 ## Getting Started
 
@@ -15,11 +15,13 @@ pnpm build            # bundle ESM + .d.ts into dist/ and run publint
 All available scripts:
 
 ```sh
+pnpm build            # bundle ESM + .d.ts into dist/ and run publint
+pnpm check            # format:check + lint (with type-check) + test
+pnpm check:only       # format:check + lint
 pnpm format           # auto-format with oxfmt
 pnpm format:check     # check formatting without modifying files
 pnpm lint             # type-aware lint + type-check
 pnpm lint:fix         # lint with autofix
-pnpm check:only       # format:check + lint
 pnpm test             # run all tests on Node.js
 pnpm test:all         # run tests on Node.js, Bun, and Deno concurrently
 pnpm test:watch       # re-run tests on change
@@ -30,7 +32,7 @@ pnpm test:deno        # run all tests on Deno
 ## Guidelines
 
 - Keep changes strictly backwards-compatible with `iron-webcrypto` v2's public API and exports.
-- Keep `src/` free of runtime dependencies and Node-only globals (`tsconfig.json` leaves `types` empty and enforces `isolatedDeclarations` and `erasableSyntaxOnly`).
+- Keep `src/` free of runtime dependencies and Node-only globals (`tsconfig.json` sets `"types": []` and enforces `isolatedDeclarations` and `erasableSyntaxOnly`).
 - Formatting and linting are configured in `.oxfmtrc.json` and `.oxlintrc.json`.
 - Use [Conventional Commits](https://www.conventionalcommits.org) so automated changelogs and release PRs stay accurate.
 - If you modify `.github/workflows/`, run `gh actions-lock` to update `.github/workflows/actions.lock`.

@@ -5,7 +5,7 @@ const utf8Encoder = /* @__PURE__ */ new TextEncoder()
 const utf8Decoder = /* @__PURE__ */ new TextDecoder('utf-8', { fatal: true })
 const lossyUtf8Decoder = /* @__PURE__ */ new TextDecoder()
 
-// Lookup tables used by the O(1) canonical check and pure-JS fallbacks (e.g. Node.js 22 and 24).
+// Lookup tables used by the trailing-bit canonical check and pure-JS fallbacks (e.g. Node.js 20, 22, and 24).
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const B64_CODES = /* @__PURE__ */ Uint8Array.from(B64_ALPHABET, (ch) => ch.charCodeAt(0))
 // Characters outside the alphabet map to -1 (stored as 255), detected via bit 6/7 in decodeBase64url.
@@ -91,7 +91,7 @@ export function decodeBase64url(text: string): Bytes {
   return out
 }
 
-/** Decodes unpadded base64url only if it is in canonical form (no non-zero trailing bits). */
+/** Decodes unpadded base64url strictly in canonical form (no padding, whitespace, or non-zero trailing bits). */
 export function decodeCanonicalBase64url(text: string): Bytes | undefined {
   const rem = text.length & 3
   if (rem === 1) return undefined

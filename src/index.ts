@@ -39,9 +39,7 @@ type SealedParts = [
 
 const MAX_UINT32 = 0xffff_ffff
 
-/**
- * The default encryption and integrity settings.
- */
+/** The default encryption and integrity settings. */
 export const defaults: SealOptions = /* @__PURE__ */ Object.freeze({
   encryption: /* @__PURE__ */ Object.freeze({
     algorithm: 'aes-256-cbc',
@@ -63,9 +61,7 @@ export const defaults: SealOptions = /* @__PURE__ */ Object.freeze({
 })
 
 /**
- * Clones the options object.
- * @param options The options to clone.
- * @returns A mutable copy of the options.
+ * Clones the options object into a mutable copy.
  *
  * @internal
  */
@@ -78,9 +74,7 @@ export function clone(
   return { ...options, encryption: { ...options.encryption }, integrity: { ...options.integrity } }
 }
 
-/**
- * Configuration of each supported algorithm.
- */
+/** Configuration of each supported algorithm. */
 export const algorithms: Algorithms = /* @__PURE__ */ Object.freeze({
   'aes-128-ctr': /* @__PURE__ */ Object.freeze({ keyBits: 128, ivBits: 128, name: 'AES-CTR' }),
   'aes-256-cbc': /* @__PURE__ */ Object.freeze({ keyBits: 256, ivBits: 128, name: 'AES-CBC' }),
@@ -93,15 +87,12 @@ export const algorithms: Algorithms = /* @__PURE__ */ Object.freeze({
  */
 export const macFormatVersion = '2'
 
-/**
- * MAC normalization prefix.
- */
-export const macPrefix = 'Fe26.2' // 'Fe26.' + macFormatVersion
+/** MAC normalization prefix. */
+export const macPrefix = 'Fe26.2'
 
 /**
- * Generates cryptographically strong pseudorandom bits.
- * @param bits Number of bits to generate (must be a positive number).
- * @returns Uint8Array containing the random bits.
+ * Generates cryptographically strong pseudorandom bits (rounded up to whole bytes).
+ * @param bits Finite number >= 1.
  *
  * @internal
  */
@@ -213,12 +204,7 @@ async function deriveOrImportKey(
   return { key, iv, salt: '' }
 }
 
-/**
- * Generates a key from the password.
- * @param password The password string or buffer.
- * @param options Key generation options.
- * @returns The generated key and associated parameters.
- */
+/** Derives (for string passwords) or imports (for raw `Uint8Array` keys) a `CryptoKey` and associated parameters. */
 export async function generateKey(
   password: Password,
   options: GenerateKeyOptions<EncryptionAlgorithm>,
@@ -229,6 +215,7 @@ export async function generateKey(
 ): Promise<Key<IntegrityAlgorithm>>
 export async function generateKey(password: Password, options: GenerateKeyOptions): Promise<Key> {
   assertWebCrypto()
+  // Do not zero `secret`: the returned CryptoKey may retain a view of it on runtimes like webcrypto-core 1.7.x.
   const secret = snapshotSecret(password)
   if (!isObject(options)) throw new Error('Bad options')
   const alg = resolveAlgorithm(options.algorithm)
@@ -246,19 +233,14 @@ function toDataBytes(data: Uint8Array | string): Bytes {
   return bytes
 }
 
-/**
- * Encrypts data.
- * @param password The password string or buffer.
- * @param options Key generation options.
- * @param data The data string or buffer to encrypt.
- * @returns The encrypted data and associated key information.
- */
+/** Encrypts a UTF-8 string or `Uint8Array` and returns the ciphertext bytes and key parameters. */
 export async function encrypt(
   password: Password,
   options: GenerateKeyOptions<EncryptionAlgorithm>,
   data: Uint8Array | string,
 ): Promise<{ encrypted: Uint8Array<ArrayBuffer>; key: Key<EncryptionAlgorithm> }> {
   assertWebCrypto()
+  // Do not zero `secret`: the returned `key` may retain a view of it on runtimes like webcrypto-core 1.7.x.
   const secret = snapshotSecret(password)
   if (!isObject(options)) throw new Error('Bad options')
   const alg = resolveAlgorithm(options.algorithm, 'encryption')
@@ -268,11 +250,8 @@ export async function encrypt(
 }
 
 /**
- * Decrypts data.
- * @param password The password string or buffer.
- * @param options Key generation options.
- * @param data The encrypted data to decrypt.
- * @returns The decrypted data string.
+ * Decrypts ciphertext bytes (`options.iv` and, for string passwords, `options.salt` are required) and decodes the
+ * plaintext as UTF-8 (replacing invalid sequences with U+FFFD). String `data` is UTF-8 encoded before decryption.
  */
 export async function decrypt(
   password: Password,
@@ -292,13 +271,7 @@ export async function decrypt(
   }
 }
 
-/**
- * Calculates a HMAC digest.
- * @param password The password string or buffer.
- * @param options Key generation options.
- * @param data The data string to HMAC.
- * @returns The HMAC digest and associated key information.
- */
+/** Calculates an unpadded base64url HMAC digest and returns `{ digest, salt }`. */
 export async function hmacWithPassword(
   password: Password,
   options: GenerateKeyOptions<IntegrityAlgorithm>,
@@ -323,9 +296,6 @@ interface SnapshottedPassword {
   readonly integrity: SecretMaterial
 }
 
-/**
- * Normalizes and snapshots a password parameter synchronously before any `await`.
- */
 function normalizePassword(raw: unknown, readId: boolean): SnapshottedPassword {
   if (typeof raw === 'string' || raw instanceof Uint8Array) {
     const single = snapshotSecret(raw)
@@ -356,13 +326,7 @@ function getNow(offset: unknown): number {
   return Math.floor(Date.now() + offset)
 }
 
-/**
- * Serializes, encrypts, and signs an object into an iron protocol string.
- * @param object The object to seal.
- * @param password The password to use for sealing.
- * @param options The sealing options.
- * @returns The sealed string.
- */
+/** Serializes, encrypts, and signs a value into an `Fe26.2` ticket string. */
 export async function seal(object: unknown, password: password.Hash[string], options: SealOptions): Promise<string> {
   assertWebCrypto()
   if (!isObject(options)) throw new Error('Bad options')
@@ -379,7 +343,7 @@ export async function seal(object: unknown, password: password.Hash[string], opt
     if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error('Bad options')
     const { encryption: encOpts, integrity: intOpts } = clone(options)
 
-    // Serialize before running crypto so unserializable payloads fail fast (matching v2.0.0 behavior).
+    // Serialize before running crypto so unserializable payloads fail fast.
     const objectString = (encode ?? losslessJsonStringify)(object)
 
     const encAlg = resolveAlgorithm(encOpts.algorithm, 'encryption')
@@ -402,7 +366,7 @@ export async function seal(object: unknown, password: password.Hash[string], opt
     )
 
     const expiration = ttl ? Math.floor(now + ttl) : ''
-    const macBaseString = //
+    const macBaseString =
       macPrefix +
       '*' +
       id +
@@ -423,13 +387,7 @@ export async function seal(object: unknown, password: password.Hash[string], opt
   }
 }
 
-/**
- * Verifies, decrypts, and reconstructs an object from an iron protocol string.
- * @param sealed The sealed string.
- * @param password The password to use for unsealing.
- * @param options The unsealing options.
- * @returns The unsealed object.
- */
+/** Verifies, decrypts, and decodes an `Fe26.2` ticket string into its original value. */
 export async function unseal(
   sealed: string,
   password: Password | password.Hash,
@@ -498,7 +456,7 @@ export async function unseal(
       getBaseKey,
     )) as Key<IntegrityAlgorithm>
 
-    const macBaseString = //
+    const macBaseString =
       prefix + '*' + passwordId + '*' + encryptionSalt + '*' + ivB64 + '*' + encryptedB64 + '*' + expiration
 
     const valid = await crypto.subtle.verify('HMAC', macKey.key, tag, encodeUtf8(macBaseString))
