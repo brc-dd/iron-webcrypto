@@ -23,15 +23,12 @@ import type {
 } from './types.ts'
 import { base64urlDecode, base64urlEncode, bufferToString } from './utils.ts'
 
-// re-export all types and utilities
 export type * from './types.ts'
 export * from './utils.ts'
 
 const MAX_UINT32 = 0xffff_ffff
 
-/**
- * The default encryption and integrity settings.
- */
+/** The default encryption and integrity settings. */
 export const defaults: SealOptions = {
   encryption: { saltBits: 256, algorithm: 'aes-256-cbc', iterations: 1, minPasswordlength: 32 },
   integrity: { saltBits: 256, algorithm: 'sha256', iterations: 1, minPasswordlength: 32 },
@@ -40,20 +37,14 @@ export const defaults: SealOptions = {
   localtimeOffsetMsec: 0,
 }
 
-/**
- * Clones the options object.
- * @param options The options object to clone
- * @returns A new options object
- */
+/** Clones the options object. */
 export const clone = (options: SealOptions): SealOptions => ({
   ...options,
   encryption: { ...options.encryption },
   integrity: { ...options.integrity },
 })
 
-/**
- * Configuration of each supported algorithm.
- */
+/** Configuration of each supported algorithm. */
 export const algorithms: {
   readonly 'aes-128-ctr': { readonly keyBits: 128; readonly ivBits: 128; readonly name: 'AES-CTR' }
   readonly 'aes-256-cbc': { readonly keyBits: 256; readonly ivBits: 128; readonly name: 'AES-CBC' }
@@ -64,21 +55,17 @@ export const algorithms: {
   sha256: /* @__PURE__ */ Object.freeze({ keyBits: 256, name: 'SHA-256' }),
 })
 
-/**
- * MAC normalization format version.
- */
+/** MAC normalization format version. */
 export const macFormatVersion = '2'
 
-/**
- * MAC normalization prefix.
- */
-export const macPrefix = 'Fe26.2' // `Fe26.${macFormatVersion}`
+/** MAC normalization prefix. */
+export const macPrefix = 'Fe26.2'
 
 /**
- * Generate cryptographically strong pseudorandom bits.
- * @param _crypto Custom WebCrypto implementation
- * @param bits Number of bits to generate
- * @returns Buffer
+ * Generates cryptographically strong pseudorandom bits.
+ * @param _crypto WebCrypto implementation
+ * @param bits Number of bits to generate (finite number >= 1, rounded up to whole bytes)
+ * @returns Random bytes as a `Uint8Array`
  */
 export const randomBits = (_crypto: _Crypto, bits: number): Uint8Array => {
   if (!Number.isFinite(bits) || bits < 1) {
@@ -205,13 +192,14 @@ async function deriveOrImportKey(
 }
 
 /**
- * Generates a key from the password.
- * @param _crypto Custom WebCrypto implementation
- * @param password A password string or buffer key
- * @param options Object used to customize the key derivation algorithm
- * @returns An object with keys: key, salt, iv
+ * Generates a key from a password string or raw `Uint8Array`.
+ * @param _crypto WebCrypto implementation
+ * @param password Password string or raw key `Uint8Array`
+ * @param options Algorithm and PBKDF2 key-derivation options
+ * @returns Object containing `key`, `salt`, and `iv` (`iv` is `undefined` for `'sha256'` unless provided in `options`)
  */
 export const generateKey = async (_crypto: _Crypto, password: Password, options: GenerateKeyOptions): Promise<Key> => {
+  // Do not zero `secret`: the returned CryptoKey may retain a view of it on runtimes like webcrypto-core 1.7.x.
   const secret = snapshotSecret(password)
   if (!isObject(options)) throw new Error('Bad options')
   const alg = resolveAlgorithm(options.algorithm)
@@ -229,12 +217,12 @@ const toDataBytes = (data: Uint8Array | string): Bytes => {
 }
 
 /**
- * Encrypts data.
- * @param _crypto Custom WebCrypto implementation
- * @param password A password string or buffer key
- * @param options Object used to customize the key derivation algorithm
+ * Encrypts a UTF-8 string.
+ * @param _crypto WebCrypto implementation
+ * @param password Password string or raw key `Uint8Array`
+ * @param options Encryption algorithm and key-derivation options
  * @param data String to encrypt
- * @returns An object with keys: encrypted, key
+ * @returns Object containing `encrypted` bytes and `key`
  */
 export const encrypt = async (
   _crypto: _Crypto,
@@ -242,6 +230,7 @@ export const encrypt = async (
   options: GenerateKeyOptions<EncryptionAlgorithm>,
   data: string,
 ): Promise<{ encrypted: Uint8Array; key: Key }> => {
+  // Do not zero `secret`: the returned `key` may retain a view of it on runtimes like webcrypto-core 1.7.x.
   const secret = snapshotSecret(password)
   if (!isObject(options)) throw new Error('Bad options')
   const alg = resolveAlgorithm(options.algorithm, 'encryption')
@@ -251,11 +240,11 @@ export const encrypt = async (
 }
 
 /**
- * Decrypts data.
- * @param _crypto Custom WebCrypto implementation
- * @param password A password string or buffer key
- * @param options Object used to customize the key derivation algorithm
- * @param data Buffer to decrypt
+ * Decrypts ciphertext bytes and decodes the plaintext as UTF-8 (replacing invalid sequences with U+FFFD).
+ * @param _crypto WebCrypto implementation
+ * @param password Password string or raw key `Uint8Array`
+ * @param options Encryption algorithm and key-derivation options (must include `iv`, and `salt` for string passwords)
+ * @param data Ciphertext `Uint8Array` (or string, UTF-8 encoded before decryption)
  * @returns Decrypted string
  */
 export const decrypt = async (
@@ -277,12 +266,12 @@ export const decrypt = async (
 }
 
 /**
- * Calculates a HMAC digest.
- * @param _crypto Custom WebCrypto implementation
- * @param password A password string or buffer key
- * @param options Object used to customize the key derivation algorithm
+ * Calculates an HMAC digest.
+ * @param _crypto WebCrypto implementation
+ * @param password Password string or raw key `Uint8Array`
+ * @param options Integrity algorithm and key-derivation options
  * @param data String to calculate the HMAC over
- * @returns An object with keys: digest, salt
+ * @returns Object containing the base64url `digest` and `salt`
  */
 export const hmacWithPassword = async (
   _crypto: _Crypto,
@@ -308,9 +297,6 @@ interface SnapshottedPassword {
   readonly integrity: SecretMaterial
 }
 
-/**
- * Normalizes and snapshots a password parameter synchronously before any `await`.
- */
 const normalizePassword = (raw: unknown, readId: boolean): SnapshottedPassword => {
   if (typeof raw === 'string' || raw instanceof Uint8Array) {
     const single = snapshotSecret(raw)
@@ -342,12 +328,12 @@ function getNow(offset: unknown): number {
 }
 
 /**
- * Serializes, encrypts, and signs objects into an iron protocol string.
- * @param _crypto Custom WebCrypto implementation
- * @param object Data being sealed
- * @param password A string, buffer or object
- * @param options Object used to customize the key derivation algorithm
- * @returns Iron sealed string
+ * Serializes, encrypts, and signs a value into an `Fe26.2` ticket string.
+ * @param _crypto WebCrypto implementation
+ * @param object Value to seal
+ * @param password Password string, raw `Uint8Array`, or `{ id?, secret }` / `{ id?, encryption, integrity }` object
+ * @param options Sealing options (algorithms, PBKDF2 settings, `ttl`, and clock offset)
+ * @returns Sealed `Fe26.2` ticket string
  */
 export const seal = async (
   _crypto: _Crypto,
@@ -362,7 +348,7 @@ export const seal = async (
   const ttl = options.ttl ?? 0
   if (!Number.isFinite(ttl) || Math.abs(ttl) > Number.MAX_SAFE_INTEGER) throw new Error('Bad options: ttl')
 
-  // Serialize before password validation so cyclic objects fail fast (matching v1.2.1 behavior).
+  // Serialize before password normalization so cyclic objects fail fast.
   const objectString = JSON.stringify(object)
 
   const { id, encryption, integrity } = normalizePassword(password, true)
@@ -406,12 +392,12 @@ export const seal = async (
 }
 
 /**
- * Verifies, decrypts, and reconstruct an iron protocol string into an object.
- * @param _crypto Custom WebCrypto implementation
- * @param sealed The iron protocol string generated with seal()
- * @param password A string, buffer, or object
- * @param options Object used to customize the key derivation algorithm
- * @returns The verified decrypted object (can be null)
+ * Verifies, decrypts, and reconstructs an `Fe26.2` ticket string into its original value.
+ * @param _crypto WebCrypto implementation
+ * @param sealed Sealed ticket string generated by `seal()`
+ * @param password Password string, raw `Uint8Array`, or `{ [id]: password }` map (`default` handles tickets without an ID)
+ * @param options Unsealing options (algorithms, PBKDF2 settings, `timestampSkewSec`, and clock offset)
+ * @returns Verified decrypted value (or `null` for an empty plaintext)
  */
 export const unseal = async (
   _crypto: _Crypto,

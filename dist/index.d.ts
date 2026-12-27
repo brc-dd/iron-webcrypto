@@ -45,161 +45,100 @@ interface _SubtleCrypto<K = object> {
   sign(algorithm: Mac, key: K, data: Bytes): Promise<ArrayBuffer>;
   verify(algorithm: Mac, key: K, signature: Bytes, data: Bytes): Promise<boolean>;
 }
-/**
- * Algorithm used for encryption and decryption.
- */
+/** Algorithm used for encryption and decryption. */
 type EncryptionAlgorithm = 'aes-128-ctr' | 'aes-256-cbc';
-/**
- * Algorithm used for integrity verification.
- */
+/** Algorithm used for integrity verification. */
 type IntegrityAlgorithm = 'sha256';
-/**
- * @internal
- */
+/** @internal */
 type _Algorithm = EncryptionAlgorithm | IntegrityAlgorithm;
-/**
- * seal() method options.
- */
+/** Per-step options for encryption or integrity in `SealOptions`. */
 interface SealOptionsSub<Algorithm extends _Algorithm = _Algorithm> {
-  /**
-   * The length of the salt (random buffer used to ensure that two identical objects will generate a different encrypted result). Defaults to 256.
-   */
+  /** Random PBKDF2 salt length in bits for string passwords (`256` in `defaults`). */
   saltBits: number;
-  /**
-   * The algorithm used. Defaults to 'aes-256-cbc' for encryption and 'sha256' for integrity.
-   */
+  /** Cipher or MAC algorithm (`'aes-256-cbc'` for encryption and `'sha256'` for integrity in `defaults`). */
   algorithm: Algorithm;
-  /**
-   * The number of iterations used to derive a key from the password. Defaults to 1.
-   */
+  /** Number of PBKDF2 iterations for string passwords (`1` in `defaults`). */
   iterations: number;
-  /**
-   * Minimum password size. Defaults to 32.
-   */
+  /** Minimum length (in UTF-16 code units) for string passwords (`32` in `defaults`; `0` if omitted). */
   minPasswordlength: number;
 }
-/**
- * Options for customizing the key derivation algorithm used to generate encryption and integrity verification keys as well as the algorithms and salt sizes used.
- */
+/** Options for `seal()` and `unseal()`. */
 interface SealOptions {
-  /**
-   * Encryption step options.
-   */
+  /** Encryption step options. */
   encryption: SealOptionsSub<EncryptionAlgorithm>;
-  /**
-   * Integrity step options.
-   */
+  /** Integrity step options. */
   integrity: SealOptionsSub<IntegrityAlgorithm>;
-  /**
-   * Sealed object lifetime in milliseconds where 0 means forever. Defaults to 0.
-   */
+  /** Sealed ticket lifetime in milliseconds where `0` means no expiration (`0` in `defaults`). */
   ttl: number;
-  /**
-   * Number of seconds of permitted clock skew for incoming expirations. Defaults to 60 seconds.
-   */
+  /** Permitted clock skew in seconds when checking expirations (`60` in `defaults`). */
   timestampSkewSec: number;
-  /**
-   * Local clock time offset, expressed in number of milliseconds (positive or negative). Defaults to 0.
-   */
+  /** Local clock offset in milliseconds (`0` in `defaults`). */
   localtimeOffsetMsec: number;
 }
-/**
- * Password secret string or buffer.
- */
+/** Password string or raw key `Uint8Array`. */
 type Password = Uint8Array | string;
-/**
- * generateKey() method options.
- */
+/** Options for `generateKey()`, `encrypt()`, `decrypt()`, and `hmacWithPassword()`. */
 type GenerateKeyOptions<Algorithm extends _Algorithm = _Algorithm> = Pick<SealOptionsSub<Algorithm>, 'algorithm' | 'iterations' | 'minPasswordlength'> & {
   saltBits?: number | undefined;
   salt?: string | undefined;
   iv?: Uint8Array | undefined;
+  /** @deprecated Ignored at runtime; HMAC mode is inferred from `algorithm`. */
   hmac?: boolean | undefined;
 };
-/**
- * Generated internal key object.
- */
+/** Derived or imported key and associated parameters. */
 interface Key {
   key: CryptoKey;
   salt: string;
   iv: Uint8Array;
 }
-/**
- * Generated HMAC internal results.
- */
+/** Base64url HMAC digest and salt returned by `hmacWithPassword()`. */
 interface HMacResult {
   digest: string;
   salt: string;
 }
 declare namespace password {
-  /**
-   * Secret object with optional id.
-   */
+  /** Single password with an optional key ID for `seal()`. */
   interface Secret {
     id?: string | undefined;
     secret: Password;
   }
-  /**
-   * Secret object with optional id and specified password for each encryption and integrity.
-   */
+  /** Separate encryption and integrity passwords with an optional key ID for `seal()`. */
   interface Specific {
     id?: string | undefined;
     encryption: Password;
     integrity: Password;
   }
   /**
-   * Key-value pairs hash of password id to value.
+   * Map of key IDs to passwords for `unseal()` (`default` handles tickets without an ID).
    *
    * Warning: `unseal()` treats any plain object as a `{ [id]: password }` map. Never pass a
    * `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal()`.
    */
   type Hash = Record<string, Password | Secret | Specific>;
 }
-/**
- * @internal
- */
+/** @internal */
 type RawPassword = Password | password.Secret | password.Specific;
-/**
- * Convert a string to a Uint8Array.
- * @param value The string to convert
- * @returns The Uint8Array
- */
+/** Encodes a string as UTF-8 bytes. */
 export declare const stringToBuffer: (value: string) => Uint8Array;
-/**
- * Convert a Uint8Array to a string.
- * @param value The Uint8Array to convert
- * @returns The string
- */
+/** Decodes UTF-8 bytes to a string, replacing invalid sequences with U+FFFD. */
 export declare const bufferToString: (value: Uint8Array) => string;
 /**
- * Decode a base64url string to a Uint8Array.
- * @param input The base64url string to decode (automatically padded as necessary)
- * @returns The Uint8Array
+ * Decodes an unpadded (or validly `=`-padded) base64url string into a `Uint8Array`.
  *
- * @see https://tools.ietf.org/html/rfc4648#section-5
+ * @see https://www.rfc-editor.org/rfc/rfc4648#section-5
  */
 export declare const base64urlDecode: (input: string) => Uint8Array;
 /**
- * Encode a Uint8Array or string to a base64url string.
- * @param input The Uint8Array or string to encode
- * @returns The base64url string (without padding)
+ * Encodes a `Uint8Array` or UTF-8 string into an unpadded base64url string.
  *
- * @see https://tools.ietf.org/html/rfc4648#section-5
+ * @see https://www.rfc-editor.org/rfc/rfc4648#section-5
  */
 export declare const base64urlEncode: (input: Uint8Array | string) => string;
-/**
- * The default encryption and integrity settings.
- */
+/** The default encryption and integrity settings. */
 export declare const defaults: SealOptions;
-/**
- * Clones the options object.
- * @param options The options object to clone
- * @returns A new options object
- */
+/** Clones the options object. */
 export declare const clone: (options: SealOptions) => SealOptions;
-/**
- * Configuration of each supported algorithm.
- */
+/** Configuration of each supported algorithm. */
 export declare const algorithms: {
   readonly 'aes-128-ctr': {
     readonly keyBits: 128;
@@ -216,75 +155,71 @@ export declare const algorithms: {
     readonly name: 'SHA-256';
   };
 };
-/**
- * MAC normalization format version.
- */
+/** MAC normalization format version. */
 export declare const macFormatVersion = "2";
-/**
- * MAC normalization prefix.
- */
+/** MAC normalization prefix. */
 export declare const macPrefix = "Fe26.2";
 /**
- * Generate cryptographically strong pseudorandom bits.
- * @param _crypto Custom WebCrypto implementation
- * @param bits Number of bits to generate
- * @returns Buffer
+ * Generates cryptographically strong pseudorandom bits.
+ * @param _crypto WebCrypto implementation
+ * @param bits Number of bits to generate (finite number >= 1, rounded up to whole bytes)
+ * @returns Random bytes as a `Uint8Array`
  */
 export declare const randomBits: (_crypto: _Crypto, bits: number) => Uint8Array;
 /**
- * Generates a key from the password.
- * @param _crypto Custom WebCrypto implementation
- * @param password A password string or buffer key
- * @param options Object used to customize the key derivation algorithm
- * @returns An object with keys: key, salt, iv
+ * Generates a key from a password string or raw `Uint8Array`.
+ * @param _crypto WebCrypto implementation
+ * @param password Password string or raw key `Uint8Array`
+ * @param options Algorithm and PBKDF2 key-derivation options
+ * @returns Object containing `key`, `salt`, and `iv` (`iv` is `undefined` for `'sha256'` unless provided in `options`)
  */
 export declare const generateKey: (_crypto: _Crypto, password: Password, options: GenerateKeyOptions) => Promise<Key>;
 /**
- * Encrypts data.
- * @param _crypto Custom WebCrypto implementation
- * @param password A password string or buffer key
- * @param options Object used to customize the key derivation algorithm
+ * Encrypts a UTF-8 string.
+ * @param _crypto WebCrypto implementation
+ * @param password Password string or raw key `Uint8Array`
+ * @param options Encryption algorithm and key-derivation options
  * @param data String to encrypt
- * @returns An object with keys: encrypted, key
+ * @returns Object containing `encrypted` bytes and `key`
  */
 export declare const encrypt: (_crypto: _Crypto, password: Password, options: GenerateKeyOptions<EncryptionAlgorithm>, data: string) => Promise<{
   encrypted: Uint8Array;
   key: Key;
 }>;
 /**
- * Decrypts data.
- * @param _crypto Custom WebCrypto implementation
- * @param password A password string or buffer key
- * @param options Object used to customize the key derivation algorithm
- * @param data Buffer to decrypt
+ * Decrypts ciphertext bytes and decodes the plaintext as UTF-8 (replacing invalid sequences with U+FFFD).
+ * @param _crypto WebCrypto implementation
+ * @param password Password string or raw key `Uint8Array`
+ * @param options Encryption algorithm and key-derivation options (must include `iv`, and `salt` for string passwords)
+ * @param data Ciphertext `Uint8Array` (or string, UTF-8 encoded before decryption)
  * @returns Decrypted string
  */
 export declare const decrypt: (_crypto: _Crypto, password: Password, options: GenerateKeyOptions<EncryptionAlgorithm>, data: Uint8Array | string) => Promise<string>;
 /**
- * Calculates a HMAC digest.
- * @param _crypto Custom WebCrypto implementation
- * @param password A password string or buffer key
- * @param options Object used to customize the key derivation algorithm
+ * Calculates an HMAC digest.
+ * @param _crypto WebCrypto implementation
+ * @param password Password string or raw key `Uint8Array`
+ * @param options Integrity algorithm and key-derivation options
  * @param data String to calculate the HMAC over
- * @returns An object with keys: digest, salt
+ * @returns Object containing the base64url `digest` and `salt`
  */
 export declare const hmacWithPassword: (_crypto: _Crypto, password: Password, options: GenerateKeyOptions<IntegrityAlgorithm>, data: string) => Promise<HMacResult>;
 /**
- * Serializes, encrypts, and signs objects into an iron protocol string.
- * @param _crypto Custom WebCrypto implementation
- * @param object Data being sealed
- * @param password A string, buffer or object
- * @param options Object used to customize the key derivation algorithm
- * @returns Iron sealed string
+ * Serializes, encrypts, and signs a value into an `Fe26.2` ticket string.
+ * @param _crypto WebCrypto implementation
+ * @param object Value to seal
+ * @param password Password string, raw `Uint8Array`, or `{ id?, secret }` / `{ id?, encryption, integrity }` object
+ * @param options Sealing options (algorithms, PBKDF2 settings, `ttl`, and clock offset)
+ * @returns Sealed `Fe26.2` ticket string
  */
 export declare const seal: (_crypto: _Crypto, object: unknown, password: RawPassword, options: SealOptions) => Promise<string>;
 /**
- * Verifies, decrypts, and reconstruct an iron protocol string into an object.
- * @param _crypto Custom WebCrypto implementation
- * @param sealed The iron protocol string generated with seal()
- * @param password A string, buffer, or object
- * @param options Object used to customize the key derivation algorithm
- * @returns The verified decrypted object (can be null)
+ * Verifies, decrypts, and reconstructs an `Fe26.2` ticket string into its original value.
+ * @param _crypto WebCrypto implementation
+ * @param sealed Sealed ticket string generated by `seal()`
+ * @param password Password string, raw `Uint8Array`, or `{ [id]: password }` map (`default` handles tickets without an ID)
+ * @param options Unsealing options (algorithms, PBKDF2 settings, `timestampSkewSec`, and clock offset)
+ * @returns Verified decrypted value (or `null` for an empty plaintext)
  */
 export declare const unseal: (_crypto: _Crypto, sealed: string, password: Password | password.Hash, options: SealOptions) => Promise<unknown>;
 export type { EncryptionAlgorithm, GenerateKeyOptions, HMacResult, IntegrityAlgorithm, Key, Password, RawPassword, SealOptions, SealOptionsSub, _Algorithm, password };

@@ -1,6 +1,6 @@
 # Third-Party Licenses
 
-`iron-webcrypto` originally began as a WebCrypto port of [`@hapi/iron`](https://github.com/hapijs/iron) and retains compatibility with its `Fe26.2` ticket format and legacy error messages in `iron-webcrypto/legacy`. The `@hapi/iron` (v7.0.1) license notice is reproduced below.
+`iron-webcrypto` originally began as a WebCrypto port of [`@hapi/iron`](https://github.com/hapijs/iron) and implements its `Fe26.2` ticket format and error messages. The `@hapi/iron` (v7.0.1) license notice is reproduced below.
 
 ## `@hapi/iron` (BSD-3-Clause)
 

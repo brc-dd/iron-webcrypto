@@ -12,7 +12,7 @@ export const B64_VALUES: Uint8Array = /* @__PURE__ */ Uint8Array.from({ length: 
 )
 const HEX_TABLE: string[] = /* @__PURE__ */ Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, '0'))
 
-/** ES2020-compatible own-property check. */
+/** Own-property check compatible with Node.js 14 (pre-`Object.hasOwn`). */
 export function hasOwn(obj: object, key: PropertyKey): boolean {
   return Object.prototype.hasOwnProperty.call(obj, key)
 }
@@ -81,7 +81,6 @@ export function decodeCanonicalBase64url(text: string): Bytes | undefined {
   return decodeBase64urlBody(text)
 }
 
-/** Returns `true` for non-null objects excluding arrays, typed arrays, DataViews, and ArrayBuffers. */
 export function isObject(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === 'object' &&
@@ -98,6 +97,7 @@ export function copyBytes(value: unknown): Bytes | undefined {
   try {
     return new Uint8Array(value)
   } catch {
+    // Rejects detached and out-of-bounds resizable ArrayBuffer views.
     return undefined
   }
 }

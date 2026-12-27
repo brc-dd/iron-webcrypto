@@ -1,29 +1,19 @@
 import { B64_CODES, B64_VALUES, decodeBase64urlBody, decodeUtf8, encodeUtf8 } from './internal.ts'
 
-/**
- * Convert a string to a Uint8Array.
- * @param value The string to convert
- * @returns The Uint8Array
- */
+/** Encodes a string as UTF-8 bytes. */
 export const stringToBuffer = (value: string): Uint8Array => {
   return encodeUtf8(value)
 }
 
-/**
- * Convert a Uint8Array to a string.
- * @param value The Uint8Array to convert
- * @returns The string
- */
+/** Decodes UTF-8 bytes to a string, replacing invalid sequences with U+FFFD. */
 export const bufferToString = (value: Uint8Array): string => {
   return decodeUtf8(value)
 }
 
 /**
- * Decode a base64url string to a Uint8Array.
- * @param input The base64url string to decode (automatically padded as necessary)
- * @returns The Uint8Array
+ * Decodes an unpadded (or validly `=`-padded) base64url string into a `Uint8Array`.
  *
- * @see https://tools.ietf.org/html/rfc4648#section-5
+ * @see https://www.rfc-editor.org/rfc/rfc4648#section-5
  */
 export const base64urlDecode = (input: string): Uint8Array => {
   // Strip valid trailing padding (at most two '=' when padded to a multiple of 4).
@@ -48,11 +38,9 @@ export const base64urlDecode = (input: string): Uint8Array => {
 }
 
 /**
- * Encode a Uint8Array or string to a base64url string.
- * @param input The Uint8Array or string to encode
- * @returns The base64url string (without padding)
+ * Encodes a `Uint8Array` or UTF-8 string into an unpadded base64url string.
  *
- * @see https://tools.ietf.org/html/rfc4648#section-5
+ * @see https://www.rfc-editor.org/rfc/rfc4648#section-5
  */
 export const base64urlEncode = (input: Uint8Array | string): string => {
   const bytes = typeof input === 'string' ? stringToBuffer(input) : input
