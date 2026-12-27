@@ -19,7 +19,7 @@ type Aes = {
 type Hmac = {
   name: 'HMAC';
   hash: 'SHA-256';
-  length: 256;
+  length?: 256;
 };
 type Cipher = {
   name: 'AES-CBC';

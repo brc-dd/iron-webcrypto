@@ -4,7 +4,7 @@ const config: UserConfig = defineConfig({
   entry: ['src/index.ts'],
   format: ['esm', 'cjs'],
   platform: 'neutral',
-  target: 'es2020',
+  target: 'es2018',
   dts: { generator: 'tsrs' },
   outputOptions: { comments: { jsdoc: false } },
   publint: true,

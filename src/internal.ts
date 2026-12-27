@@ -1,9 +1,9 @@
 /** `Uint8Array` backed by a non-shared `ArrayBuffer`, as required by WebCrypto. */
 export type Bytes = Uint8Array<ArrayBuffer>
 
-export const utf8Encoder: TextEncoder = /* @__PURE__ */ new TextEncoder()
-export const utf8Decoder: TextDecoder = /* @__PURE__ */ new TextDecoder()
-const utf8FatalDecoder: TextDecoder = /* @__PURE__ */ new TextDecoder('utf-8', { fatal: true })
+let utf8Encoder: TextEncoder | undefined
+let utf8Decoder: TextDecoder | undefined
+let utf8FatalDecoder: TextDecoder | undefined
 
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 export const B64_CODES: Uint8Array = /* @__PURE__ */ Uint8Array.from(B64_ALPHABET, (ch) => ch.charCodeAt(0))
@@ -17,8 +17,27 @@ export function hasOwn(obj: object, key: PropertyKey): boolean {
   return Object.prototype.hasOwnProperty.call(obj, key)
 }
 
-/** Decodes UTF-8 bytes strictly, throwing `TypeError` on invalid UTF-8 sequences. */
+/** Encodes a string as UTF-8. Instantiated lazily so importing succeeds where `TextEncoder` is unavailable. */
+export function encodeUtf8(text: string): Bytes {
+  if (!utf8Encoder) utf8Encoder = new TextEncoder()
+  return utf8Encoder.encode(text)
+}
+
+/** Decodes UTF-8 bytes, replacing invalid sequences with U+FFFD. */
+export function decodeUtf8(bytes: Uint8Array | ArrayBuffer): string {
+  if (!utf8Decoder) utf8Decoder = new TextDecoder()
+  return utf8Decoder.decode(bytes)
+}
+
+/** Decodes UTF-8 bytes strictly, throwing `TypeError` on invalid sequences where `fatal` is supported. */
 export function decodeUtf8Fatal(bytes: Uint8Array | ArrayBuffer): string {
+  if (!utf8FatalDecoder) {
+    try {
+      utf8FatalDecoder = new TextDecoder('utf-8', { fatal: true })
+    } catch {
+      utf8FatalDecoder = new TextDecoder()
+    }
+  }
   return utf8FatalDecoder.decode(bytes)
 }
 
