@@ -10,7 +10,6 @@ export function assertWebCrypto(): void {
   }
 }
 
-/** Returns `true` for non-null plain/record objects excluding arrays, typed arrays, DataViews, and ArrayBuffers. */
 export function isObject(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === 'object' &&
@@ -27,6 +26,7 @@ export function copyBytes(value: unknown): Bytes | undefined {
   try {
     return new Uint8Array(value)
   } catch {
+    // Rejects detached and out-of-bounds resizable ArrayBuffer views.
     return undefined
   }
 }

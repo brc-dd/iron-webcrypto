@@ -6,7 +6,7 @@ WebCrypto-based implementation of `@hapi/iron` (`Fe26.2`). It seals JSON-like da
 
 > **Maintenance branch (`v2`):** For new projects, prefer `iron-webcrypto` v3 on the `main` branch (`Fe26.3` with AEAD, HKDF, `aad`, and `iron-webcrypto/legacy` for `Fe26.2` migration). This branch receives non-breaking security and bug fixes for existing v2 users.
 
-Works anywhere `crypto.subtle` is available: Node.js 20+, Deno, Bun, Cloudflare Workers, etc. (Requires TypeScript 5.7+.)
+Works anywhere `crypto.subtle` is available: Node.js 20+, Deno, Bun, Cloudflare Workers, etc. Requires TypeScript 5.7+ (if using `@types/node` 22, which omits the global `CryptoKey` type, add `"dom"` to your `tsconfig.json` `lib` array).
 
 - Stateless, tamper-evident tickets for session-like data
 - Zero runtime dependencies; relies strictly on standard WebCrypto
@@ -65,35 +65,35 @@ Reference: [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/2.0.0) · [np
 Background: [@hapi/iron docs](https://hapi.dev/module/iron/)
 
 - `defaults`: Frozen default `SealOptions` (AES-256-CBC + SHA-256, 256-bit salts, 1 PBKDF2 iteration, no TTL).
-- `seal(object, password, options)`: Serializes, encrypts, and signs data into an iron ticket string.
-- `unseal(sealed, password, options)`: Verifies, decrypts, and parses a sealed ticket string.
-- `encrypt(password, options, data)` / `decrypt(password, options, data)`: Low-level helpers for symmetric encryption.
-- `hmacWithPassword(password, options, data)`: Produces a URL-safe Base64 HMAC digest.
-- `generateKey(password, options)`: Derives a `CryptoKey` and IV (for encryption) or salt (for HMAC).
+- `seal(object, password, options)`: Serializes, encrypts, and signs a value into an `Fe26.2` ticket string.
+- `unseal(sealed, password, options)`: Verifies, decrypts, and parses a sealed `Fe26.2` ticket string (strict UTF-8 decoding).
+- `encrypt(password, options, data)` / `decrypt(password, options, data)`: Low-level symmetric encryption helpers (`decrypt` requires `options.iv` and, for string passwords, `options.salt`; string `data` is UTF-8 encoded, and plaintext is decoded leniently with `U+FFFD` replacement).
+- `hmacWithPassword(password, options, data)`: Produces an unpadded base64url HMAC digest and salt.
+- `generateKey(password, options)`: Derives (for string passwords, returning `salt`) or imports (for raw `Uint8Array` keys) a `CryptoKey`, plus `iv` for encryption algorithms.
 
 ### Options
 
 `SealOptions` has two parts, `encryption` and `integrity`, each with:
 
 - `algorithm`: Encryption is `'aes-256-cbc'` (default) or `'aes-128-ctr'`; integrity is `'sha256'`.
-- `saltBits`: Length of the randomly generated salt (default `256`).
+- `saltBits`: Length of the randomly generated PBKDF2 salt in bits (default `256`).
 - `iterations`: PBKDF2 iterations for string passwords (default `1`).
-- `minPasswordlength`: Minimum string length (default `32`).
+- `minPasswordlength`: Minimum string password length in UTF-16 code units (default `32`).
 
 Additional seal options:
 
-- `ttl`: Expiration in milliseconds (`0` means no expiry).
-- `timestampSkewSec`: Allowed clock skew when validating expiry (default `60`).
-- `localtimeOffsetMsec`: Adjust local clock when sealing/unsealing (default `0`).
-- `encode` / `decode`: Custom serializers (defaults to lossless JSON encode/parse).
+- `ttl`: Expiration in milliseconds (`0` disables expiry; default `0`).
+- `timestampSkewSec`: Allowed clock skew in seconds when validating expiry (default `60`).
+- `localtimeOffsetMsec`: Adjust local clock in milliseconds when sealing/unsealing (default `0`).
+- `encode` / `decode`: Custom serializers (defaults to lossless JSON stringify and `JSON.parse`).
 
 ### Password Shapes
 
-- Simple: `string` or `Uint8Array`.
-- With ID (for `seal`): `{ id, secret }` or `{ id, encryption, integrity }`.
-- Key-ID map (for `unseal`): `{ [id]: password | secret | specific }` (key `'default'` handles tickets without an ID).
+- Simple (`Password`): `string` or `Uint8Array`.
+- Object with optional ID (for `seal`): `password.Secret` (`{ id?, secret }`) or `password.Specific` (`{ id?, encryption, integrity }`).
+- Key-ID map (for `unseal`, `password.Hash`): `{ [id]: Password | password.Secret | password.Specific }` (key `'default'` handles tickets without an ID).
 
-> **Important:** `unseal()` treats every plain object as a `{ [id]: password }` map. Never pass a `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal()`—wrap it in a map such as `{ [key.id]: key }`.
+> **Important:** `unseal()` treats every plain object as a `{ [id]: password }` map. Never pass a `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal()` — wrap it in a map such as `{ [key.id]: key }`.
 
 ## Advanced Usage
 
@@ -171,13 +171,13 @@ async function unseal(sealed: string): Promise<unknown> {
   ```
 
 - The package is ESM-only.
-- The default encoder uses lossless JSON serialization and rejects circular references, non-plain objects, symbol or non-enumerable properties, `Array` subclasses or arrays with extra properties, sparse arrays or `undefined` array elements, non-finite numbers, and non-JSON types (`BigInt`, `Map`, `Set`, `Date`, `RegExp`, etc.). `undefined` object properties are omitted and `-0` serializes as `0`. Pass `{ ...Iron.defaults, encode: JSON.stringify }` to restore permissive serialization.
+- The default encoder uses lossless JSON serialization and rejects circular references, non-plain objects, symbol or non-enumerable properties, sparse arrays or `undefined` array elements, non-finite numbers, and non-JSON types (`BigInt`, `Map`, `Set`, `Date`, `RegExp`, etc.). `undefined` object properties are omitted, `-0` serializes as `0`, and `Array` subclasses or arrays with extra properties serialize their elements as plain JSON arrays. Pass `{ ...Iron.defaults, encode: JSON.stringify }` to restore permissive serialization.
 
 ## Security Considerations
 
-- **High-entropy secrets:** `defaults` uses 1 PBKDF2 iteration, so string passwords must be high-entropy random strings (e.g., `openssl rand -base64 24`).
+- **High-entropy secrets:** `defaults` uses 1 PBKDF2 iteration, so string passwords must be high-entropy random strings (e.g., `openssl rand -base64 32`).
 - **Bound untrusted ticket length:** `Fe26.2` has no built-in `maxLength`. Reject oversized input strings before calling `unseal()`.
-- **Raw `Uint8Array` keys with `aes-128-ctr`:** Always use a 16-byte encryption buffer (separate from a 32-byte integrity buffer) when using `aes-128-ctr` with raw `Uint8Array` keys. WebCrypto infers AES key size from buffer length, so a 32-byte buffer silently uses AES-256-CTR (incompatible with `@hapi/iron` and `iron-webcrypto` v3).
+- **Raw `Uint8Array` keys with `aes-128-ctr`:** Always use a 16-byte encryption `Uint8Array` (separate from a 32-byte integrity `Uint8Array`) when using `aes-128-ctr` with raw keys. WebCrypto infers AES key size from byte length, so a 32-byte `Uint8Array` silently uses AES-256-CTR (incompatible with `@hapi/iron` and `iron-webcrypto` v3).
 - **Prototype pollution:** `JSON.parse` keeps `__proto__` as an own property. Pass a custom `decode` (such as `@hapi/bourne`) if you deep-merge unsealed values.
 - **Replay and revocation:** Tickets are stateless bearer tokens until expiration. Track revoked ticket hashes or token IDs on the server if you need immediate revocation.
 

@@ -188,7 +188,7 @@ describe('Iron', () => {
     })
     assert.equal(reads, 1)
 
-    // Preserves v2.0.0 behavior for Array subclasses (e.g. postgres.js rows) and match arrays.
+    // Serializes Array subclasses (e.g. postgres.js rows) and match arrays as plain JSON arrays.
     class SubArray extends Array {}
     const subData = { sub: SubArray.from([1, 2]), match: 'abc'.match(/b/) }
     assert.deepEqual(await Iron.unseal(await Iron.seal(subData, password, Iron.defaults), password, Iron.defaults), {

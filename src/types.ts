@@ -1,140 +1,95 @@
-/**
- * Algorithm used for encryption and decryption.
- */
+/** Algorithm used for encryption and decryption. */
 export type EncryptionAlgorithm = 'aes-128-ctr' | 'aes-256-cbc'
 
-/**
- * Algorithm used for integrity verification.
- */
+/** Algorithm used for integrity verification. */
 export type IntegrityAlgorithm = 'sha256'
 
-/**
- * @internal
- */
+/** @internal */
 export type _Algorithm = EncryptionAlgorithm | IntegrityAlgorithm
 
-/**
- * Configuration of each supported algorithm.
- */
+/** Configuration of each supported algorithm. */
 export type Algorithms = Readonly<{
   [Algorithm in EncryptionAlgorithm | IntegrityAlgorithm]: Algorithm extends EncryptionAlgorithm
     ? Readonly<{ keyBits: number; ivBits: number; name: string }>
     : Readonly<{ keyBits: number; ivBits: undefined; name: string }>
 }>
 
-/**
- * seal() method options.
- */
+/** Per-step options for encryption or integrity in `SealOptions`. */
 export type SealOptionsSub<Algorithm extends _Algorithm = _Algorithm> = Readonly<{
-  /**
-   * The length of the salt (random buffer used to ensure that two identical objects will generate a different encrypted result). Defaults to 256.
-   */
+  /** Random PBKDF2 salt length in bits for string passwords (`256` in `defaults`). */
   saltBits: number
 
-  /**
-   * The algorithm used. Defaults to 'aes-256-cbc' for encryption and 'sha256' for integrity.
-   */
+  /** Cipher or MAC algorithm (`'aes-256-cbc'` for encryption and `'sha256'` for integrity in `defaults`). */
   algorithm: Algorithm
 
-  /**
-   * The number of iterations used to derive a key from the password. Defaults to 1.
-   */
+  /** Number of PBKDF2 iterations for string passwords (`1` in `defaults`). */
   iterations: number
 
-  /**
-   * Minimum password size. Defaults to 32.
-   */
+  /** Minimum length (in UTF-16 code units) for string passwords (`32` in `defaults`; `0` if omitted). */
   minPasswordlength: number
 }>
 
-/**
- * Options for customizing the key derivation algorithm used to generate encryption and integrity verification keys as well as the algorithms and salt sizes used.
- */
+/** Options for `seal()` and `unseal()`. */
 export type SealOptions = Readonly<{
-  /**
-   * Encryption step options.
-   */
+  /** Encryption step options. */
   encryption: SealOptionsSub<EncryptionAlgorithm>
 
-  /**
-   * Integrity step options.
-   */
+  /** Integrity step options. */
   integrity: SealOptionsSub<IntegrityAlgorithm>
 
-  /**
-   * Sealed object lifetime in milliseconds where 0 means forever. Defaults to 0.
-   */
+  /** Sealed ticket lifetime in milliseconds where `0` means no expiration (`0` in `defaults`). */
   ttl: number
 
-  /**
-   * Number of seconds of permitted clock skew for incoming expirations. Defaults to 60 seconds.
-   */
+  /** Permitted clock skew in seconds when checking expirations (`60` in `defaults`). */
   timestampSkewSec: number
 
-  /**
-   * Local clock time offset, expressed in number of milliseconds (positive or negative). Defaults to 0.
-   */
+  /** Local clock offset in milliseconds (`0` in `defaults`). */
   localtimeOffsetMsec: number
 
   /**
-   * Custom encoder for serializing data before encryption. Defaults to lossless JSON stringify. \
-   * To revert to v1 behavior, use `JSON.stringify`. \
-   * For complex data types, you can use cbor or msgpack encoders.
+   * Custom encoder for serializing data before encryption. Defaults to lossless JSON stringify.
+   * For permissive serialization, pass `JSON.stringify`. For richer types, use CBOR or MessagePack encoders.
    */
   encode?: (data: unknown) => string
 
   /**
-   * Custom decoder for deserializing data after decryption. Defaults to `JSON.parse`. \
-   * To align with `@hapi/iron`'s behavior, use `Bourne.parse`.
+   * Custom decoder for deserializing data after decryption. Defaults to `JSON.parse`.
+   * To strip `__proto__` like `@hapi/iron`, pass `@hapi/bourne`'s `parse`.
    */
   decode?: (data: string) => unknown
 }>
 
-/**
- * generateKey() method options.
- */
+/** Options for `generateKey()`, `encrypt()`, `decrypt()`, and `hmacWithPassword()`. */
 export type GenerateKeyOptions<Algorithm extends _Algorithm = _Algorithm> = Pick<
   SealOptionsSub<Algorithm>,
   'algorithm' | 'iterations' | 'minPasswordlength'
 > & { saltBits?: number | undefined; salt?: string | undefined; iv?: Uint8Array<ArrayBuffer> | undefined }
 
-/**
- * Generated internal key object.
- */
+/** Derived or imported key and associated parameters. */
 export type Key<Algorithm extends _Algorithm = _Algorithm> = Readonly<{
   key: CryptoKey
   salt: string
   iv: Algorithm extends EncryptionAlgorithm ? Uint8Array<ArrayBuffer> : undefined
 }>
 
-/**
- * Generated HMAC internal results.
- */
+/** Base64url HMAC digest and salt returned by `hmacWithPassword()`. */
 export type HmacResult = Readonly<{ digest: string; salt: string }>
 
-/**
- * @deprecated Use {@link HmacResult} instead.
- */
+/** @deprecated Use {@link HmacResult} instead. */
 export type HMacResult = HmacResult
 
-/**
- * Password secret string or buffer.
- */
+/** Password string or raw key `Uint8Array`. */
 export type Password = Uint8Array | string
 
 export declare namespace password {
-  /**
-   * Secret object with optional id.
-   */
+  /** Single password with an optional key ID for `seal()`. */
   type Secret = Readonly<{ id?: string | undefined; secret: Password }>
 
-  /**
-   * Secret object with optional id and specified password for each encryption and integrity.
-   */
+  /** Separate encryption and integrity passwords with an optional key ID for `seal()`. */
   type Specific = Readonly<{ id?: string | undefined; encryption: Password; integrity: Password }>
 
   /**
-   * Key-value pairs hash of password id to value.
+   * Map of key IDs to passwords for `unseal()` (`default` handles tickets without an ID).
    *
    * Warning: `unseal()` treats any plain object as a `{ [id]: password }` map. Never pass a
    * `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal()`.
