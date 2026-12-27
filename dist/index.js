@@ -358,7 +358,7 @@ const seal = async (_crypto, object, password, options) => {
 	if (!isObject(options)) throw new Error("Bad options");
 	const now = getNow(options.localtimeOffsetMsec);
 	const ttl = (_options$ttl = options.ttl) !== null && _options$ttl !== void 0 ? _options$ttl : 0;
-	if (!Number.isFinite(ttl) || Math.abs(ttl) > Number.MAX_SAFE_INTEGER) throw new Error("Bad options: ttl");
+	if (!Number.isFinite(ttl) || Math.abs(ttl) >= 1e21) throw new Error("Bad options: ttl");
 	const objectString = JSON.stringify(object);
 	const { id, encryption, integrity } = normalizePassword(password, true);
 	try {

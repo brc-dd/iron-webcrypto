@@ -108,6 +108,12 @@ export function registerTests(Iron, webCrypto, harness) {
       delete options2.localtimeOffsetMsec
       const unsealed = await Iron.unseal(webCrypto, sealed, { default: password }, options2)
       assert.deepEqual(unsealed, obj)
+
+      const nullOffset = { ...Iron.defaults, ttl: 200, localtimeOffsetMsec: null }
+      // @ts-expect-error testing null localtimeOffsetMsec
+      const sealedNull = await Iron.seal(webCrypto, obj, password, nullOffset)
+      // @ts-expect-error testing null localtimeOffsetMsec
+      assert.deepEqual(await Iron.unseal(webCrypto, sealedNull, password, nullOffset), obj)
     })
 
     it('turns object into a ticket then parses the ticket successfully (password buffer)', async () => {
@@ -446,6 +452,13 @@ export function registerTests(Iron, webCrypto, harness) {
       it('returns an error when options are invalid', async () => {
         // @ts-expect-error testing null options
         await checkRejects(Iron.seal(webCrypto, 'data', password, null), 'Bad options')
+        await checkRejects(
+          // @ts-expect-error testing missing encryption options
+          Iron.seal(webCrypto, 'data', password, { ...Iron.defaults, encryption: null }),
+          'Bad options',
+        )
+        // @ts-expect-error testing missing integrity options
+        await checkRejects(Iron.seal(webCrypto, 'data', password, { ...Iron.defaults, integrity: null }), 'Bad options')
         const options = Iron.clone(Iron.defaults)
         // @ts-expect-error testing empty integrity options
         options.integrity = {}
@@ -454,14 +467,15 @@ export function registerTests(Iron, webCrypto, harness) {
           Iron.seal(webCrypto, 'data', password, { ...Iron.defaults, ttl: Number.NaN }),
           'Bad options: ttl',
         )
+        await checkRejects(Iron.seal(webCrypto, 'data', password, { ...Iron.defaults, ttl: 1e21 }), 'Bad options: ttl')
         await checkRejects(
           Iron.seal(webCrypto, 'data', password, { ...Iron.defaults, ttl: Number.MAX_VALUE }),
           'Bad options: ttl',
         )
       })
 
-      it('accepts fractional, negative, and missing ttl values', async () => {
-        for (const ttl of [16.1 * 1000, 60_000.5, -1000]) {
+      it('accepts fractional, negative, very large, and missing ttl values', async () => {
+        for (const ttl of [16.1 * 1000, 60_000.5, -1000, Number.MAX_SAFE_INTEGER * 1000]) {
           const options = { ...Iron.defaults, ttl }
           const before = Date.now()
           const sealed = await Iron.seal(webCrypto, obj, password, options)
@@ -630,6 +644,22 @@ export function registerTests(Iron, webCrypto, harness) {
         await checkRejects(
           Iron.unseal(webCrypto, inheritedTicket, inherited, Iron.defaults),
           'Cannot find password: k1',
+        )
+      })
+
+      it('returns an error when options are invalid', async () => {
+        const sealed = await Iron.seal(webCrypto, obj, password, Iron.defaults)
+        // @ts-expect-error testing null options
+        await checkRejects(Iron.unseal(webCrypto, sealed, password, null), 'Bad options')
+        await checkRejects(
+          // @ts-expect-error testing missing encryption options
+          Iron.unseal(webCrypto, sealed, password, { ...Iron.defaults, encryption: null }),
+          'Bad options',
+        )
+        await checkRejects(
+          // @ts-expect-error testing missing integrity options
+          Iron.unseal(webCrypto, sealed, password, { ...Iron.defaults, integrity: null }),
+          'Bad options',
         )
       })
 
