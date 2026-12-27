@@ -45,7 +45,7 @@ npx jsr add @brc-dd/iron
 When installed from JSR, import from `@brc-dd/iron` and `@brc-dd/iron/legacy`.
 
 - **Runtimes:** Tested on Node.js 22, 24, 26, and 27, Deno, and Bun.
-- **TypeScript:** Requires TypeScript 5.7+. If you use `@types/node` 22 (which omits the global `CryptoKey` type), add `"dom"` to your `tsconfig.json` `lib` array.
+- **TypeScript:** Requires TypeScript 5.7+. If you use `@types/node` 24 or older (which omits the global `CryptoKey` type), add `"dom"` to your `tsconfig.json` `lib` array.
 - **Server-side only:** Keep secrets on the server. Any secret shipped to a browser can be extracted and used to forge tickets.
 
 ## Usage

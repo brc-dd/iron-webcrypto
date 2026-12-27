@@ -237,12 +237,6 @@ describe('legacy seal', () => {
     ],
     ['negative ttl', RangeError, 'Bad options: ttl', () => seal(SAMPLE_VALUE, PASSWORD, makeOptions({ ttl: -1 }))],
     [
-      'sub-millisecond ttl flooring to epoch 0',
-      RangeError,
-      'Bad options: ttl',
-      () => seal(SAMPLE_VALUE, PASSWORD, makeOptions({ ttl: 0.5, localtimeOffsetMsec: -Date.now() })),
-    ],
-    [
       'overflowing ttl',
       RangeError,
       'Bad options: ttl',
@@ -356,6 +350,17 @@ describe('legacy seal', () => {
       },
     })
     assert.equal((await assertIronError(seal(SAMPLE_VALUE, PASSWORD, options), 'ENCODE')).cause, thrown)
+  })
+
+  it('rejects a sub-millisecond ttl that floors to epoch 0', async () => {
+    let start: number
+    let result: Promise<string>
+    do {
+      start = Date.now()
+      result = seal(SAMPLE_VALUE, PASSWORD, makeOptions({ ttl: 0.5, localtimeOffsetMsec: -start }))
+      result.catch(() => {})
+    } while (Date.now() !== start)
+    await assertArgError(result, [RangeError, 'Bad options: ttl'])
   })
 })
 
