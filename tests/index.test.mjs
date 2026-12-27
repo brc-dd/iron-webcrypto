@@ -1,6 +1,6 @@
 // @ts-check
 import assert from 'node:assert/strict'
-import { createHmac } from 'node:crypto'
+import { createCipheriv, createHmac } from 'node:crypto'
 import { describe, it } from 'node:test'
 
 import * as Iron from 'iron-webcrypto'
@@ -43,6 +43,14 @@ describe('Iron', () => {
     assert.deepEqual(unsealed, obj)
   })
 
+  it('seals and unseals object with fractional, negative, or missing ttl', async () => {
+    for (const ttl of [16.1 * 1000, 1000.5, -1000, undefined]) {
+      // @ts-expect-error testing missing ttl
+      const sealed = await Iron.seal(obj, password, { ...Iron.defaults, ttl })
+      assert.deepEqual(await Iron.unseal(sealed, password, Iron.defaults), obj)
+    }
+  })
+
   it('seals and unseals object without time offset', async () => {
     const options = Iron.clone(Iron.defaults)
     options.ttl = 200
@@ -54,6 +62,32 @@ describe('Iron', () => {
     delete options2.localtimeOffsetMsec
     const unsealed = await Iron.unseal(sealed, { default: password }, options2)
     assert.deepEqual(unsealed, obj)
+  })
+
+  it('treats null options as unset', async () => {
+    const options = { ...Iron.defaults, localtimeOffsetMsec: null, encode: null, decode: null }
+    // @ts-expect-error testing null options
+    const sealed = await Iron.seal(obj, password, options)
+    // @ts-expect-error testing null options
+    assert.deepEqual(await Iron.unseal(sealed, password, options), obj)
+    // @ts-expect-error testing null iv
+    const { key } = await Iron.encrypt(password, { ...Iron.defaults.encryption, iv: null }, 'data')
+    assert.equal(key.iv.length, 16)
+  })
+
+  it('snapshots options before await', async () => {
+    const options = Iron.clone(Iron.defaults)
+    const mutate = () => {
+      options.encryption.algorithm = 'aes-128-ctr'
+      options.encryption.iterations = 2
+    }
+    const sealPromise = Iron.seal(obj, password, options)
+    mutate()
+    const sealed = await sealPromise
+    Object.assign(options, Iron.clone(Iron.defaults))
+    const unsealPromise = Iron.unseal(sealed, password, options)
+    mutate()
+    assert.deepEqual(await unsealPromise, obj)
   })
 
   it('turns object into a ticket then parses the ticket successfully (password buffer)', async () => {
@@ -110,11 +144,6 @@ describe('Iron', () => {
   })
 
   it('enforces lossless JSON serialization', async () => {
-    class SubArray extends Array {}
-    const sub = new SubArray()
-    sub.push(1, 2)
-    const withExtra = Object.assign([1, 2], { extra: 3 })
-    const withToJson = Object.assign([1, 2], { toJSON: () => 'x' })
     const sparse = [1, , 3]
     const withSymbol = { [Symbol('k')]: 1 }
     const withNonEnum = Object.defineProperty({}, 'a', { value: 1, enumerable: false })
@@ -129,9 +158,6 @@ describe('Iron', () => {
       new Map(),
       new Set(),
       /re/,
-      sub,
-      withExtra,
-      withToJson,
       sparse,
       withSymbol,
       withNonEnum,
@@ -149,6 +175,25 @@ describe('Iron', () => {
       b: { x: 1 },
       c: { k: 'v' },
       e: 0,
+    })
+
+    let reads = 0
+    const tracked = {
+      get a() {
+        return ++reads
+      },
+    }
+    assert.deepEqual(await Iron.unseal(await Iron.seal(tracked, password, Iron.defaults), password, Iron.defaults), {
+      a: 1,
+    })
+    assert.equal(reads, 1)
+
+    // Preserves v2.0.0 behavior for Array subclasses (e.g. postgres.js rows) and match arrays.
+    class SubArray extends Array {}
+    const subData = { sub: SubArray.from([1, 2]), match: 'abc'.match(/b/) }
+    assert.deepEqual(await Iron.unseal(await Iron.seal(subData, password, Iron.defaults), password, Iron.defaults), {
+      sub: [1, 2],
+      match: ['b'],
     })
   })
 
@@ -169,11 +214,66 @@ describe('Iron', () => {
     assert.deepEqual(await Iron.unseal(sealed2, { '2': strKey }, Iron.defaults), obj)
   })
 
+  it('handles raw integrity key buffers longer than 32 bytes', async () => {
+    const key = { encryption: Iron.randomBits(256), integrity: Iron.randomBits(512) }
+    const sealed = await Iron.seal(obj, key, Iron.defaults)
+    assert.deepEqual(await Iron.unseal(sealed, { default: key }, Iron.defaults), obj)
+
+    const digest = createHmac('sha256', key.integrity).update('data').digest('base64url')
+    assert.equal((await Iron.hmacWithPassword(key.integrity, Iron.defaults.integrity, 'data')).digest, digest)
+  })
+
   it('handles a common password buffer (password object)', async () => {
     const key = { id: '1', secret: Iron.randomBits(256) }
     const sealed = await Iron.seal(obj, key, Iron.defaults)
     const unsealed = await Iron.unseal(sealed, { '1': key }, Iron.defaults)
     assert.deepEqual(unsealed, obj)
+  })
+
+  it('uses defaults for missing timestampSkewSec and minPasswordlength', async () => {
+    const options = Iron.clone(Iron.defaults)
+    // @ts-expect-error testing missing timestampSkewSec
+    delete options.timestampSkewSec
+    // @ts-expect-error testing missing minPasswordlength
+    delete options.encryption.minPasswordlength
+    // @ts-expect-error testing missing minPasswordlength
+    delete options.integrity.minPasswordlength
+    assert.deepEqual(await Iron.unseal(await Iron.seal(obj, 'short', options), 'short', options), obj)
+
+    const expired = await Iron.seal(obj, password, { ...Iron.defaults, ttl: 1, localtimeOffsetMsec: -120_000 })
+    await assertRejects(Iron.unseal(expired, password, options), 'Expired seal')
+  })
+
+  it('writes id, salt length, fresh salts/iv, and expiration into tickets', async () => {
+    const options = Iron.clone(Iron.defaults)
+    options.encryption.saltBits = 12
+    options.integrity.saltBits = 128
+    options.ttl = 5000
+    options.localtimeOffsetMsec = 86_400_000
+    const before = Date.now()
+    const first = (await Iron.seal(obj, { id: 'k1', secret: password }, options)).split('*')
+    const after = Date.now()
+    assert.equal(first[1], 'k1')
+    assert.equal(first[2]?.length, 4)
+    assert.equal(first[6]?.length, 32)
+    const issuedAt = Number(first[5]) - 86_405_000
+    assert.ok(issuedAt >= before && issuedAt <= after)
+
+    const second = (await Iron.seal(obj, { id: 'k1', secret: password }, options)).split('*')
+    for (const i of [2, 3, 6]) assert.notEqual(first[i], second[i])
+  })
+
+  it('uses custom encode and decode functions', async () => {
+    const encode = (/** @type {unknown} */ data) => `v1:${JSON.stringify(data)}`
+    const decode = (/** @type {string} */ text) => ({ text })
+    const sealed = await Iron.seal(new Date(0), password, { ...Iron.defaults, encode })
+    assert.deepEqual(await Iron.unseal(sealed, password, { ...Iron.defaults, decode }), {
+      text: 'v1:"1970-01-01T00:00:00.000Z"',
+    })
+    // @ts-expect-error testing non-function encode
+    await assertRejects(Iron.seal(obj, password, { ...Iron.defaults, encode: 'json' }), 'Bad options: encode')
+    // @ts-expect-error testing non-function decode
+    await assertRejects(Iron.unseal(sealed, password, { ...Iron.defaults, decode: 'json' }), 'Bad options: decode')
   })
 
   it('fails to parse a sealed object when password not found', async () => {
@@ -202,6 +302,10 @@ describe('Iron', () => {
     it('returns an error when password is too short', async () => {
       await assertRejects(
         Iron.generateKey('password', Iron.defaults.encryption),
+        'Password string too short (min 32 characters required)',
+      )
+      await assertRejects(
+        Iron.generateKey('x'.repeat(31), Iron.defaults.encryption),
         'Password string too short (min 32 characters required)',
       )
     })
@@ -256,9 +360,25 @@ describe('Iron', () => {
       // @ts-expect-error testing integrity options passed to encrypt
       await assertRejects(Iron.encrypt(password, Iron.defaults.integrity, 'data'), 'Unknown algorithm: sha256')
     })
+    it('increments the full 128-bit aes-128-ctr counter block', async () => {
+      const key = new Uint8Array(16).fill(7)
+      const iv = new Uint8Array(16).fill(0xff, 8)
+      const data = new Uint8Array(48).fill(1)
+      const cipher = createCipheriv('aes-128-ctr', key, iv)
+      const expected = Buffer.concat([cipher.update(data), cipher.final()]).toString('hex')
+      const options = { ...Iron.defaults.encryption, algorithm: /** @type {const} */ ('aes-128-ctr'), iv }
+      const { encrypted } = await Iron.encrypt(key, options, data)
+      assert.equal(Buffer.from(encrypted).toString('hex'), expected)
+    })
   })
 
   describe('decrypt()', () => {
+    it('replaces invalid UTF-8 bytes with U+FFFD', async () => {
+      const { encrypted, key } = await Iron.encrypt(password, Iron.defaults.encryption, new Uint8Array([0xff, 0x41]))
+      const options = { ...Iron.defaults.encryption, salt: key.salt, iv: key.iv }
+      assert.equal(await Iron.decrypt(password, options, encrypted), '\ufffdA')
+    })
+
     it('returns an error when password is missing or algorithm is not a cipher', async () => {
       // @ts-expect-error testing missing password and options
       await assertRejects(Iron.decrypt(null, null, 'data'), 'Empty password')
@@ -302,7 +422,7 @@ describe('Iron', () => {
       await assertRejects(Iron.seal('data', password, options), 'Unknown algorithm: undefined')
 
       await assertRejects(Iron.seal('data', password, { ...Iron.defaults, ttl: Number.NaN }), 'Bad options: ttl')
-      await assertRejects(Iron.seal('data', password, { ...Iron.defaults, ttl: -1 }), 'Bad options: ttl')
+      await assertRejects(Iron.seal('data', password, { ...Iron.defaults, ttl: Number.MAX_VALUE }), 'Bad options: ttl')
       await assertRejects(
         Iron.seal('data', password, { ...Iron.defaults, localtimeOffsetMsec: Infinity }),
         'Bad options: localtimeOffsetMsec',
@@ -332,6 +452,49 @@ describe('Iron', () => {
       const rawTicket =
         'Fe26.2***1ZUiwehX6BUsEuWnFmBeow*5vzHbvrlwmeuaGLM8O-AyAaXDAHN5EPeR2nLcfZ5-gFFv7WfbjXrl-xoh0lsZ9OX***L1s_wTv3d6kL8cMOd2W3aQWJenc_cBtO_5Hq1xqdNKE'
       assert.deepEqual(await Iron.unseal(rawTicket, rawKey, Iron.defaults), obj)
+    })
+
+    it('unseals tickets sealed by iron-webcrypto 2.0.0', async () => {
+      const idTtlTicket =
+        'Fe26.2*k1*6b999b33c7b55d9fe3d28b9ef37005ff26010c6e07517887f8282cd714bf301c*vzloxTN88oW85vxik9eQ0g*SwySX92hM4pgLpsvHoHjXmMXaKkwUEpFtC6DSExf-ztNIA34oypaakfRlVl01po4*4102444800000*efd26f5dbaf2e90800d5f0fd983c10319b09d7d6c99b5bfbb20e0f8f656774eb*cdrFG8fzZ-nto9wR8HJDTYyeCr57ZLZz7rW0W8r8qI0'
+      assert.deepEqual(await Iron.unseal(idTtlTicket, { k1: password }, Iron.defaults), obj)
+
+      const splitTicket =
+        'Fe26.2*k2*a0a9f0a2e36efe865efc14cf63efbe4826677938846daa00c216a8f3b38b8362*DZef1A-EGzFjDDVygtuMRA*-T7JTFJuv12cSMvZHduADz1mnAuBP8tHn9jmdqGm9h6goeSOwJhQntEFQvn4iNsm**3757be09b3b341a003e4f6201fdee2f8b15ee20b9b34f8f8484ceb662012a8a0*ompYpG-bZIItCwededyezpaeB43Bx9G6ZjV5XZoUfUM'
+      const split = { encryption: password, integrity: password + '_integrity' }
+      assert.deepEqual(await Iron.unseal(splitTicket, { k2: split }, Iron.defaults), obj)
+
+      const iterationsTicket =
+        'Fe26.2**fc2ea16628a917eca727ca0a12e731954f21ffa8c8176259c8fc7cda6d1ee436*CHekCWj3okV4jiltAdgeFg*mxIpD5uyl1S9y1QgATvRlE3QG6wpTQO9gSA2m6ON9pwsd4KvblMFSR13vv9j26De**14940b0a72878a9400dc40e1abcd270b3f43ae1974d6621514af428bbb515c13*UlQmVOCPDH_c2H1QU9pZY88kk4dM9uR0V1xmhqWbBFM'
+      const iterations = Iron.clone(Iron.defaults)
+      iterations.encryption.iterations = 3
+      iterations.integrity.iterations = 2
+      assert.deepEqual(await Iron.unseal(iterationsTicket, password, iterations), obj)
+
+      const ctrTicket =
+        'Fe26.2**3de230ac2a25388ee7b31ff70e70a6ce49f94613fbb24ac3261466e4d999dd18*VEykPuKp8pHULQ-mVvgFJw*21Xvl_QdUfiVktORNolygXbSBXf_PBxDErF-0n5zOXZmB7rhZqnb**5b0f2add4f8e0cfd69555778fe7851ef61192f40e94c36e39cb1aa15b310adc2*etQbDIQaVmI2tpiCjn4vx53B_2dh0vf_CMaq7nyfyzw'
+      const ctr = Iron.clone(Iron.defaults)
+      ctr.encryption.algorithm = 'aes-128-ctr'
+      assert.deepEqual(await Iron.unseal(ctrTicket, password, ctr), obj)
+
+      const rawTicket =
+        'Fe26.2***tyg187qlzQUyDS2GFheBFg*4fTMkynGmlNCuDrcWEHwS60uu-tjeBxhXgnyT4Y1A8ouaGGtnglPZq4K3NKVFsEB***ge1AoRN0gZYw_iemOIetYbUuIE6WvuHgZC0FZAkF54w'
+      const raw = {
+        encryption: Uint8Array.from({ length: 32 }, (_, i) => i),
+        integrity: Uint8Array.from({ length: 32 }, (_, i) => i + 32),
+      }
+      assert.deepEqual(await Iron.unseal(rawTicket, { default: raw }, Iron.defaults), obj)
+    })
+
+    it('returns an error when any ticket component is modified', async () => {
+      const parts = (await Iron.seal(obj, password, Iron.defaults)).split('*')
+      const flip = (/** @type {string} */ text) => (text[5] === 'a' ? 'b' : 'a')
+      for (const i of [1, 2, 3, 4, 5, 6, 7]) {
+        const part = parts[i]
+        assert.ok(part !== undefined)
+        const changed = i === 1 ? 'k1' : i === 5 ? '4102444800000' : part.slice(0, 5) + flip(part) + part.slice(6)
+        await assertRejects(Iron.unseal(parts.with(i, changed).join('*'), password, Iron.defaults), 'Bad hmac value')
+      }
     })
 
     it('returns an error when number of sealed components is wrong or input is not a string', async () => {
@@ -472,6 +635,22 @@ describe('Iron', () => {
         Iron.unseal(ticket, password, { ...Iron.defaults, timestampSkewSec: Number.NaN }),
         'Bad options: timestampSkewSec',
       )
+    })
+
+    it('accepts a ticket until timestampSkewSec after its expiration', async () => {
+      const sealed = await Iron.seal(obj, password, { ...Iron.defaults, ttl: 1000 })
+      const late = (/** @type {number} */ ms) => ({ ...Iron.defaults, timestampSkewSec: 90, localtimeOffsetMsec: ms })
+      assert.deepEqual(await Iron.unseal(sealed, password, late(70_000)), obj)
+      await assertRejects(Iron.unseal(sealed, password, late(91_000)), 'Expired seal')
+
+      // Large offset absorbs Date.now() so the clock equals expiration exactly.
+      const now = 2 ** 100
+      const { encrypted, key } = await Iron.encrypt(password, Iron.defaults.encryption, '1')
+      const iv = Buffer.from(key.iv).toString('base64url')
+      const macBaseString = `${Iron.macPrefix}**${key.salt}*${iv}*${Buffer.from(encrypted).toString('base64url')}*${BigInt(now)}`
+      const mac = await Iron.hmacWithPassword(password, Iron.defaults.integrity, macBaseString)
+      const options = { ...Iron.defaults, timestampSkewSec: 0, localtimeOffsetMsec: now }
+      await assertRejects(Iron.unseal(`${macBaseString}*${mac.salt}*${mac.digest}`, password, options), 'Expired seal')
     })
 
     it('returns an error when expiration is invalid', async () => {
