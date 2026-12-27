@@ -48,11 +48,11 @@ export const clone = (options: SealOptions): SealOptions => ({
 export const algorithms: {
   readonly 'aes-128-ctr': { readonly keyBits: 128; readonly ivBits: 128; readonly name: 'AES-CTR' }
   readonly 'aes-256-cbc': { readonly keyBits: 256; readonly ivBits: 128; readonly name: 'AES-CBC' }
-  readonly sha256: { readonly keyBits: 256; readonly name: 'SHA-256' }
+  readonly 'sha256': { readonly keyBits: 256; readonly name: 'SHA-256' }
 } = /* @__PURE__ */ Object.freeze({
   'aes-128-ctr': /* @__PURE__ */ Object.freeze({ keyBits: 128, ivBits: 128, name: 'AES-CTR' }),
   'aes-256-cbc': /* @__PURE__ */ Object.freeze({ keyBits: 256, ivBits: 128, name: 'AES-CBC' }),
-  sha256: /* @__PURE__ */ Object.freeze({ keyBits: 256, name: 'SHA-256' }),
+  'sha256': /* @__PURE__ */ Object.freeze({ keyBits: 256, name: 'SHA-256' }),
 })
 
 /** MAC normalization format version. */

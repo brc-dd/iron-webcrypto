@@ -150,7 +150,7 @@ export declare const algorithms: {
     readonly ivBits: 128;
     readonly name: 'AES-CBC';
   };
-  readonly sha256: {
+  readonly 'sha256': {
     readonly keyBits: 256;
     readonly name: 'SHA-256';
   };

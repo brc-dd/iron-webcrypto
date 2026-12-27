@@ -149,7 +149,7 @@ const algorithms = /* @__PURE__ */ Object.freeze({
 		ivBits: 128,
 		name: "AES-CBC"
 	}),
-	sha256: /* @__PURE__ */ Object.freeze({
+	"sha256": /* @__PURE__ */ Object.freeze({
 		keyBits: 256,
 		name: "SHA-256"
 	})
