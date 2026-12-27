@@ -12,6 +12,8 @@ export const bufferToString = (value: Uint8Array): string => {
 
 /**
  * Decodes an unpadded (or validly `=`-padded) base64url string into a `Uint8Array`.
+ * Accepts optional `=` padding and ignores unused trailing bits; do not use the encoded text as a canonical cache or
+ * revocation key.
  *
  * @see https://www.rfc-editor.org/rfc/rfc4648#section-5
  */

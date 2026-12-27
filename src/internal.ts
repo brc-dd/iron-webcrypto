@@ -23,22 +23,43 @@ export function encodeUtf8(text: string): Bytes {
   return utf8Encoder.encode(text)
 }
 
-/** Decodes UTF-8 bytes, replacing invalid sequences with U+FFFD. */
+/** Decodes UTF-8 bytes without stripping a leading BOM, replacing invalid sequences with U+FFFD. */
 export function decodeUtf8(bytes: Uint8Array | ArrayBuffer): string {
-  if (!utf8Decoder) utf8Decoder = new TextDecoder()
+  if (!utf8Decoder) utf8Decoder = new TextDecoder('utf-8', { ignoreBOM: true })
   return utf8Decoder.decode(bytes)
 }
 
-/** Decodes UTF-8 bytes strictly, throwing `TypeError` on invalid sequences where `fatal` is supported. */
+/** Decodes UTF-8 bytes strictly without stripping a leading BOM, throwing `TypeError` on invalid sequences where `fatal` is supported. */
 export function decodeUtf8Fatal(bytes: Uint8Array | ArrayBuffer): string {
   if (!utf8FatalDecoder) {
     try {
-      utf8FatalDecoder = new TextDecoder('utf-8', { fatal: true })
+      utf8FatalDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
     } catch {
-      utf8FatalDecoder = new TextDecoder()
+      utf8FatalDecoder = new TextDecoder('utf-8', { ignoreBOM: true })
     }
   }
   return utf8FatalDecoder.decode(bytes)
+}
+
+/** Returns `true` when `value` contains no unpaired UTF-16 surrogates. */
+export function isWellFormedString(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code >= 0xd800 && code <= 0xdfff) {
+      if (code > 0xdbff || i + 1 >= value.length) return false
+      const next = value.charCodeAt(++i)
+      if (next < 0xdc00 || next > 0xdfff) return false
+    }
+  }
+  return true
+}
+
+/** Compares two byte arrays in constant time (after verifying equal lengths). */
+export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!
+  return diff === 0
 }
 
 /** Encodes bytes as lowercase hexadecimal. */
