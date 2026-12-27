@@ -121,7 +121,6 @@ const RAW_SECRET_ALGORITHMS = /* @__PURE__ */ new Set([
   'Argon2id',
 ])
 
-/** Resolves an algorithm name into its cryptographic {@link Suite}. */
 export function resolveSuite(algorithm: Algorithm): Suite {
   if (typeof algorithm === 'string') {
     if (Object.hasOwn(AEADS, algorithm)) return createAeadSuite(algorithm, AEADS[algorithm as Aead])
@@ -150,15 +149,13 @@ export async function probeSuite(suite: Suite): Promise<void> {
   }
 }
 
-/** Imports non-extractable raw key material with a single usage. */
 export function importRawKey(algorithm: string | { name: string }, bytes: Bytes, usage: KeyUsage): Promise<CryptoKey> {
   const name = typeof algorithm === 'string' ? algorithm : algorithm.name
-  // Modern WebCrypto uses `'raw-secret'` for Argon2/KMAC/OCB/ChaCha20; lib.dom.d.ts still types only `'raw'`.
+  // lib.dom.d.ts still types only `'raw'`.
   const format = (RAW_SECRET_ALGORITHMS.has(name) ? 'raw-secret' : 'raw') as 'raw'
   return crypto.subtle.importKey(format, bytes, algorithm, false, [usage])
 }
 
-/** Builds WebCrypto cipher parameters for AES-CTR, AES-CBC, or an AEAD (128-bit tag). */
 export function cipherParams(
   name: string,
   iv: Bytes,

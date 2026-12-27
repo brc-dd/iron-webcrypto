@@ -237,6 +237,12 @@ describe('legacy seal', () => {
     ],
     ['negative ttl', RangeError, 'Bad options: ttl', () => seal(SAMPLE_VALUE, PASSWORD, makeOptions({ ttl: -1 }))],
     [
+      'sub-millisecond ttl flooring to epoch 0',
+      RangeError,
+      'Bad options: ttl',
+      () => seal(SAMPLE_VALUE, PASSWORD, makeOptions({ ttl: 0.5, localtimeOffsetMsec: -Date.now() })),
+    ],
+    [
       'overflowing ttl',
       RangeError,
       'Bad options: ttl',
