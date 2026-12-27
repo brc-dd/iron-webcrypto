@@ -2,7 +2,7 @@
 
 [![version](https://npmx.dev/api/registry/badge/version/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![license](https://npmx.dev/api/registry/badge/license/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![install size](https://npmx.dev/api/registry/badge/size/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![monthly downloads](https://npmx.dev/api/registry/badge/downloads-month/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto)
 
-WebCrypto-based replacement for `@hapi/iron` (`Fe26.2`), written using standard Web Crypto and `Uint8Array` APIs with zero runtime dependencies and dual ESM/CJS support.
+WebCrypto-based replacement for `@hapi/iron` (`Fe26.2`), written using standard WebCrypto and `Uint8Array` APIs with zero runtime dependencies and dual ESM/CJS support.
 
 > **Maintenance branch (`v1`):** For new projects, prefer `iron-webcrypto` v3 on the `main` branch (`Fe26.3` with AEAD, HKDF, `aad`, and `iron-webcrypto/legacy` for `Fe26.2` migration). This branch receives non-breaking security and bug fixes for existing v1 users (including Node.js 14+ via `@peculiar/webcrypto` v1, Deno v1 HTTPS imports, and older TypeScript versions). Note that `deno.land/x/iron` is read-only; install updates from npm, JSR, or GitHub raw URLs.
 
@@ -39,11 +39,9 @@ import * as Iron from 'https://raw.githubusercontent.com/brc-dd/iron-webcrypto/v
 
 </details>
 
-Keep secrets on the server. Any secret shipped to a browser can be extracted and used to forge tickets.
-
 ## Usage
 
-Refer to [`@hapi/iron`'s docs](https://hapi.dev/module/iron/) and [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/1.2.1). The main difference in v1 is passing a Web Crypto implementation as the first argument to every function:
+Refer to [`@hapi/iron`'s docs](https://hapi.dev/module/iron/) and [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/1.2.1). The main difference in v1 is passing a WebCrypto implementation as the first argument to every function:
 
 ```ts
 import * as Iron from 'iron-webcrypto'
@@ -53,15 +51,16 @@ const sealed = await Iron.seal(crypto, { userId: 123 }, password, Iron.defaults)
 const unsealed = await Iron.unseal(crypto, sealed, password, Iron.defaults)
 ```
 
-Pass `globalThis.crypto` in Node.js 19+, Deno, Bun, and edge runtimes, `require('node:crypto').webcrypto` in Node.js 15–18, [`@peculiar/webcrypto`](https://github.com/PeculiarVentures/webcrypto) v1 on Node.js 14, or [`uncrypto`](https://github.com/unjs/uncrypto).
+Pass `globalThis.crypto` in Node.js 19+, Deno, Bun, and edge runtimes, `require('crypto').webcrypto` in Node.js 15–18, [`@peculiar/webcrypto`](https://github.com/PeculiarVentures/webcrypto) v1 on Node.js 14, or [`uncrypto`](https://github.com/unjs/uncrypto).
 
-> **Important:** `unseal()` treats every plain object as a `{ [id]: password }` map (`default` handles tickets without an ID). Never pass a `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal()`—wrap it in a map such as `{ [key.id]: key }`.
+> **Important:** `unseal()` treats every plain object as a `{ [id]: password }` map (`default` handles tickets without an ID). Never pass a `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal()` — wrap it in a map such as `{ [key.id]: key }`.
 
 ## Security Considerations
 
-- **High-entropy secrets:** `defaults` uses 1 PBKDF2 iteration, so string passwords must be high-entropy random strings (e.g., `openssl rand -base64 24`).
+- **Server-side only:** Keep secrets on the server. Any secret shipped to a browser can be extracted and used to forge tickets.
+- **High-entropy secrets:** `defaults` uses 1 PBKDF2 iteration, so string passwords must be high-entropy random strings (e.g., `openssl rand -base64 32`).
 - **Bound untrusted ticket length:** `Fe26.2` has no built-in `maxLength`. Reject oversized input strings before calling `unseal()`.
-- **Raw `Uint8Array` keys with `aes-128-ctr`:** Always use a 16-byte encryption buffer (separate from a 32-byte integrity buffer) when using `aes-128-ctr` with raw `Uint8Array` keys. WebCrypto infers AES key size from buffer length, so a 32-byte buffer silently uses AES-256-CTR (incompatible with `@hapi/iron` and `iron-webcrypto` v3).
+- **Raw `Uint8Array` keys with `aes-128-ctr`:** Always use a 16-byte encryption `Uint8Array` (separate from a 32-byte integrity `Uint8Array`) when using `aes-128-ctr` with raw keys. WebCrypto infers AES key size from byte length, so a 32-byte `Uint8Array` silently uses AES-256-CTR (incompatible with `@hapi/iron` and `iron-webcrypto` v3).
 - **Prototype pollution:** `JSON.parse` keeps `__proto__` as an own property. Validate or strip `__proto__` before deep-merging unsealed values.
 - **Replay and revocation:** Tickets are stateless bearer tokens until expiration. Track revoked ticket hashes or token IDs on the server if you need immediate revocation.
 

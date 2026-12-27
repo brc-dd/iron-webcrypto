@@ -1,81 +1,49 @@
-/**
- * Algorithm used for encryption and decryption.
- */
+/** Algorithm used for encryption and decryption. */
 export type EncryptionAlgorithm = 'aes-128-ctr' | 'aes-256-cbc'
 
-/**
- * Algorithm used for integrity verification.
- */
+/** Algorithm used for integrity verification. */
 export type IntegrityAlgorithm = 'sha256'
 
-/**
- * @internal
- */
+/** @internal */
 export type _Algorithm = EncryptionAlgorithm | IntegrityAlgorithm
 
-/**
- * seal() method options.
- */
+/** Per-step options for encryption or integrity in `SealOptions`. */
 export interface SealOptionsSub<Algorithm extends _Algorithm = _Algorithm> {
-  /**
-   * The length of the salt (random buffer used to ensure that two identical objects will generate a different encrypted result). Defaults to 256.
-   */
+  /** Random PBKDF2 salt length in bits for string passwords (`256` in `defaults`). */
   saltBits: number
 
-  /**
-   * The algorithm used. Defaults to 'aes-256-cbc' for encryption and 'sha256' for integrity.
-   */
+  /** Cipher or MAC algorithm (`'aes-256-cbc'` for encryption and `'sha256'` for integrity in `defaults`). */
   algorithm: Algorithm
 
-  /**
-   * The number of iterations used to derive a key from the password. Defaults to 1.
-   */
+  /** Number of PBKDF2 iterations for string passwords (`1` in `defaults`). */
   iterations: number
 
-  /**
-   * Minimum password size. Defaults to 32.
-   */
+  /** Minimum length (in UTF-16 code units) for string passwords (`32` in `defaults`; `0` if omitted). */
   minPasswordlength: number
 }
 
-/**
- * Options for customizing the key derivation algorithm used to generate encryption and integrity verification keys as well as the algorithms and salt sizes used.
- */
+/** Options for `seal()` and `unseal()`. */
 export interface SealOptions {
-  /**
-   * Encryption step options.
-   */
+  /** Encryption step options. */
   encryption: SealOptionsSub<EncryptionAlgorithm>
 
-  /**
-   * Integrity step options.
-   */
+  /** Integrity step options. */
   integrity: SealOptionsSub<IntegrityAlgorithm>
 
-  /**
-   * Sealed object lifetime in milliseconds where 0 means forever. Defaults to 0.
-   */
+  /** Sealed ticket lifetime in milliseconds where `0` means no expiration (`0` in `defaults`). */
   ttl: number
 
-  /**
-   * Number of seconds of permitted clock skew for incoming expirations. Defaults to 60 seconds.
-   */
+  /** Permitted clock skew in seconds when checking expirations (`60` in `defaults`). */
   timestampSkewSec: number
 
-  /**
-   * Local clock time offset, expressed in number of milliseconds (positive or negative). Defaults to 0.
-   */
+  /** Local clock offset in milliseconds (`0` in `defaults`). */
   localtimeOffsetMsec: number
 }
 
-/**
- * Password secret string or buffer.
- */
+/** Password string or raw key `Uint8Array`. */
 export type Password = Uint8Array | string
 
-/**
- * generateKey() method options.
- */
+/** Options for `generateKey()`, `encrypt()`, `decrypt()`, and `hmacWithPassword()`. */
 export type GenerateKeyOptions<Algorithm extends _Algorithm = _Algorithm> = Pick<
   SealOptionsSub<Algorithm>,
   'algorithm' | 'iterations' | 'minPasswordlength'
@@ -83,38 +51,31 @@ export type GenerateKeyOptions<Algorithm extends _Algorithm = _Algorithm> = Pick
   saltBits?: number | undefined
   salt?: string | undefined
   iv?: Uint8Array | undefined
+  /** @deprecated Ignored at runtime; HMAC mode is inferred from `algorithm`. */
   hmac?: boolean | undefined
 }
 
-/**
- * Generated internal key object.
- */
+/** Derived or imported key and associated parameters. */
 export interface Key {
   key: CryptoKey
   salt: string
   iv: Uint8Array
 }
 
-/**
- * Generated HMAC internal results.
- */
+/** Base64url HMAC digest and salt returned by `hmacWithPassword()`. */
 export interface HMacResult {
   digest: string
   salt: string
 }
 
 export declare namespace password {
-  /**
-   * Secret object with optional id.
-   */
+  /** Single password with an optional key ID for `seal()`. */
   interface Secret {
     id?: string | undefined
     secret: Password
   }
 
-  /**
-   * Secret object with optional id and specified password for each encryption and integrity.
-   */
+  /** Separate encryption and integrity passwords with an optional key ID for `seal()`. */
   interface Specific {
     id?: string | undefined
     encryption: Password
@@ -122,7 +83,7 @@ export declare namespace password {
   }
 
   /**
-   * Key-value pairs hash of password id to value.
+   * Map of key IDs to passwords for `unseal()` (`default` handles tickets without an ID).
    *
    * Warning: `unseal()` treats any plain object as a `{ [id]: password }` map. Never pass a
    * `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal()`.
@@ -130,7 +91,5 @@ export declare namespace password {
   type Hash = Record<string, Password | Secret | Specific>
 }
 
-/**
- * @internal
- */
+/** @internal */
 export type RawPassword = Password | password.Secret | password.Specific
