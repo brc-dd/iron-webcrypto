@@ -54,7 +54,7 @@ export type SealOptions = Readonly<{
 
   /**
    * Custom decoder for deserializing data after decryption. Defaults to `JSON.parse`.
-   * To strip `__proto__` like `@hapi/iron`, pass `@hapi/bourne`'s `parse`.
+   * To reject `__proto__` keys like `@hapi/iron`, pass `@hapi/bourne`'s `parse`.
    */
   decode?: (data: string) => unknown
 }>

@@ -43,8 +43,8 @@ describe('Iron', () => {
     assert.deepEqual(unsealed, obj)
   })
 
-  it('seals and unseals object with fractional, negative, or missing ttl', async () => {
-    for (const ttl of [16.1 * 1000, 1000.5, -1000, undefined]) {
+  it('seals and unseals object with fractional, negative, very large, or missing ttl', async () => {
+    for (const ttl of [16.1 * 1000, 1000.5, -1000, Number.MAX_SAFE_INTEGER * 1000, undefined]) {
       // @ts-expect-error testing missing ttl
       const sealed = await Iron.seal(obj, password, { ...Iron.defaults, ttl })
       assert.deepEqual(await Iron.unseal(sealed, password, Iron.defaults), obj)
@@ -240,7 +240,10 @@ describe('Iron', () => {
     delete options.integrity.minPasswordlength
     assert.deepEqual(await Iron.unseal(await Iron.seal(obj, 'short', options), 'short', options), obj)
 
-    const expired = await Iron.seal(obj, password, { ...Iron.defaults, ttl: 1, localtimeOffsetMsec: -120_000 })
+    const withinSkew = await Iron.seal(obj, password, { ...Iron.defaults, ttl: 1000, localtimeOffsetMsec: -31_000 })
+    assert.deepEqual(await Iron.unseal(withinSkew, password, options), obj)
+
+    const expired = await Iron.seal(obj, password, { ...Iron.defaults, ttl: 1000, localtimeOffsetMsec: -91_000 })
     await assertRejects(Iron.unseal(expired, password, options), 'Expired seal')
   })
 
@@ -260,7 +263,11 @@ describe('Iron', () => {
     assert.ok(issuedAt >= before && issuedAt <= after)
 
     const second = (await Iron.seal(obj, { id: 'k1', secret: password }, options)).split('*')
-    for (const i of [2, 3, 6]) assert.notEqual(first[i], second[i])
+    for (const i of [3, 6]) assert.notEqual(first[i], second[i])
+
+    const defaultFirst = (await Iron.seal(obj, password, Iron.defaults)).split('*')
+    const defaultSecond = (await Iron.seal(obj, password, Iron.defaults)).split('*')
+    assert.notEqual(defaultFirst[2], defaultSecond[2])
   })
 
   it('uses custom encode and decode functions', async () => {
@@ -422,6 +429,7 @@ describe('Iron', () => {
       await assertRejects(Iron.seal('data', password, options), 'Unknown algorithm: undefined')
 
       await assertRejects(Iron.seal('data', password, { ...Iron.defaults, ttl: Number.NaN }), 'Bad options: ttl')
+      await assertRejects(Iron.seal('data', password, { ...Iron.defaults, ttl: 1e21 }), 'Bad options: ttl')
       await assertRejects(Iron.seal('data', password, { ...Iron.defaults, ttl: Number.MAX_VALUE }), 'Bad options: ttl')
       await assertRejects(
         Iron.seal('data', password, { ...Iron.defaults, localtimeOffsetMsec: Infinity }),

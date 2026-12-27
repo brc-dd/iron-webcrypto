@@ -334,7 +334,7 @@ export async function seal(object: unknown, password: password.Hash[string], opt
   const now = getNow(options.localtimeOffsetMsec)
   const { encode } = options
   const ttl = options.ttl ?? 0
-  if (!Number.isFinite(ttl) || Math.abs(ttl) > Number.MAX_SAFE_INTEGER) throw new Error('Bad options: ttl')
+  if (!Number.isFinite(ttl) || Math.abs(ttl) >= 1e21) throw new Error('Bad options: ttl')
   if (encode != null && typeof encode !== 'function') throw new Error('Bad options: encode')
 
   const { id, encryption, integrity } = normalizePassword(password, true)
