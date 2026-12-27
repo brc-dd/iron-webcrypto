@@ -1,8 +1,8 @@
 Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 // src/internal.ts
-const utf8Encoder = /* @__PURE__ */ new TextEncoder();
-const utf8Decoder = /* @__PURE__ */ new TextDecoder();
-const utf8FatalDecoder = /* @__PURE__ */ new TextDecoder("utf-8", { fatal: true });
+let utf8Encoder;
+let utf8Decoder;
+let utf8FatalDecoder;
 const B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const B64_CODES = /* @__PURE__ */ Uint8Array.from(B64_ALPHABET, (ch) => ch.charCodeAt(0));
 const B64_VALUES = /* @__PURE__ */ Uint8Array.from({ length: 128 }, (_, code) => B64_ALPHABET.indexOf(String.fromCharCode(code)));
@@ -10,7 +10,20 @@ const HEX_TABLE = /* @__PURE__ */ Array.from({ length: 256 }, (_, byte) => byte.
 function hasOwn(obj, key) {
 	return Object.prototype.hasOwnProperty.call(obj, key);
 }
+function encodeUtf8(text) {
+	if (!utf8Encoder) utf8Encoder = new TextEncoder();
+	return utf8Encoder.encode(text);
+}
+function decodeUtf8(bytes) {
+	if (!utf8Decoder) utf8Decoder = new TextDecoder();
+	return utf8Decoder.decode(bytes);
+}
 function decodeUtf8Fatal(bytes) {
+	if (!utf8FatalDecoder) try {
+		utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true });
+	} catch (_unused) {
+		utf8FatalDecoder = new TextDecoder();
+	}
 	return utf8FatalDecoder.decode(bytes);
 }
 function encodeHex(bytes) {
@@ -51,16 +64,16 @@ function copyBytes(value) {
 	if (!(value instanceof Uint8Array)) return void 0;
 	try {
 		return new Uint8Array(value);
-	} catch {
+	} catch (_unused2) {
 		return;
 	}
 }
 // src/utils.ts
 const stringToBuffer = (value) => {
-	return utf8Encoder.encode(value);
+	return encodeUtf8(value);
 };
 const bufferToString = (value) => {
-	return utf8Decoder.decode(value);
+	return decodeUtf8(value);
 };
 const base64urlDecode = (input) => {
 	let end = input.length;
@@ -146,7 +159,9 @@ const macFormatVersion = "2";
 const macPrefix = "Fe26.2";
 const randomBits = (_crypto, bits) => {
 	if (!Number.isFinite(bits) || bits < 1) throw new Error("Invalid random bits count");
-	return _crypto.getRandomValues(new Uint8Array(Math.ceil(bits / 8)));
+	const bytes = new Uint8Array(Math.ceil(bits / 8));
+	_crypto.getRandomValues(bytes);
+	return bytes;
 };
 function resolveAlgorithm(name, expected) {
 	if (typeof name !== "string" || !hasOwn(algorithms, name)) throw new Error(`Unknown algorithm: ${String(name)}`);
@@ -182,7 +197,9 @@ function resolveAlgorithm(name, expected) {
 	};
 }
 function validatePasswordStepOptions(options) {
-	const { iterations, minPasswordlength } = options;
+	var _options$minPasswordl;
+	const { iterations } = options;
+	const minPasswordlength = (_options$minPasswordl = options.minPasswordlength) !== null && _options$minPasswordl !== void 0 ? _options$minPasswordl : 0;
 	if (!Number.isSafeInteger(iterations) || iterations < 1 || iterations > MAX_UINT32) throw new Error("Bad options: iterations");
 	if (!Number.isSafeInteger(minPasswordlength) || minPasswordlength < 0) throw new Error("Bad options: minPasswordlength");
 	return {
@@ -202,21 +219,16 @@ function snapshotSecret(password) {
 function zeroSecret(secret) {
 	if (typeof secret !== "string") secret.fill(0);
 }
-async function importPbkdf2BaseKey(_crypto, password) {
-	const raw = utf8Encoder.encode(password);
-	try {
-		return await _crypto.subtle.importKey("raw", raw, { name: "PBKDF2" }, false, ["deriveKey"]);
-	} finally {
-		raw.fill(0);
-	}
+function importPbkdf2BaseKey(_crypto, password) {
+	return _crypto.subtle.importKey("raw", encodeUtf8(password), { name: "PBKDF2" }, false, ["deriveKey"]);
 }
 async function deriveOrImportKey(_crypto, secret, options, alg, usages, getBaseKey) {
 	let iv;
-	if (options.iv !== void 0) {
+	if (options.iv != null) {
 		const copiedIv = copyBytes(options.iv);
 		if (!copiedIv) throw new Error("Bad options: iv");
 		iv = copiedIv;
-	} else if (alg.ivBits !== void 0) iv = _crypto.getRandomValues(new Uint8Array(Math.ceil(alg.ivBits / 8)));
+	} else if (alg.ivBits !== void 0) iv = randomBits(_crypto, alg.ivBits);
 	if (typeof secret === "string") {
 		const { iterations, minPasswordlength } = validatePasswordStepOptions(options);
 		if (secret.length < minPasswordlength) throw new Error(`Password string too short (min ${minPasswordlength} characters required)`);
@@ -230,7 +242,7 @@ async function deriveOrImportKey(_crypto, secret, options, alg, usages, getBaseK
 		const pbkdf2Params = {
 			name: "PBKDF2",
 			hash: "SHA-1",
-			salt: utf8Encoder.encode(salt),
+			salt: encodeUtf8(salt),
 			iterations
 		};
 		return {
@@ -240,21 +252,21 @@ async function deriveOrImportKey(_crypto, secret, options, alg, usages, getBaseK
 		};
 	}
 	if (secret.length < alg.keyBits / 8) throw new Error("Key buffer (password) too small");
+	const importParams = alg.isHmac ? {
+		name: "HMAC",
+		hash: "SHA-256"
+	} : alg.keyParams;
 	return {
-		key: await _crypto.subtle.importKey("raw", secret, alg.keyParams, false, usages),
+		key: await _crypto.subtle.importKey("raw", secret, importParams, false, usages),
 		salt: "",
 		iv
 	};
 }
 const generateKey = async (_crypto, password, options) => {
 	const secret = snapshotSecret(password);
-	try {
-		if (!isObject(options)) throw new Error("Bad options");
-		const alg = resolveAlgorithm(options.algorithm);
-		return await deriveOrImportKey(_crypto, secret, options, alg, alg.isHmac ? ["sign", "verify"] : ["encrypt", "decrypt"]);
-	} finally {
-		zeroSecret(secret);
-	}
+	if (!isObject(options)) throw new Error("Bad options");
+	const alg = resolveAlgorithm(options.algorithm);
+	return deriveOrImportKey(_crypto, secret, options, alg, alg.isHmac ? ["sign", "verify"] : ["encrypt", "decrypt"]);
 };
 const cipherParams = (algorithm, iv) => algorithm === "aes-128-ctr" ? {
 	name: "AES-CTR",
@@ -265,23 +277,19 @@ const cipherParams = (algorithm, iv) => algorithm === "aes-128-ctr" ? {
 	iv
 };
 const toDataBytes = (data) => {
-	const bytes = typeof data === "string" ? utf8Encoder.encode(data) : copyBytes(data);
+	const bytes = typeof data === "string" ? encodeUtf8(data) : copyBytes(data);
 	if (!bytes) throw new TypeError("Data must be a string or Uint8Array");
 	return bytes;
 };
 const encrypt = async (_crypto, password, options, data) => {
 	const secret = snapshotSecret(password);
-	try {
-		if (!isObject(options)) throw new Error("Bad options");
-		const key = await deriveOrImportKey(_crypto, secret, options, resolveAlgorithm(options.algorithm, "encryption"), ["encrypt", "decrypt"]);
-		const encrypted = await _crypto.subtle.encrypt(cipherParams(options.algorithm, key.iv), key.key, toDataBytes(data));
-		return {
-			encrypted: new Uint8Array(encrypted),
-			key
-		};
-	} finally {
-		zeroSecret(secret);
-	}
+	if (!isObject(options)) throw new Error("Bad options");
+	const key = await deriveOrImportKey(_crypto, secret, options, resolveAlgorithm(options.algorithm, "encryption"), ["encrypt", "decrypt"]);
+	const encrypted = await _crypto.subtle.encrypt(cipherParams(options.algorithm, key.iv), key.key, toDataBytes(data));
+	return {
+		encrypted: new Uint8Array(encrypted),
+		key
+	};
 };
 const decrypt = async (_crypto, password, options, data) => {
 	const secret = snapshotSecret(password);
@@ -299,7 +307,7 @@ const hmacWithPassword = async (_crypto, password, options, data) => {
 	try {
 		if (!isObject(options)) throw new Error("Bad options");
 		const key = await deriveOrImportKey(_crypto, secret, options, resolveAlgorithm(options.algorithm, "integrity"), ["sign", "verify"]);
-		const signed = await _crypto.subtle.sign({ name: "HMAC" }, key.key, utf8Encoder.encode(data));
+		const signed = await _crypto.subtle.sign({ name: "HMAC" }, key.key, encodeUtf8(data));
 		return {
 			digest: base64urlEncode(new Uint8Array(signed)),
 			salt: key.salt
@@ -323,7 +331,7 @@ const normalizePassword = (raw, readId) => {
 	if (raw.secret != null) {
 		const single = snapshotSecret(raw.secret);
 		return {
-			id: id ?? "",
+			id: id !== null && id !== void 0 ? id : "",
 			encryption: single,
 			integrity: single
 		};
@@ -331,7 +339,7 @@ const normalizePassword = (raw, readId) => {
 	const encryption = snapshotSecret(raw.encryption);
 	try {
 		return {
-			id: id ?? "",
+			id: id !== null && id !== void 0 ? id : "",
 			encryption,
 			integrity: snapshotSecret(raw.integrity)
 		};
@@ -341,21 +349,23 @@ const normalizePassword = (raw, readId) => {
 	}
 };
 function getNow(offset) {
-	if (offset === void 0) return Date.now();
+	if (offset == null) return Date.now();
 	if (typeof offset !== "number" || !Number.isFinite(offset)) throw new Error("Bad options: localtimeOffsetMsec");
 	return Math.floor(Date.now() + offset);
 }
 const seal = async (_crypto, object, password, options) => {
+	var _options$ttl;
 	if (!password) throw new Error("Empty password");
 	if (!isObject(options)) throw new Error("Bad options");
 	const now = getNow(options.localtimeOffsetMsec);
-	const { ttl, encryption: encOpts, integrity: intOpts } = options;
-	if (!Number.isSafeInteger(ttl) || ttl < 0) throw new Error("Bad options: ttl");
+	const ttl = (_options$ttl = options.ttl) !== null && _options$ttl !== void 0 ? _options$ttl : 0;
+	if (!Number.isFinite(ttl) || Math.abs(ttl) > Number.MAX_SAFE_INTEGER) throw new Error("Bad options: ttl");
 	const objectString = JSON.stringify(object);
 	const { id, encryption, integrity } = normalizePassword(password, true);
 	try {
 		if (id && !/^\w+$/.test(id)) throw new Error("Invalid password id");
-		if (!isObject(encOpts) || !isObject(intOpts)) throw new Error("Bad options");
+		if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error("Bad options");
+		const { encryption: encOpts, integrity: intOpts } = clone(options);
 		const encAlg = resolveAlgorithm(encOpts.algorithm, "encryption");
 		const intAlg = resolveAlgorithm(intOpts.algorithm, "integrity");
 		let sharedBaseKey;
@@ -367,9 +377,9 @@ const seal = async (_crypto, object, password, options) => {
 		const encrypted = new Uint8Array(await _crypto.subtle.encrypt(cipherParams(encOpts.algorithm, encKey.iv), encKey.key, toDataBytes(objectString)));
 		const encryptedB64 = base64urlEncode(encrypted);
 		const iv = base64urlEncode(encKey.iv);
-		const expiration = ttl ? now + ttl : "";
+		const expiration = ttl ? Math.floor(now + ttl) : "";
 		const macBaseString = `${macPrefix}*${id}*${encKey.salt}*${iv}*${encryptedB64}*${expiration}`;
-		const signed = await _crypto.subtle.sign({ name: "HMAC" }, intKey.key, utf8Encoder.encode(macBaseString));
+		const signed = await _crypto.subtle.sign({ name: "HMAC" }, intKey.key, encodeUtf8(macBaseString));
 		return `${macBaseString}*${intKey.salt}*${base64urlEncode(new Uint8Array(signed))}`;
 	} finally {
 		zeroSecret(encryption);
@@ -377,10 +387,11 @@ const seal = async (_crypto, object, password, options) => {
 	}
 };
 const unseal = async (_crypto, sealed, password, options) => {
+	var _options$timestampSke;
 	if (!password) throw new Error("Empty password");
 	if (!isObject(options)) throw new Error("Bad options");
 	const now = getNow(options.localtimeOffsetMsec);
-	const { timestampSkewSec, encryption: encOpts, integrity: intOpts } = options;
+	const timestampSkewSec = (_options$timestampSke = options.timestampSkewSec) !== null && _options$timestampSke !== void 0 ? _options$timestampSke : 60;
 	if (!Number.isFinite(timestampSkewSec)) throw new Error("Bad options: timestampSkewSec");
 	const parts = typeof sealed === "string" ? sealed.split("*", 9) : [];
 	if (parts.length !== 8) throw new Error("Incorrect number of sealed components");
@@ -406,7 +417,8 @@ const unseal = async (_crypto, sealed, password, options) => {
 	} else throw new Error("Empty password");
 	const { encryption, integrity } = normalizePassword(rawPass, false);
 	try {
-		if (!isObject(encOpts) || !isObject(intOpts)) throw new Error("Bad options");
+		if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error("Bad options");
+		const { encryption: encOpts, integrity: intOpts } = clone(options);
 		const intAlg = resolveAlgorithm(intOpts.algorithm, "integrity");
 		const encAlg = resolveAlgorithm(encOpts.algorithm, "encryption");
 		if (typeof integrity !== "string" && hmacSalt !== "") throw new Error("Bad hmac value");
@@ -422,7 +434,7 @@ const unseal = async (_crypto, sealed, password, options) => {
 			salt: hmacSalt
 		}, intAlg, ["verify"], getBaseKey);
 		const macBaseString = `${prefix}*${rawPasswordId}*${encryptionSalt}*${encryptionIv}*${encryptedB64}*${expiration}`;
-		if (!await _crypto.subtle.verify({ name: "HMAC" }, macKey.key, tag, utf8Encoder.encode(macBaseString))) throw new Error("Bad hmac value");
+		if (!await _crypto.subtle.verify({ name: "HMAC" }, macKey.key, tag, encodeUtf8(macBaseString))) throw new Error("Bad hmac value");
 		const encrypted = base64urlDecode(encryptedB64);
 		const iv = base64urlDecode(encryptionIv);
 		const encKey = await deriveOrImportKey(_crypto, encryption, {

@@ -1,4 +1,4 @@
-import { B64_CODES, B64_VALUES, decodeBase64urlBody, utf8Decoder, utf8Encoder } from './internal.ts'
+import { B64_CODES, B64_VALUES, decodeBase64urlBody, decodeUtf8, encodeUtf8 } from './internal.ts'
 
 /**
  * Convert a string to a Uint8Array.
@@ -6,7 +6,7 @@ import { B64_CODES, B64_VALUES, decodeBase64urlBody, utf8Decoder, utf8Encoder } 
  * @returns The Uint8Array
  */
 export const stringToBuffer = (value: string): Uint8Array => {
-  return utf8Encoder.encode(value)
+  return encodeUtf8(value)
 }
 
 /**
@@ -15,7 +15,7 @@ export const stringToBuffer = (value: string): Uint8Array => {
  * @returns The string
  */
 export const bufferToString = (value: Uint8Array): string => {
-  return utf8Decoder.decode(value)
+  return decodeUtf8(value)
 }
 
 /**
