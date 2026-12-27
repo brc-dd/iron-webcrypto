@@ -53,7 +53,7 @@ jobs:
           persist-credentials: false
       - uses: pnpm/setup@v3.2.0
         with:
-          runtime: node@26
+          runtime: node@26.15.1
           install: false
       - uses: brc-dd/gh-bump@v0.3.1
         env:
@@ -78,7 +78,7 @@ jobs:
           persist-credentials: false
       - uses: pnpm/setup@v3.2.0
         with:
-          runtime: node@26
+          runtime: node@26.15.1
           install: false
       - uses: brc-dd/gh-bump@v0.3.1
         env:

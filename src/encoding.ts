@@ -2,8 +2,8 @@
 export type Bytes = Uint8Array<ArrayBuffer>
 
 const utf8Encoder = /* @__PURE__ */ new TextEncoder()
-const utf8Decoder = /* @__PURE__ */ new TextDecoder('utf-8', { fatal: true })
-const lossyUtf8Decoder = /* @__PURE__ */ new TextDecoder()
+const utf8Decoder = /* @__PURE__ */ new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+const lossyUtf8Decoder = /* @__PURE__ */ new TextDecoder('utf-8', { ignoreBOM: true })
 
 // Lookup tables used by the trailing-bit canonical check and pure-JS fallbacks (e.g. Node.js 20, 22, and 24).
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
@@ -31,7 +31,7 @@ export function lossyDecodeUtf8(bytes: ArrayBuffer): string {
 
 /** Encodes bytes as unpadded base64url (RFC 4648 §5). */
 export function encodeBase64url(input: Uint8Array | ArrayBuffer): string {
-  const bytes = input instanceof ArrayBuffer ? new Uint8Array(input) : input
+  const bytes = ArrayBuffer.isView(input) ? input : new Uint8Array(input)
   if (bytes.toBase64) return bytes.toBase64({ alphabet: 'base64url', omitPadding: true })
 
   const len = bytes.length

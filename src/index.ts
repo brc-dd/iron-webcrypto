@@ -19,6 +19,7 @@ import type {
   Password,
   password,
   SealOptions,
+  SealOptionsSub,
 } from './types.ts'
 import { assertWebCrypto, copyBytes, isObject, jsonParse, losslessJsonStringify } from './utils.ts'
 
@@ -271,7 +272,10 @@ export async function decrypt(
   }
 }
 
-/** Calculates an unpadded base64url HMAC digest and returns `{ digest, salt }`. */
+/**
+ * Calculates an unpadded base64url HMAC digest and returns `{ digest, salt }`.
+ * `data` must be a well-formed UTF-16 string (unpaired surrogates throw `TypeError`).
+ */
 export async function hmacWithPassword(
   password: Password,
   options: GenerateKeyOptions<IntegrityAlgorithm>,
@@ -281,6 +285,7 @@ export async function hmacWithPassword(
   const secret = snapshotSecret(password)
   try {
     if (!isObject(options)) throw new Error('Bad options')
+    if (typeof data !== 'string' || !data.isWellFormed()) throw new TypeError('Data must be a well-formed string')
     const alg = resolveAlgorithm(options.algorithm, 'integrity')
     const key = (await deriveOrImportKey(secret, options, alg, ['sign', 'verify'])) as Key<IntegrityAlgorithm>
     const signed = await crypto.subtle.sign('HMAC', key.key, encodeUtf8(data))
@@ -320,6 +325,15 @@ function normalizePassword(raw: unknown, readId: boolean): SnapshottedPassword {
   }
 }
 
+function pickStepOptions<Algorithm extends _Algorithm>(step: SealOptionsSub<Algorithm>): SealOptionsSub<Algorithm> {
+  return {
+    algorithm: step.algorithm,
+    saltBits: step.saltBits,
+    iterations: step.iterations,
+    minPasswordlength: step.minPasswordlength,
+  }
+}
+
 function getNow(offset: unknown): number {
   if (offset == null) return Date.now()
   if (typeof offset !== 'number' || !Number.isFinite(offset)) throw new Error('Bad options: localtimeOffsetMsec')
@@ -341,7 +355,8 @@ export async function seal(object: unknown, password: password.Hash[string], opt
   try {
     if (id && !/^\w+$/.test(id)) throw new Error('Invalid password id')
     if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error('Bad options')
-    const { encryption: encOpts, integrity: intOpts } = clone(options)
+    const encOpts = pickStepOptions(options.encryption)
+    const intOpts = pickStepOptions(options.integrity)
 
     // Serialize before running crypto so unserializable payloads fail fast.
     const objectString = (encode ?? losslessJsonStringify)(object)
@@ -424,7 +439,9 @@ export async function unseal(
   } else if (isObject(password)) {
     const passwordIdKey = passwordId || 'default'
     if (!Object.hasOwn(password, passwordIdKey) || !password[passwordIdKey]) {
-      throw new Error('Cannot find password: ' + passwordIdKey)
+      if (!/^\w+$/.test(passwordIdKey)) throw new Error('Invalid password id')
+      const label = passwordIdKey.length > 64 ? passwordIdKey.slice(0, 64) + '...' : passwordIdKey
+      throw new Error('Cannot find password: ' + label)
     }
     rawPass = password[passwordIdKey]
   }
@@ -432,7 +449,8 @@ export async function unseal(
   const { encryption, integrity } = normalizePassword(rawPass, false)
   try {
     if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error('Bad options')
-    const { encryption: encOpts, integrity: intOpts } = clone(options)
+    const encOpts = pickStepOptions(options.encryption)
+    const intOpts = pickStepOptions(options.integrity)
     const intAlg = resolveAlgorithm(intOpts.algorithm, 'integrity')
     const encAlg = resolveAlgorithm(encOpts.algorithm, 'encryption')
 
