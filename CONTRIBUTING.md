@@ -58,7 +58,7 @@ Module dependencies form a strict DAG with `errors.ts` and `encoding.ts` at the 
 2. **Synchronous snapshotting:** Read and validate every caller argument once, before the first `await`, so concurrent caller mutations cannot cause TOCTOU bugs. Keep `tests/errors.test.ts` passing for proxy, getter, and single-read checks.
 3. **Subtract first:** Avoid adding options, exports, or runtime guards without a concrete caller need or attack vector.
 4. **Platform first:** Rely on WebCrypto, `TextEncoder`/`TextDecoder`, and native `Uint8Array` base64/hex methods, falling back in pure JS only where Node.js 22/24 lack native methods. Keep runtime dependencies at zero.
-5. **Memory hygiene:** Copy caller `Uint8Array` secrets and buffers, never mutate caller buffers, and zero-fill (`fill(0)`) internal copies and per-ticket key material in `finally` blocks.
+5. **Memory hygiene:** Copy caller `Uint8Array` secrets and buffers without mutating them, and zero-fill (`fill(0)`) transient buffers and per-ticket key material in `finally` blocks only after the last use of any `CryptoKey` imported from them (never clear buffers backing retained `CryptoKey`s, since some WebCrypto implementations keep a view of the imported buffer).
 6. **Tree-shakeability:** Annotate top-level pure instantiations (`new TextEncoder()`, `Object.freeze(...)`, lookup tables, `new Set(...)`) with `/* @__PURE__ */`.
 7. **Spec alignment:** Any change to wire format, cryptography, or verification order must update [SPEC.md](SPEC.md) and regenerate independent test vectors in `tests/fixtures/fe26.3.json`.
 

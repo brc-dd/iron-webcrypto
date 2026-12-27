@@ -159,6 +159,14 @@ describe('legacy seal', () => {
     assert.deepEqual(await unseal(fracTicket, PASSWORD, fractional), SAMPLE_VALUE)
   })
 
+  for (const ttl of [16.1 * 1000, 0.5]) {
+    it(`floors the expiration for a fractional ttl of ${ttl}`, async () => {
+      const ticket = await seal(SAMPLE_VALUE, PASSWORD, makeOptions({ ttl }))
+      assert.match(ticket.split('*')[5]!, /^\d+$/)
+      assert.deepEqual(await unseal(ticket, PASSWORD, defaults), SAMPLE_VALUE)
+    })
+  }
+
   for (const value of [0, false, null, '']) {
     it(`round-trips falsy JSON value ${JSON.stringify(value)}`, async () => {
       assert.deepEqual(await unseal(await seal(value, PASSWORD, defaults), PASSWORD, defaults), value)
@@ -271,6 +279,12 @@ describe('legacy seal', () => {
       () => seal(SAMPLE_VALUE, PASSWORD, { ...defaults, integrity: {} } as SealOptions),
     ],
     ['MAC for encryption', RangeError, 'Unknown algorithm: sha256', withStep({ algorithm: 'sha256' })],
+    [
+      'inherited property name as algorithm',
+      RangeError,
+      'Unknown algorithm: toString',
+      withStep({ algorithm: 'toString' }),
+    ],
     ['array algorithm', TypeError, 'Unknown algorithm: an array', withStep({ algorithm: ['aes-256-cbc'] })],
     ['null minPasswordlength', TypeError, 'Bad options: minPasswordlength', withStep({ minPasswordlength: null })],
     ['negative minPasswordlength', RangeError, 'Bad options: minPasswordlength', withStep({ minPasswordlength: -1 })],

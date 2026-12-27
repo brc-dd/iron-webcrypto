@@ -65,7 +65,7 @@ const secret = process.env.SESSION_SECRET
 if (!secret) throw new Error('SESSION_SECRET is not set')
 ```
 
-Strings are UTF-8 encoded directly. `iron-webcrypto` never decodes hex or Base64 and never normalizes Unicode. You can also pass a `Uint8Array` (copied internally and cleared after import) or a pre-imported `CryptoKey` matching the key's KDF with `deriveBits` usage. WebCrypto does not expose key length on a `CryptoKey`, so make sure the underlying key is at least 32 bytes.
+Strings are UTF-8 encoded directly. `iron-webcrypto` never decodes hex or Base64 and never normalizes Unicode. You can also pass a `Uint8Array` (copied internally so caller buffers are never mutated) or a pre-imported `CryptoKey` matching the key's KDF with `deriveBits` usage. WebCrypto does not expose key length on a `CryptoKey`, so make sure the underlying key is at least 32 bytes.
 
 If your secret is a human-chosen passphrase rather than random bytes, use PBKDF2 or Argon2 instead of HKDF (see [Passphrases](#passphrases)).
 

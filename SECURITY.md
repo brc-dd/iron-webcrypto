@@ -67,8 +67,9 @@ The host process, caller configuration, and WebCrypto runtime are trusted:
 
 ## Key Material in Memory
 
-- Byte-array secrets passed to `createSealer` and raw key buffers passed to `iron-webcrypto/legacy` are copied internally and zero-filled (`fill(0)`) immediately after WebCrypto key import or operation completion.
-- Per-ticket HKDF output keying material is zero-filled in a `finally` block after each `seal` and `unseal`.
+- Caller `Uint8Array` secrets are copied internally before WebCrypto import so caller buffers are never mutated and can be zeroed by the caller once `createSealer` (or a legacy call) starts.
+- Per-ticket HKDF output keying material and raw key buffer copies in `iron-webcrypto/legacy` are zero-filled (`fill(0)`) in `finally` blocks after use completes.
+- Buffers passed to `crypto.subtle.importKey` for keys that remain in use (such as master `CryptoKey`s in `createSealer` and PBKDF2 base keys in `iron-webcrypto/legacy`) are intentionally not zeroed afterward, because some WebCrypto implementations (e.g. `webcrypto-core` 1.7.x bundled in Next.js 12.2–13.4.4 edge runtimes) keep a view of the imported buffer rather than copying it.
 - All WebCrypto `CryptoKey` objects are imported as non-extractable (`extractable = false`).
 - JavaScript strings are immutable and cannot be cleared. Callers requiring explicit memory zeroization should pass `Uint8Array` secrets and clear their own buffers after `createSealer` resolves.
 

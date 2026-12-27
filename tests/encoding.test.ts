@@ -140,6 +140,8 @@ describe('decodeCanonicalBase64url', () => {
   const nonCanonical: [label: string, input: string][] = [
     ['non-zero trailing bits (len % 4 === 2)', 'Zh'],
     ['non-zero trailing bits (len % 4 === 3)', 'Zm9'],
+    ['highest unused bit set (len % 4 === 2)', 'Zo'],
+    ['highest unused bit set (len % 4 === 3)', 'Zm-'],
     ['non-ASCII final char (len % 4 === 2)', 'Zé'],
     ['padding', 'Zg=='],
     ['standard base64 characters', '+/8'],

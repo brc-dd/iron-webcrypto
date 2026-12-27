@@ -40,7 +40,7 @@ jobs:
         runtime: [node@22, node@24, node@26, node@27]
         include:
           - { script: test, dist: true }
-          - { runtime: bun@latest, script: 'test:bun' }
+          - { runtime: bun@latest, script: 'test:bun', dist: true }
           - { runtime: deno@latest, script: 'test:deno' }
 
     steps:
@@ -59,4 +59,4 @@ jobs:
           pnpm build
           manifest=$(pnpm pack --dry-run --json | jq '.manifest')
           printf '%s\n' "$manifest" > package.json
-          pnpm test
+          pnpm ${{ matrix.script }}
