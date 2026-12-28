@@ -19,13 +19,35 @@ export function formatValue(value: unknown): string {
   return typeof value === 'object' ? 'an object' : `a ${typeof value}`
 }
 
+const typedArrayTagDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(
+  /* @__PURE__ */ Object.getPrototypeOf(Uint8Array.prototype),
+  Symbol.toStringTag,
+)
+const arrayBufferByteLengthDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')
+
+function isArrayBuffer(value: unknown): boolean {
+  if (value instanceof ArrayBuffer) return true
+  if (Object.prototype.toString.call(value) !== '[object ArrayBuffer]') return false
+  try {
+    arrayBufferByteLengthDesc?.get?.call(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function isUint8Array(value: unknown): value is Uint8Array {
+  if (value instanceof Uint8Array) return true
+  return ArrayBuffer.isView(value) && typedArrayTagDesc?.get?.call(value) === 'Uint8Array'
+}
+
 export function isObject(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === 'object' &&
     value !== null &&
     !Array.isArray(value) &&
     !ArrayBuffer.isView(value) &&
-    !(value instanceof ArrayBuffer)
+    !isArrayBuffer(value)
   )
 }
 
@@ -40,7 +62,7 @@ export function toList<T>(value: T | readonly T[]): T[] {
 
 /** Returns a fresh `ArrayBuffer`-backed copy of a `Uint8Array`, or `undefined` for any other value. */
 export function copyBytes(value: unknown): Bytes | undefined {
-  if (!(value instanceof Uint8Array)) return undefined
+  if (!isUint8Array(value)) return undefined
   try {
     return new Uint8Array(value)
   } catch {

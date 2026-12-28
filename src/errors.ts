@@ -38,7 +38,7 @@ export class IronError extends Error {
   /** Machine-readable failure category. */
   readonly code: IronErrorCode
 
-  constructor(code: IronErrorCode, message: string, options?: ErrorOptions) {
+  constructor(code: IronErrorCode, message: string, options?: { cause?: unknown }) {
     super(message, options)
     this.code = code
   }

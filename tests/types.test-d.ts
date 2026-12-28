@@ -2,8 +2,10 @@ import {
   type Aad,
   type Algorithm,
   type Argon2Options,
+  type Codec,
   type createSealer,
   type Hash,
+  IronError,
   json,
   type Key,
   type Sealer,
@@ -17,6 +19,7 @@ import {
   type IntegrityAlgorithm,
   type password,
   type SealOptions as LegacyOptions,
+  type seal,
   type unseal,
 } from 'iron-webcrypto/legacy'
 
@@ -62,7 +65,17 @@ expectType<Key>({ id: undefined, secret: new Uint8Array(32), kdf: 'hkdf-sha256' 
 expectType<LegacyOptions>({ ...defaults, localtimeOffsetMsec: undefined, encode: undefined, decode: undefined })
 expectType<password.Secret>({ id: undefined, secret: PASSWORD })
 expectType<password.Specific>({ id: undefined, encryption: PASSWORD, integrity: PASSWORD })
-expectType<password.Hash>({ default: undefined, k1: PASSWORD })
+expectType<password.Hash>({ k1: PASSWORD })
+
+// Built-in json codec round-trips without widening, stays assignable to Codec, and IronError accepts `{ cause }`.
+expectType<Codec>(json)
+expectType<unknown>(json.decode(json.encode({ user: 42 })))
+expectType<IronError>(new IronError('ENCODE', 'failed', { cause: new Error('boom') }))
+
+// Legacy password.Hash value type matches seal's password parameter without an explicit `| undefined`.
+declare const legacyPassword: password.Hash[string]
+declare const legacySeal: typeof seal
+expectType<Promise<string>>(legacySeal({}, legacyPassword, defaults))
 
 // Legacy localtimeOffsetMsec is optional on SealOptions and required as number on defaults.
 const { localtimeOffsetMsec: _offset, ...withoutOffset } = defaults

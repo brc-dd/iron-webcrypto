@@ -100,10 +100,10 @@ export declare namespace password {
   type Specific = Readonly<{ id?: string | undefined; encryption: Password; integrity: Password }>
   /**
    * Map of key IDs to passwords for `unseal` (`default` handles tickets without an ID).
-   * Only own properties are consulted; empty-string or `undefined` entries count as missing. Never pass a `seal`
-   * password object (`{ id, secret }` or `{ encryption, integrity }`) directly to `unseal`.
+   * Only own properties are consulted; empty-string or `undefined` entries count as missing at runtime. Never pass a
+   * `seal` password object (`{ id, secret }` or `{ encryption, integrity }`) directly to `unseal`.
    */
-  type Hash = Readonly<{ [id: string]: Password | Secret | Specific | undefined }>
+  type Hash = Readonly<{ [id: string]: Password | Secret | Specific }>
 }
 
 /**

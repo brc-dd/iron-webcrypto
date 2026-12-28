@@ -45,9 +45,12 @@ export interface Codec {
  * `decode` requires valid UTF-8 without a leading BOM and valid JSON. Any failure throws a generic `SyntaxError`
  * without quoting payload bytes. Properties named `__proto__` are preserved as ordinary own properties.
  */
-export const json: Readonly<Codec> = /* @__PURE__ */ Object.freeze<Codec>({
-  encode: (value) => encodeUtf8(stringifyStrict(value)),
-  decode: (payload) => {
+export const json: Readonly<{
+  encode(value: unknown): Uint8Array<ArrayBuffer>
+  decode(payload: Uint8Array<ArrayBuffer>): unknown
+}> = /* @__PURE__ */ Object.freeze({
+  encode: (value: unknown) => encodeUtf8(stringifyStrict(value)),
+  decode: (payload: Uint8Array<ArrayBuffer>) => {
     try {
       return JSON.parse(decodeUtf8(payload))
     } catch {
@@ -92,7 +95,7 @@ function serializeJson(value: unknown, ancestors?: Set<object>): string {
   const proto = Object.getPrototypeOf(value)
   if (Array.isArray(value)) {
     const len = value.length
-    if (proto !== Array.prototype || Reflect.ownKeys(value).length !== len + 1) {
+    if (!isPlainArrayProto(proto) || Reflect.ownKeys(value).length !== len + 1) {
       throw new TypeError('Value is not JSON-serializable')
     }
     seen.add(value)
@@ -109,7 +112,7 @@ function serializeJson(value: unknown, ancestors?: Set<object>): string {
     }
   }
 
-  if (proto !== Object.prototype && proto !== null) {
+  if (proto !== null && !isPlainObjectProto(proto)) {
     throw new TypeError('Value is not JSON-serializable')
   }
 
@@ -133,4 +136,17 @@ function serializeJson(value: unknown, ancestors?: Set<object>): string {
   } finally {
     seen.delete(value)
   }
+}
+
+function isPlainObjectProto(proto: unknown): boolean {
+  if (proto === Object.prototype) return true
+  if (proto === null || typeof proto !== 'object' || Object.getPrototypeOf(proto) !== null) return false
+  const desc = Object.getOwnPropertyDescriptor(proto, 'constructor')
+  if (!desc || !('value' in desc) || typeof desc.value !== 'function') return false
+  return desc.value.prototype === proto && desc.value instanceof desc.value
+}
+
+function isPlainArrayProto(proto: unknown): boolean {
+  if (proto === Array.prototype) return true
+  return proto !== null && Array.isArray(proto) && isPlainObjectProto(Object.getPrototypeOf(proto))
 }

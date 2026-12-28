@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { IronError, type IronErrorCode } from 'iron-webcrypto'
 import { defaults, type Password, type password, seal, type SealOptions, unseal } from 'iron-webcrypto/legacy'
@@ -872,4 +873,17 @@ describe('legacy unseal', () => {
       }
     })
   }
+
+  it('accepts cross-realm Uint8Array passwords and plain JSON payloads', async () => {
+    const rawKey = runInNewContext('new Uint8Array(32).fill(7)')
+    const payload = runInNewContext('({ id: 7, roles: ["admin"] })')
+    const ticket = await seal(payload, { id: 'f', secret: rawKey }, defaults)
+    assert.deepEqual(await unseal(ticket, { f: { secret: rawKey } }, defaults), { id: 7, roles: ['admin'] })
+
+    const directTicket = await seal(payload, rawKey, defaults)
+    assert.deepEqual(await unseal(directTicket, rawKey, defaults), { id: 7, roles: ['admin'] })
+
+    const foreignAb = runInNewContext('new ArrayBuffer(32)')
+    await assertArgError(seal(SAMPLE_VALUE, foreignAb, defaults), [TypeError, 'Empty password'])
+  })
 })

@@ -234,7 +234,7 @@ async function runPrimitive(name: string): Promise<unknown> {
     return await subtle.sign('HMAC', await importKey({ name: 'HMAC', hash } as { name: string }, 32, 'sign'), zeros(1))
   }
   if (name.startsWith('kmac')) {
-    const algorithm = { name: name.toUpperCase(), outputLength: 256, customization: utf8('Fe26.3') }
+    const algorithm = { name: name.toUpperCase(), length: 256, outputLength: 256, customization: utf8('Fe26.3') }
     return await subtle.sign(algorithm, await importKey(algorithm, 32, 'sign'), zeros(1))
   }
   if (name.startsWith('hkdf-')) {

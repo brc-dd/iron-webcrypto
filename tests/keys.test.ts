@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { createSealer, type Key } from 'iron-webcrypto'
 
@@ -440,5 +441,20 @@ describe('key validation', () => {
     await assertArgError(createSealer([slow, { ...KEY, id: 'a b' }], OPTIONS), [RangeError, `${ID_RULE}, got "a b"`])
     await assertArgError(createSealer([slow, slow], OPTIONS), [RangeError, 'only one key may omit id'])
     assert.ok(Date.now() - start < 1000)
+  })
+
+  it('accepts cross-realm Uint8Array secrets, salts, and aad', async () => {
+    const secret = runInNewContext('new Uint8Array(32).fill(5)')
+    const salt = runInNewContext('new Uint8Array(16).fill(9)')
+    const aad = runInNewContext('Uint8Array.from([1, 2, 3])')
+    const sealer = await createSealer({ secret, kdf: { ...PBKDF2, salt } }, { ...OPTIONS, aad })
+    const ticket = await sealer.seal({ ok: true }, { aad })
+    assert.deepEqual(await sealer.unseal(ticket, { aad }), { ok: true })
+
+    const foreignAb = runInNewContext('new ArrayBuffer(32)')
+    await assertArgError(createSealer({ secret: foreignAb, kdf: 'hkdf-sha256' }, OPTIONS), [
+      TypeError,
+      'key.secret must be a string, Uint8Array, or CryptoKey',
+    ])
   })
 })
