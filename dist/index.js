@@ -14,16 +14,36 @@ function encodeUtf8(text) {
 	return utf8Encoder.encode(text);
 }
 function decodeUtf8(bytes) {
-	if (!utf8Decoder) utf8Decoder = new TextDecoder();
+	if (!utf8Decoder) utf8Decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 	return utf8Decoder.decode(bytes);
 }
 function decodeUtf8Fatal(bytes) {
 	if (!utf8FatalDecoder) try {
-		utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true });
+		utf8FatalDecoder = new TextDecoder("utf-8", {
+			fatal: true,
+			ignoreBOM: true
+		});
 	} catch (_unused) {
-		utf8FatalDecoder = new TextDecoder();
+		utf8FatalDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
 	}
 	return utf8FatalDecoder.decode(bytes);
+}
+function isWellFormedString(value) {
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		if (code >= 55296 && code <= 57343) {
+			if (code > 56319 || i + 1 >= value.length) return false;
+			const next = value.charCodeAt(++i);
+			if (next < 56320 || next > 57343) return false;
+		}
+	}
+	return true;
+}
+function timingSafeEqual(a, b) {
+	if (a.length !== b.length) return false;
+	let diff = 0;
+	for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+	return diff === 0;
 }
 function encodeHex(bytes) {
 	if (bytes.toHex) return bytes.toHex();
@@ -305,6 +325,7 @@ const hmacWithPassword = async (_crypto, password, options, data) => {
 	const secret = snapshotSecret(password);
 	try {
 		if (!isObject(options)) throw new Error("Bad options");
+		if (typeof data !== "string" || !isWellFormedString(data)) throw new TypeError("Data must be a well-formed string");
 		const key = await deriveOrImportKey(_crypto, secret, options, resolveAlgorithm(options.algorithm, "integrity"), ["sign", "verify"]);
 		const signed = await _crypto.subtle.sign({ name: "HMAC" }, key.key, encodeUtf8(data));
 		return {
@@ -347,6 +368,14 @@ const normalizePassword = (raw, readId) => {
 		throw err;
 	}
 };
+function pickStepOptions(step) {
+	return {
+		algorithm: step.algorithm,
+		saltBits: step.saltBits,
+		iterations: step.iterations,
+		minPasswordlength: step.minPasswordlength
+	};
+}
 function getNow(offset) {
 	if (offset == null) return Date.now();
 	if (typeof offset !== "number" || !Number.isFinite(offset)) throw new Error("Bad options: localtimeOffsetMsec");
@@ -364,7 +393,8 @@ const seal = async (_crypto, object, password, options) => {
 	try {
 		if (id && !/^\w+$/.test(id)) throw new Error("Invalid password id");
 		if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error("Bad options");
-		const { encryption: encOpts, integrity: intOpts } = clone(options);
+		const encOpts = pickStepOptions(options.encryption);
+		const intOpts = pickStepOptions(options.integrity);
 		const encAlg = resolveAlgorithm(encOpts.algorithm, "encryption");
 		const intAlg = resolveAlgorithm(intOpts.algorithm, "integrity");
 		let sharedBaseKey;
@@ -411,13 +441,18 @@ const unseal = async (_crypto, sealed, password, options) => {
 	let rawPass;
 	if (typeof password === "string" || password instanceof Uint8Array) rawPass = password;
 	else if (isObject(password)) {
-		if (!hasOwn(password, passwordId) || !password[passwordId]) throw new Error(`Cannot find password: ${passwordId}`);
+		if (!hasOwn(password, passwordId) || !password[passwordId]) {
+			if (!/^\w+$/.test(passwordId)) throw new Error("Invalid password id");
+			const label = passwordId.length > 64 ? `${passwordId.slice(0, 64)}...` : passwordId;
+			throw new Error(`Cannot find password: ${label}`);
+		}
 		rawPass = password[passwordId];
 	} else throw new Error("Empty password");
 	const { encryption, integrity } = normalizePassword(rawPass, false);
 	try {
 		if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error("Bad options");
-		const { encryption: encOpts, integrity: intOpts } = clone(options);
+		const encOpts = pickStepOptions(options.encryption);
+		const intOpts = pickStepOptions(options.integrity);
 		const intAlg = resolveAlgorithm(intOpts.algorithm, "integrity");
 		const encAlg = resolveAlgorithm(encOpts.algorithm, "encryption");
 		if (typeof integrity !== "string" && hmacSalt !== "") throw new Error("Bad hmac value");
@@ -431,9 +466,9 @@ const unseal = async (_crypto, sealed, password, options) => {
 		const macKey = await deriveOrImportKey(_crypto, integrity, {
 			...intOpts,
 			salt: hmacSalt
-		}, intAlg, ["verify"], getBaseKey);
+		}, intAlg, ["sign"], getBaseKey);
 		const macBaseString = `${prefix}*${rawPasswordId}*${encryptionSalt}*${encryptionIv}*${encryptedB64}*${expiration}`;
-		if (!await _crypto.subtle.verify({ name: "HMAC" }, macKey.key, tag, encodeUtf8(macBaseString))) throw new Error("Bad hmac value");
+		if (!timingSafeEqual(new Uint8Array(await _crypto.subtle.sign({ name: "HMAC" }, macKey.key, encodeUtf8(macBaseString))), tag)) throw new Error("Bad hmac value");
 		const encrypted = base64urlDecode(encryptedB64);
 		const iv = base64urlDecode(encryptionIv);
 		const encKey = await deriveOrImportKey(_crypto, encryption, {

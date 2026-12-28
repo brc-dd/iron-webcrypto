@@ -200,7 +200,7 @@ export declare const decrypt: (_crypto: _Crypto, password: Password, options: Ge
  * @param _crypto WebCrypto implementation
  * @param password Password string or raw key `Uint8Array`
  * @param options Integrity algorithm and key-derivation options
- * @param data String to calculate the HMAC over
+ * @param data Well-formed UTF-16 string to calculate the HMAC over
  * @returns Object containing the base64url `digest` and `salt`
  */
 export declare const hmacWithPassword: (_crypto: _Crypto, password: Password, options: GenerateKeyOptions<IntegrityAlgorithm>, data: string) => Promise<HMacResult>;

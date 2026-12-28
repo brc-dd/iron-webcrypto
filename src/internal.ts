@@ -1,6 +1,7 @@
 /** `Uint8Array` backed by a non-shared `ArrayBuffer`, as required by WebCrypto. */
 export type Bytes = Uint8Array<ArrayBuffer>
 
+// Instantiated lazily so importing succeeds where TextEncoder/TextDecoder are unavailable.
 let utf8Encoder: TextEncoder | undefined
 let utf8Decoder: TextDecoder | undefined
 let utf8FatalDecoder: TextDecoder | undefined
@@ -12,33 +13,54 @@ export const B64_VALUES: Uint8Array = /* @__PURE__ */ Uint8Array.from({ length: 
 )
 const HEX_TABLE: string[] = /* @__PURE__ */ Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, '0'))
 
-/** Own-property check compatible with Node.js 14 (pre-`Object.hasOwn`). */
+/** Node.js 14-compatible `Object.hasOwn`. */
 export function hasOwn(obj: object, key: PropertyKey): boolean {
   return Object.prototype.hasOwnProperty.call(obj, key)
 }
 
-/** Encodes a string as UTF-8. Instantiated lazily so importing succeeds where `TextEncoder` is unavailable. */
+/** Encodes a string as UTF-8 bytes. */
 export function encodeUtf8(text: string): Bytes {
   if (!utf8Encoder) utf8Encoder = new TextEncoder()
   return utf8Encoder.encode(text)
 }
 
-/** Decodes UTF-8 bytes, replacing invalid sequences with U+FFFD. */
+/** Decodes UTF-8 bytes lossily, preserving any leading BOM. */
 export function decodeUtf8(bytes: Uint8Array | ArrayBuffer): string {
-  if (!utf8Decoder) utf8Decoder = new TextDecoder()
+  if (!utf8Decoder) utf8Decoder = new TextDecoder('utf-8', { ignoreBOM: true })
   return utf8Decoder.decode(bytes)
 }
 
-/** Decodes UTF-8 bytes strictly, throwing `TypeError` on invalid sequences where `fatal` is supported. */
+/** Decodes UTF-8 bytes strictly where `fatal` is supported, preserving any leading BOM. */
 export function decodeUtf8Fatal(bytes: Uint8Array | ArrayBuffer): string {
   if (!utf8FatalDecoder) {
     try {
-      utf8FatalDecoder = new TextDecoder('utf-8', { fatal: true })
+      utf8FatalDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
     } catch {
-      utf8FatalDecoder = new TextDecoder()
+      utf8FatalDecoder = new TextDecoder('utf-8', { ignoreBOM: true })
     }
   }
   return utf8FatalDecoder.decode(bytes)
+}
+
+/** Checks that a string contains no unpaired UTF-16 surrogates. */
+export function isWellFormedString(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code >= 0xd800 && code <= 0xdfff) {
+      if (code > 0xdbff || i + 1 >= value.length) return false
+      const next = value.charCodeAt(++i)
+      if (next < 0xdc00 || next > 0xdfff) return false
+    }
+  }
+  return true
+}
+
+/** Compares two byte arrays of equal length in constant time. */
+export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!
+  return diff === 0
 }
 
 /** Encodes bytes as lowercase hexadecimal. */
@@ -50,7 +72,7 @@ export function encodeHex(bytes: Uint8Array): string {
   return out
 }
 
-/** Decodes an already-validated unpadded base64url string (`len % 4 !== 1`, alphabet `[A-Za-z0-9_-]`). */
+/** Decodes a validated unpadded base64url string. */
 export function decodeBase64urlBody(body: string): Bytes {
   if (Uint8Array.fromBase64) return Uint8Array.fromBase64(body, { alphabet: 'base64url' })
 
@@ -69,7 +91,7 @@ export function decodeBase64urlBody(body: string): Bytes {
   return out
 }
 
-/** Decodes unpadded base64url strictly in canonical form (no padding, whitespace, or non-zero trailing bits). */
+/** Decodes canonical unpadded base64url (no padding, whitespace, or non-zero trailing bits). */
 export function decodeCanonicalBase64url(text: string): Bytes | undefined {
   const len = text.length
   const rem = len & 3
@@ -91,7 +113,7 @@ export function isObject(value: unknown): value is Record<string, unknown> {
   )
 }
 
-/** Returns a fresh `ArrayBuffer`-backed copy of a `Uint8Array`, or `undefined` for any other value. */
+/** Returns a fresh `ArrayBuffer`-backed copy of a `Uint8Array`, or `undefined`. */
 export function copyBytes(value: unknown): Bytes | undefined {
   if (!(value instanceof Uint8Array)) return undefined
   try {

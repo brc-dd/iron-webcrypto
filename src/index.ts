@@ -8,6 +8,8 @@ import {
   encodeUtf8,
   hasOwn,
   isObject,
+  isWellFormedString,
+  timingSafeEqual,
 } from './internal.ts'
 import type {
   _Algorithm,
@@ -20,6 +22,7 @@ import type {
   password,
   RawPassword,
   SealOptions,
+  SealOptionsSub,
 } from './types.ts'
 import { base64urlDecode, base64urlEncode, bufferToString } from './utils.ts'
 
@@ -270,7 +273,7 @@ export const decrypt = async (
  * @param _crypto WebCrypto implementation
  * @param password Password string or raw key `Uint8Array`
  * @param options Integrity algorithm and key-derivation options
- * @param data String to calculate the HMAC over
+ * @param data Well-formed UTF-16 string to calculate the HMAC over
  * @returns Object containing the base64url `digest` and `salt`
  */
 export const hmacWithPassword = async (
@@ -282,6 +285,7 @@ export const hmacWithPassword = async (
   const secret = snapshotSecret(password)
   try {
     if (!isObject(options)) throw new Error('Bad options')
+    if (typeof data !== 'string' || !isWellFormedString(data)) throw new TypeError('Data must be a well-formed string')
     const alg = resolveAlgorithm(options.algorithm, 'integrity')
     const key = await deriveOrImportKey(_crypto, secret, options, alg, ['sign', 'verify'])
     const signed = await _crypto.subtle.sign({ name: 'HMAC' }, key.key, encodeUtf8(data))
@@ -321,6 +325,15 @@ const normalizePassword = (raw: unknown, readId: boolean): SnapshottedPassword =
   }
 }
 
+function pickStepOptions<Algorithm extends _Algorithm>(step: SealOptionsSub<Algorithm>): SealOptionsSub<Algorithm> {
+  return {
+    algorithm: step.algorithm,
+    saltBits: step.saltBits,
+    iterations: step.iterations,
+    minPasswordlength: step.minPasswordlength,
+  }
+}
+
 function getNow(offset: unknown): number {
   if (offset == null) return Date.now()
   if (typeof offset !== 'number' || !Number.isFinite(offset)) throw new Error('Bad options: localtimeOffsetMsec')
@@ -355,7 +368,8 @@ export const seal = async (
   try {
     if (id && !/^\w+$/.test(id)) throw new Error('Invalid password id')
     if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error('Bad options')
-    const { encryption: encOpts, integrity: intOpts } = clone(options)
+    const encOpts = pickStepOptions(options.encryption)
+    const intOpts = pickStepOptions(options.integrity)
 
     const encAlg = resolveAlgorithm(encOpts.algorithm, 'encryption')
     const intAlg = resolveAlgorithm(intOpts.algorithm, 'integrity')
@@ -441,7 +455,9 @@ export const unseal = async (
     rawPass = password
   } else if (isObject(password)) {
     if (!hasOwn(password, passwordId) || !password[passwordId]) {
-      throw new Error(`Cannot find password: ${passwordId}`)
+      if (!/^\w+$/.test(passwordId)) throw new Error('Invalid password id')
+      const label = passwordId.length > 64 ? `${passwordId.slice(0, 64)}...` : passwordId
+      throw new Error(`Cannot find password: ${label}`)
     }
     rawPass = password[passwordId]
   } else {
@@ -451,7 +467,8 @@ export const unseal = async (
   const { encryption, integrity } = normalizePassword(rawPass, false)
   try {
     if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error('Bad options')
-    const { encryption: encOpts, integrity: intOpts } = clone(options)
+    const encOpts = pickStepOptions(options.encryption)
+    const intOpts = pickStepOptions(options.integrity)
     const intAlg = resolveAlgorithm(intOpts.algorithm, 'integrity')
     const encAlg = resolveAlgorithm(encOpts.algorithm, 'encryption')
 
@@ -470,18 +487,20 @@ export const unseal = async (
           }
         : undefined
 
+    // Compute with subtle.sign and compare locally in constant time so timing safety does not depend on the provider's
+    // subtle.verify (e.g. @peculiar/webcrypto 1.x uses early-exit Buffer.compare).
     const macKey = await deriveOrImportKey(
       _crypto,
       integrity,
       { ...intOpts, salt: hmacSalt },
       intAlg,
-      ['verify'],
+      ['sign'],
       getBaseKey,
     )
 
     const macBaseString = `${prefix}*${rawPasswordId}*${encryptionSalt}*${encryptionIv}*${encryptedB64}*${expiration}`
-    const valid = await _crypto.subtle.verify({ name: 'HMAC' }, macKey.key, tag, encodeUtf8(macBaseString))
-    if (!valid) throw new Error('Bad hmac value')
+    const expected = new Uint8Array(await _crypto.subtle.sign({ name: 'HMAC' }, macKey.key, encodeUtf8(macBaseString)))
+    if (!timingSafeEqual(expected, tag)) throw new Error('Bad hmac value')
 
     const encrypted = base64urlDecode(encryptedB64) as Bytes
     const iv = base64urlDecode(encryptionIv)
