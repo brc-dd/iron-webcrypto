@@ -2,16 +2,40 @@
 
 ## [2.0.1](https://github.com/brc-dd/iron-webcrypto/compare/v2.0.0...v2.0.1) (2026-12-28)
 
+### Security
+
+- **Canonical MAC verification & digest length check:** Decode the ticket HMAC strictly in canonical unpadded base64url (rejecting padding, whitespace, non-base64url characters, non-zero trailing bits, and non-32-byte tags before PBKDF2) and throw `'Bad hmac value'` consistently.
+- **Reject non-empty `hmacSalt` for raw integrity keys:** `unseal()` now rejects tickets with a non-empty `hmacSalt` when using a raw `Uint8Array` integrity key, closing a ticket malleability vector.
+- **Prototype-chain & algorithm role hardening:** Use `Object.hasOwn` for password maps and algorithm lookups so inherited prototype properties are never resolved, and enforce encryption vs. integrity algorithm roles at runtime.
+- **Prevent static `iv`/`salt` reuse & option mutation:** Synchronously extract only `{ algorithm, saltBits, iterations, minPasswordlength }` from `options.encryption` and `options.integrity` in `seal()` and `unseal()`, ignoring any stray `iv`/`salt` properties and snapshotting options before `await`.
+- **Expiration bypass fix:** Default omitted `timestampSkewSec` to `60` and reject non-finite values instead of silently disabling expiration checks.
+- **Sanitize and bound missing password IDs in errors:** In `unseal()`, reject non-`\w+` missing password IDs with `'Invalid password id'` and truncate valid missing IDs over 64 characters in `'Cannot find password: ...'`. In `seal()`, reject non-string `password.id`.
+- **Stop leaking decrypted plaintext in `JSON.parse` errors:** `unseal()` now throws `'Failed parsing sealed object JSON'` with a generic `SyntaxError` `cause` instead of embedding engine parser snippets of the decrypted payload.
+- **Strict UTF-8 decoding in `unseal()` & BOM preservation:** Reject invalid UTF-8 plaintext in `unseal()` (`fatal: true`) and pass `ignoreBOM: true` to both decoders so leading `U+FEFF` is preserved in `decrypt()` and `unseal()`.
+- **Reject unpaired UTF-16 surrogates in `hmacWithPassword()`:** Throw `TypeError` on non-string or ill-formed UTF-16 `data` (`!data.isWellFormed()`) so strings differing only in lone surrogates / `U+FFFD` cannot collide to the same digest.
+- **Strict base64url decoding for `iv` and ciphertext:** Reject whitespace, padding, and non-base64url characters (`+`/`/`) in `decodeBase64url()`.
+- **Buffer snapshotting, secret zeroing & least-privilege usages:** Synchronously snapshot `Uint8Array` passwords, `iv`, and `data` into fresh `ArrayBuffer`-backed views before any `await` (preventing TOCTOU mutation and supporting `SharedArrayBuffer`-backed inputs), zero temporary raw key copies in `finally` blocks of `seal()`, `unseal()`, `decrypt()`, and `hmacWithPassword()`, and request minimal `KeyUsage` sets in `seal()`/`unseal()`.
+- **Bound ticket splitting in `unseal()`:** Cap `sealed.split('*', 9)` and throw `'Incorrect number of sealed components'` on non-string inputs.
+
 ### Bug Fixes
 
-- backport security, performance, and zero-dependency encoding fixes ([#23](https://github.com/brc-dd/iron-webcrypto/issues/23)) ([aeee301](https://github.com/brc-dd/iron-webcrypto/commit/aeee30135eef5c6e9884e1913bf34cd144a8bf79))
-- **v2:** address security audit findings across library and release workflow ([#35](https://github.com/brc-dd/iron-webcrypto/issues/35)) ([8356573](https://github.com/brc-dd/iron-webcrypto/commit/8356573c2a50fe84958e67e050c6c9d16d16d2db))
-- **v2:** avoid zeroing retained key buffers and restore 2.0.0 compatibility ([#32](https://github.com/brc-dd/iron-webcrypto/issues/32)) ([df886c0](https://github.com/brc-dd/iron-webcrypto/commit/df886c0dd27bc109fcdd69e4664722ce9b72e4d9))
-- **v2:** relax ttl limit, fix decode doc, and tighten tests ([c66987d](https://github.com/brc-dd/iron-webcrypto/commit/c66987d1b7cc6863c92c837af1c53996a68a58c7))
+- **Raw HMAC keys longer than 32 bytes:** Omit `length` on raw HMAC `importKey` calls so raw integrity keys over 32 bytes work and use all key bytes (matching `@hapi/iron` and RFC 2104).
+- **Cross-realm `ArrayBuffer` support in `encodeBase64url()`:** Replace `instanceof ArrayBuffer` with `ArrayBuffer.isView()` so `crypto.subtle.sign` buffers from other realms (e.g., `vm` sandboxes or edge shims) do not emit empty MACs.
+- **Fractional `ttl` and `localtimeOffsetMsec`:** Floor timestamps in `seal()` (`Math.floor`) so fractional values no longer produce non-integer expirations rejected by `unseal()`, and validate `ttl` (`< 1e21`, finite) and `localtimeOffsetMsec` (finite).
+- **`randomBits()` and `saltBits` rounding & validation:** Round up non-multiples of 8 with `Math.ceil(bits / 8)` instead of truncating, and reject non-finite or `< 1` bit counts with `'Invalid random bits count'`.
+- **Single-pass lossless JSON serialization:** Rewrite `losslessJsonStringify` as a single traversal so getters are read at most once and sparse array holes are checked via `Object.hasOwn` instead of inheriting from `Array.prototype`.
+- **Stricter option and input validation:** Check WebCrypto availability upfront with a clear error; validate plain-object `options`/`encryption`/`integrity`, safe-integer `iterations` (`1`–`2^32 - 1`) and `minPasswordlength` (`>= 0`, defaulting to `0`), `Uint8Array` `iv`, string/`Uint8Array` `data`, and function `encode`/`decode`. Allow `{ secret: undefined, encryption, integrity }` to fall back to `encryption`/`integrity`.
 
 ### Performance Improvements
 
-- avoid per-key descriptor checks in JSON validation ([3e1e6f4](https://github.com/brc-dd/iron-webcrypto/commit/3e1e6f42e7802184a13ececcacb519ea1b6d0bb9))
+- **Parallel key derivation & shared PBKDF2 base key:** Derive encryption and integrity keys concurrently in `seal()` and reuse one imported PBKDF2 base key across both steps in `seal()` and `unseal()` when sharing a string password.
+- **Faster lossless JSON validation:** Single-pass serialization avoiding per-key `Reflect.getOwnPropertyDescriptor` lookups.
+- **Per-method native ES2025 fast paths:** Check `toBase64`, `fromBase64`, and `toHex` individually with fast lookup-table pure-JS fallbacks, and reject malformed MACs / raw-key `hmacSalt` before PBKDF2.
+
+### Packaging & Licensing
+
+- **Zero runtime dependencies:** Removed `uint8array-extras` in favor of a self-contained `src/encoding.ts`.
+- **Package metadata & licensing:** Added `"sideEffects": false` and `"./package.json"` to `exports`, and shipped `THIRD_PARTY_LICENSES.md` with the `@hapi/iron` BSD-3-Clause notice in both npm and JSR packages.
 
 ## [2.0.0](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.1...v2.0.0) (2025-11-25)
 
