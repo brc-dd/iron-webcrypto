@@ -274,7 +274,7 @@ export async function decrypt(
 
 /**
  * Calculates an unpadded base64url HMAC digest and returns `{ digest, salt }`.
- * `data` must be a well-formed UTF-16 string (unpaired surrogates throw `TypeError`).
+ * `data` must be a well-formed UTF-16 string.
  */
 export async function hmacWithPassword(
   password: Password,
