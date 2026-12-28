@@ -4,28 +4,20 @@
 
 ### ⚠ BREAKING CHANGES
 
-- the GenerateKeyOptions type is removed; use SealOptionsSub instead. ([f166328](https://github.com/brc-dd/iron-webcrypto/commit/f16632877ffdc107a0abd0d804980c85b27e8068))
-- SealOptionsSub is now a union that requires either saltBits or salt (saltBits was previously always required), and iv is no longer accepted on integrity options. ([f166328](https://github.com/brc-dd/iron-webcrypto/commit/f16632877ffdc107a0abd0d804980c85b27e8068))
-- generateKey, encrypt, decrypt, hmacWithPassword, and randomBits are no longer exported from the package entrypoint. ([d87edf1](https://github.com/brc-dd/iron-webcrypto/commit/d87edf1faa2f57d73b8e7046de2815f02a761f84))
-- SealOptionsSub.minPasswordlength has been renamed to minPasswordLength. ([d87edf1](https://github.com/brc-dd/iron-webcrypto/commit/d87edf1faa2f57d73b8e7046de2815f02a761f84))
-- The default `iron-webcrypto` entry now implements the `Fe26.3` protocol via `createSealer`. Move existing `Fe26.2` imports (`seal`, `unseal`, `defaults`) to `iron-webcrypto/legacy`; low-level internal helpers (`encrypt`, `decrypt`, `generateKey`, `hmacWithPassword`, `clone`, `randomBits`, `algorithms`, `macPrefix`, `macFormatVersion`) have been removed. See the [Migration guide](https://github.com/brc-dd/iron-webcrypto#migration) in `README.md` for details. ([#19](https://github.com/brc-dd/iron-webcrypto/issues/19)) ([f5649e4](https://github.com/brc-dd/iron-webcrypto/commit/f5649e41237d5b6f092e4b9243e59b57a6ede33b))
+- The default `iron-webcrypto` entry now implements the `Fe26.3` protocol via `createSealer`. Move existing `Fe26.2` imports (`seal`, `unseal`, `defaults`) to `iron-webcrypto/legacy`; low-level helpers (`encrypt`, `decrypt`, `generateKey`, `hmacWithPassword`, `clone`, `randomBits`, `algorithms`, `macPrefix`, `macFormatVersion`) and their types (`Key`, `Algorithms`, `GenerateKeyOptions`, `HmacResult`, `HMacResult`, `_Algorithm`) have been removed. See the [migration guide](https://github.com/brc-dd/iron-webcrypto/blob/v3.0.0/README.md#migration) for details. ([#19](https://github.com/brc-dd/iron-webcrypto/issues/19)) ([f5649e4](https://github.com/brc-dd/iron-webcrypto/commit/f5649e41237d5b6f092e4b9243e59b57a6ede33b))
 
 ### Features
 
-- add `/gcm` subpath for AEAD (wip) ([fedc2ad](https://github.com/brc-dd/iron-webcrypto/commit/fedc2ad8f952a3c77554ddd896b9c7bb72013335))
-- add `createSealer` for aead variant + derive a fresh key per ticket ([#18](https://github.com/brc-dd/iron-webcrypto/issues/18)) ([d8f4486](https://github.com/brc-dd/iron-webcrypto/commit/d8f4486a3b6d03ebd3638d44b3a233f97f7223e0))
-- implement Fe26.3 protocol and v3 API ([#19](https://github.com/brc-dd/iron-webcrypto/issues/19)) ([f5649e4](https://github.com/brc-dd/iron-webcrypto/commit/f5649e41237d5b6f092e4b9243e59b57a6ede33b))
+- implement `Fe26.3` protocol and v3 API (`createSealer`, AEAD and EtM suites, HKDF/PBKDF2/Argon2 KDFs, `aad`, key rotation, `IronError`, and `iron-webcrypto/legacy`) ([#19](https://github.com/brc-dd/iron-webcrypto/issues/19)) ([f5649e4](https://github.com/brc-dd/iron-webcrypto/commit/f5649e41237d5b6f092e4b9243e59b57a6ede33b))
 
 ### Bug Fixes
 
-- align public option types with supported behavior ([f166328](https://github.com/brc-dd/iron-webcrypto/commit/f16632877ffdc107a0abd0d804980c85b27e8068))
-- avoid zeroing retained key buffers and allow fractional legacy ttl ([#33](https://github.com/brc-dd/iron-webcrypto/issues/33)) ([1341b99](https://github.com/brc-dd/iron-webcrypto/commit/1341b99bf67bbc9430659f81aaa66838e1046067))
-- reject non-UTF-8 plaintext on unseal ([ce804d1](https://github.com/brc-dd/iron-webcrypto/commit/ce804d1ae2870189f1774259aa39674433e1dd9a))
+- reject non-UTF-8 plaintext on legacy `unseal` ([ce804d1](https://github.com/brc-dd/iron-webcrypto/commit/ce804d1ae2870189f1774259aa39674433e1dd9a))
 
 ### Performance Improvements
 
+- derive legacy encryption and integrity keys in parallel and share the PBKDF2 base key ([d87edf1](https://github.com/brc-dd/iron-webcrypto/commit/d87edf1faa2f57d73b8e7046de2815f02a761f84))
 - avoid per-key descriptor checks in JSON validation ([3e1e6f4](https://github.com/brc-dd/iron-webcrypto/commit/3e1e6f42e7802184a13ececcacb519ea1b6d0bb9))
-- derive keys and run crypto operations in parallel ([d87edf1](https://github.com/brc-dd/iron-webcrypto/commit/d87edf1faa2f57d73b8e7046de2815f02a761f84))
 
 ## [2.0.0](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.1...v2.0.0) (2025-11-25)
 
