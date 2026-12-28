@@ -1,3 +1,40 @@
+# Changelog
+
+## [1.2.2](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.1...v1.2.2) (2026-12-28)
+
+### Security
+
+- **Canonical MAC verification & local constant-time comparison:** Validate and decode the ticket HMAC strictly in canonical unpadded base64url (rejecting padding, whitespace, non-zero trailing bits, and non-32-byte tags before PBKDF2) and compare raw 32-byte digests in constant time via `subtle.sign` + a local XOR loop instead of delegating to `subtle.verify` (which is not constant-time in `@peculiar/webcrypto` 1.x).
+- **Reject non-empty `hmacSalt` for raw integrity keys:** `unseal()` now rejects tickets with a non-empty `hmacSalt` when using a raw `Uint8Array` integrity key, closing a ticket malleability vector.
+- **Prototype-chain & algorithm role hardening:** Freeze `algorithms`, use own-property checks (`hasOwn`) for password maps and algorithms, replace the plain-object base64 lookup table with a `Uint8Array`, and reject mismatched algorithm roles at runtime (e.g., `'sha256'` in encryption or AES ciphers in integrity).
+- **Prevent static `iv`/`salt` reuse in `seal()`:** Whitelist only `{ algorithm, saltBits, iterations, minPasswordlength }` from `options.encryption` and `options.integrity` in `seal()` and `unseal()`, ignoring any stray `iv` or `salt` properties.
+- **Expiration bypass fix:** Default omitted `timestampSkewSec` to `60` and `localtimeOffsetMsec` to `0`, and reject non-finite values instead of silently disabling expiration checks.
+- **Sanitize and bound missing password IDs in errors:** In `unseal()`, reject non-`\w+` missing password IDs with `'Invalid password id'` and truncate valid missing IDs over 64 characters in `'Cannot find password: ...'`. In `seal()`, reject non-string `password.id`.
+- **Strict UTF-8 decoding in `unseal()` & BOM preservation:** Reject invalid UTF-8 plaintext in `unseal()` (where `TextDecoder` `fatal` is supported) and pass `ignoreBOM: true` across decoders so leading `U+FEFF` is preserved in `decrypt()`/`bufferToString()` and not silently stripped before `JSON.parse` in `unseal()`.
+- **Reject unpaired UTF-16 surrogates in `hmacWithPassword()`:** Throw `TypeError` on non-string or ill-formed UTF-16 `data` so distinct strings differing only in lone surrogates / `U+FFFD` cannot produce identical digests.
+- **Buffer snapshotting & secret zeroing:** Synchronously copy `Uint8Array` passwords, `iv`, and `data` into fresh `ArrayBuffer`-backed views before any `await` (preventing TOCTOU mutation and enabling `SharedArrayBuffer`-backed inputs) and zero temporary raw key copies in `finally` blocks of `seal()`, `unseal()`, `decrypt()`, and `hmacWithPassword()`.
+- **Direct `subtle.deriveKey` & least-privilege usages:** Derive PBKDF2 keys directly via `subtle.deriveKey` instead of `deriveBits` + `importKey` (avoiding raw derived key bytes in JS) and request minimal `KeyUsage` sets in `seal()` and `unseal()`.
+- **Bound ticket splitting in `unseal()`:** Cap `sealed.split('*', 9)` and handle non-string inputs cleanly with `'Incorrect number of sealed components'`.
+
+### Bug Fixes
+
+- **`generateKey()` with `defaults.integrity`:** Infer HMAC mode automatically from `algorithm === 'sha256'` without requiring `hmac: true` (`options.hmac` is now deprecated and ignored).
+- **Fractional `ttl` and `localtimeOffsetMsec`:** Floor timestamps in `seal()` (`Math.floor`) so fractional values no longer produce non-integer expirations rejected by `unseal()`, and reject non-finite or `>= 1e21` `ttl` values with `'Bad options: ttl'`.
+- **`randomBits()` validation:** Reject `NaN`, `Infinity`, and non-numbers with `'Invalid random bits count'`.
+- **`base64urlDecode()` validation:** Reject invalid `len % 4 === 1` inputs and misplaced or excess `=` padding instead of decoding them silently.
+- **Stricter option and input validation:** Validate plain-object `options`/`encryption`/`integrity`, safe-integer `iterations` (`1`–`2^32 - 1`) and `minPasswordlength` (`>= 0`, defaulting to `0`), `Uint8Array` `iv`, string/`Uint8Array` `data`, and reject spoofed array-like passwords. Allow `{ secret: undefined, encryption, integrity }` to fall back to `encryption`/`integrity`.
+
+### Performance Improvements
+
+- **Parallel key derivation & shared PBKDF2 base key:** Derive encryption and integrity keys concurrently in `seal()` and reuse a single imported PBKDF2 base key across both steps in `seal()` and `unseal()` when sharing a string password.
+- **Native ES2025 encoding fast paths & clean-room fallbacks:** Use `Uint8Array.prototype.toBase64`, `Uint8Array.fromBase64`, and `Uint8Array.prototype.toHex` when available, backed by lookup-table pure-JS fallbacks (replacing the `@smithy/util-base64`-derived implementation).
+- **Cached lazy `TextEncoder`/`TextDecoder` instances** and single-step `subtle.deriveKey`.
+
+### Packaging & Types
+
+- **Improved TypeScript compatibility (`_Crypto` / `_SubtleCrypto`):** Reworked `_Crypto` and `_SubtleCrypto` with method syntax, generic key type `K`, structural algorithm params, and TS `< 5.7` / `5.7+` compatible `Uint8Array` types (fixing `strictFunctionTypes` errors with Node `webcrypto`, `globalThis.crypto`, and `@peculiar/webcrypto`; note `_SubtleCrypto` now expects `deriveKey` instead of `deriveBits`).
+- **Package exports & licensing:** Added `"./package.json"` to `exports`, removed the unused `runkit` example file, and shipped `THIRD_PARTY_LICENSES.md` with the `@hapi/iron` BSD-3-Clause notice in both npm and JSR packages.
+
 ## [1.2.1](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.0...v1.2.1) (2024-05-09)
 
 ### Bug Fixes
