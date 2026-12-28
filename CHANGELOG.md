@@ -1,3 +1,24 @@
+# Changelog
+
+## [3.0.0](https://github.com/brc-dd/iron-webcrypto/compare/v2.0.0...v3.0.0) (2026-12-28)
+
+### ⚠ BREAKING CHANGES
+
+- The default `iron-webcrypto` entry now implements the `Fe26.3` protocol via `createSealer`. Move existing `Fe26.2` imports (`seal`, `unseal`, `defaults`) to `iron-webcrypto/legacy`; low-level helpers (`encrypt`, `decrypt`, `generateKey`, `hmacWithPassword`, `clone`, `randomBits`, `algorithms`, `macPrefix`, `macFormatVersion`) and their types (`Key`, `Algorithms`, `GenerateKeyOptions`, `HmacResult`, `HMacResult`, `_Algorithm`) have been removed. See the [migration guide](https://github.com/brc-dd/iron-webcrypto/blob/v3.0.0/README.md#migration) for details. ([#19](https://github.com/brc-dd/iron-webcrypto/issues/19)) ([f5649e4](https://github.com/brc-dd/iron-webcrypto/commit/f5649e41237d5b6f092e4b9243e59b57a6ede33b))
+
+### Features
+
+- implement `Fe26.3` protocol and v3 API (`createSealer`, AEAD and EtM suites, HKDF/PBKDF2/Argon2 KDFs, `aad`, key rotation, `IronError`, and `iron-webcrypto/legacy`) ([#19](https://github.com/brc-dd/iron-webcrypto/issues/19)) ([f5649e4](https://github.com/brc-dd/iron-webcrypto/commit/f5649e41237d5b6f092e4b9243e59b57a6ede33b))
+
+### Bug Fixes
+
+- reject non-UTF-8 plaintext on legacy `unseal` ([ce804d1](https://github.com/brc-dd/iron-webcrypto/commit/ce804d1ae2870189f1774259aa39674433e1dd9a))
+
+### Performance Improvements
+
+- derive legacy encryption and integrity keys in parallel and share the PBKDF2 base key ([d87edf1](https://github.com/brc-dd/iron-webcrypto/commit/d87edf1faa2f57d73b8e7046de2815f02a761f84))
+- avoid per-key descriptor checks in JSON validation ([3e1e6f4](https://github.com/brc-dd/iron-webcrypto/commit/3e1e6f42e7802184a13ececcacb519ea1b6d0bb9))
+
 ## [2.0.0](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.1...v2.0.0) (2025-11-25)
 
 ### ⚠ BREAKING CHANGES
