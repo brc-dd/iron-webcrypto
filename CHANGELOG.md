@@ -1,3 +1,14 @@
+# Changelog
+
+## [1.2.2](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.1...v1.2.2) (2026-12-28)
+
+### Bug Fixes
+
+- backport security, performance, and clean-room encoding fixes ([#22](https://github.com/brc-dd/iron-webcrypto/issues/22)) ([4bb17a1](https://github.com/brc-dd/iron-webcrypto/commit/4bb17a17413178540d2ae8b9c4328d487de5e851))
+- **v1:** address security audit findings across library and release workflow ([#36](https://github.com/brc-dd/iron-webcrypto/issues/36)) ([be99193](https://github.com/brc-dd/iron-webcrypto/commit/be99193a1df34b5fdf08f3bd919aa12c1dbe2983))
+- **v1:** avoid zeroing retained key buffers and restore 1.2.1 compatibility ([#31](https://github.com/brc-dd/iron-webcrypto/issues/31)) ([e8585c8](https://github.com/brc-dd/iron-webcrypto/commit/e8585c8eecb7d9a98bf76b773fad72de88cf0744))
+- **v1:** relax ttl limit and cover null offset and missing step options ([78023d0](https://github.com/brc-dd/iron-webcrypto/commit/78023d0730c41dd2cd931d9ba74a39d77bb1b8c9))
+
 ## [1.2.1](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.0...v1.2.1) (2024-05-09)
 
 ### Bug Fixes
