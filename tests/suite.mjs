@@ -811,9 +811,8 @@ export function registerTests(Iron, webCrypto, harness) {
       it('verifies HMAC locally via subtle.sign instead of relying on subtle.verify', async () => {
         const sealed = await Iron.seal(webCrypto, obj, password, Iron.defaults)
         const tampered = sealed.slice(0, -1) + (sealed.endsWith('A') ? 'B' : 'A')
-        /** @type {WebCryptoLike} */
         const noVerifyCrypto = {
-          getRandomValues: (array) => webCrypto.getRandomValues(array),
+          getRandomValues: webCrypto.getRandomValues.bind(webCrypto),
           subtle: {
             importKey: webCrypto.subtle.importKey.bind(webCrypto.subtle),
             deriveKey: webCrypto.subtle.deriveKey.bind(webCrypto.subtle),
