@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { createCipheriv, createHmac } from 'node:crypto'
 import { describe, it } from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import * as Iron from 'iron-webcrypto'
 
@@ -386,6 +387,13 @@ describe('Iron', () => {
       assert.equal(await Iron.decrypt(password, options, encrypted), '\ufffdA')
     })
 
+    it('preserves a leading U+FEFF (BOM)', async () => {
+      const bomText = '\ufeffadmin'
+      const { encrypted, key } = await Iron.encrypt(password, Iron.defaults.encryption, bomText)
+      const options = { ...Iron.defaults.encryption, salt: key.salt, iv: key.iv }
+      assert.equal(await Iron.decrypt(password, options, encrypted), bomText)
+    })
+
     it('returns an error when password is missing or algorithm is not a cipher', async () => {
       // @ts-expect-error testing missing password and options
       await assertRejects(Iron.decrypt(null, null, 'data'), 'Empty password')
@@ -412,6 +420,40 @@ describe('Iron', () => {
       const mac = await Iron.hmacWithPassword(key, Iron.defaults.integrity, data)
       assert.equal(mac.digest, digest)
     })
+
+    it('rejects strings with unpaired surrogates', async () => {
+      await assert.rejects(
+        Iron.hmacWithPassword(password, Iron.defaults.integrity, 'a\ud800'),
+        new TypeError('Data must be a well-formed string'),
+      )
+      await assert.rejects(
+        Iron.hmacWithPassword(password, Iron.defaults.integrity, 'a\udfff'),
+        new TypeError('Data must be a well-formed string'),
+      )
+    })
+
+    it('encodes cross-realm ArrayBuffer MAC results', async () => {
+      const origSign = crypto.subtle.sign.bind(crypto.subtle)
+      /** @type {typeof crypto.subtle.sign} */
+      const crossRealmSign = async (...args) => {
+        const res = await origSign(...args)
+        return runInNewContext('new Uint8Array(bytes).buffer', { bytes: new Uint8Array(res) })
+      }
+      const desc = Object.getOwnPropertyDescriptor(crypto.subtle, 'sign')
+      Object.defineProperty(crypto.subtle, 'sign', { value: crossRealmSign, configurable: true, writable: true })
+      try {
+        const key = Iron.randomBits(256)
+        const expected = createHmac('sha256', key).update('hello').digest('base64url')
+        const mac = await Iron.hmacWithPassword(key, Iron.defaults.integrity, 'hello')
+        assert.equal(mac.digest, expected)
+        const sealed = await Iron.seal(obj, key, Iron.defaults)
+        assert.equal(sealed.split('*')[7]?.length, 43)
+        assert.deepEqual(await Iron.unseal(sealed, key, Iron.defaults), obj)
+      } finally {
+        if (desc) Object.defineProperty(crypto.subtle, 'sign', desc)
+        else delete (/** @type {any} */ (crypto.subtle).sign)
+      }
+    })
   })
 
   describe('seal()', () => {
@@ -435,6 +477,21 @@ describe('Iron', () => {
         Iron.seal('data', password, { ...Iron.defaults, localtimeOffsetMsec: Infinity }),
         'Bad options: localtimeOffsetMsec',
       )
+    })
+
+    it('ignores iv and salt properties passed on step options', async () => {
+      const staticIv = new Uint8Array(16).fill(1)
+      const options = {
+        ...Iron.defaults,
+        encryption: { ...Iron.defaults.encryption, iv: staticIv, salt: 'deadbeef' },
+        integrity: { ...Iron.defaults.integrity, salt: 'cafebabe' },
+      }
+      const first = (await Iron.seal(obj, password, options)).split('*')
+      const second = (await Iron.seal(obj, password, options)).split('*')
+      assert.notEqual(first[2], 'deadbeef')
+      assert.notEqual(first[6], 'cafebabe')
+      for (const i of [2, 3, 6]) assert.notEqual(first[i], second[i])
+      assert.deepEqual(await Iron.unseal(first.join('*'), password, options), obj)
     })
 
     it('returns an error when password.id is invalid', async () => {
@@ -536,6 +593,22 @@ describe('Iron', () => {
       const inherited = Object.create({ k1: password })
       const inheritedTicket = await Iron.seal(obj, { id: 'k1', secret: password }, Iron.defaults)
       await assertRejects(Iron.unseal(inheritedTicket, inherited, Iron.defaults), 'Cannot find password: k1')
+
+      const badIdParts = [...baseParts]
+      badIdParts[1] = 'x\nFAKE LOG \u001b[2K<b>'
+      await assert.rejects(Iron.unseal(badIdParts.join('*'), { default: password }, Iron.defaults), (err) => {
+        assert.ok(err instanceof Error)
+        assert.equal(err.message, 'Invalid password id')
+        return true
+      })
+
+      const longIdParts = [...baseParts]
+      longIdParts[1] = 'a'.repeat(1000)
+      await assert.rejects(Iron.unseal(longIdParts.join('*'), { default: password }, Iron.defaults), (err) => {
+        assert.ok(err instanceof Error)
+        assert.equal(err.message, `Cannot find password: ${'a'.repeat(64)}...`)
+        return true
+      })
     })
 
     it('returns an error when mac prefix is wrong', async () => {
@@ -616,6 +689,15 @@ describe('Iron', () => {
         assert.ok(err.cause instanceof SyntaxError)
         return true
       })
+    })
+
+    it('preserves a leading U+FEFF (BOM) on unseal', async () => {
+      const bomText = '\ufeffadmin'
+      const sealed = await Iron.seal(bomText, password, { ...Iron.defaults, encode: (s) => String(s) })
+      assert.equal(await Iron.unseal(sealed, password, { ...Iron.defaults, decode: (s) => s }), bomText)
+
+      const bomJson = await Iron.seal('\ufeff{"a":1}', password, { ...Iron.defaults, encode: (s) => String(s) })
+      await assertRejects(Iron.unseal(bomJson, password, Iron.defaults), 'Failed parsing sealed object JSON')
     })
 
     it('rejects non-UTF-8 decrypted plaintext', async () => {

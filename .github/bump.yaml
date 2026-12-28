@@ -10,8 +10,10 @@ release:
 
 hooks:
   post_bump:
+    - pnpm install --frozen-lockfile
     - pnpm format CHANGELOG.md package.json jsr.json
   post_tag:
+    - pnpm install --frozen-lockfile
     - pnpm build
     - pnpm publish --no-git-checks --tag "$GH_BUMP_CHANNEL"
     - pnpm jsr publish
