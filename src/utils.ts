@@ -10,19 +10,42 @@ export function assertWebCrypto(): void {
   }
 }
 
+const typedArrayTagDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(
+  /* @__PURE__ */ Object.getPrototypeOf(Uint8Array.prototype),
+  Symbol.toStringTag,
+)
+const arrayBufferByteLengthDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')
+
+function isArrayBuffer(value: unknown): boolean {
+  if (value instanceof ArrayBuffer) return true
+  if (Object.prototype.toString.call(value) !== '[object ArrayBuffer]') return false
+  try {
+    arrayBufferByteLengthDesc?.get?.call(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Realm-independent `Uint8Array` check. */
+export function isUint8Array(value: unknown): value is Uint8Array {
+  if (value instanceof Uint8Array) return true
+  return ArrayBuffer.isView(value) && typedArrayTagDesc?.get?.call(value) === 'Uint8Array'
+}
+
 export function isObject(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === 'object' &&
     value !== null &&
     !Array.isArray(value) &&
     !ArrayBuffer.isView(value) &&
-    !(value instanceof ArrayBuffer)
+    !isArrayBuffer(value)
   )
 }
 
 /** Returns a fresh `ArrayBuffer`-backed copy of a `Uint8Array`, or `undefined` for any other value. */
 export function copyBytes(value: unknown): Bytes | undefined {
-  if (!(value instanceof Uint8Array)) return undefined
+  if (!isUint8Array(value)) return undefined
   try {
     return new Uint8Array(value)
   } catch {
@@ -69,6 +92,7 @@ function serializeJson(value: unknown, ancestors?: Set<object>): string {
   if (seen.has(value)) throw new TypeError()
 
   if (Array.isArray(value)) {
+    if ('toJSON' in value) throw new TypeError()
     const len = value.length
     seen.add(value)
     try {
@@ -85,7 +109,7 @@ function serializeJson(value: unknown, ancestors?: Set<object>): string {
   }
 
   const proto = Object.getPrototypeOf(value)
-  if (proto !== Object.prototype && proto !== null) throw new TypeError()
+  if (proto !== null && !isPlainObjectProto(proto)) throw new TypeError()
 
   const keys = Object.keys(value)
   if (keys.length !== Reflect.ownKeys(value).length) throw new TypeError()
@@ -105,4 +129,12 @@ function serializeJson(value: unknown, ancestors?: Set<object>): string {
   } finally {
     seen.delete(value)
   }
+}
+
+function isPlainObjectProto(proto: unknown): boolean {
+  if (proto === Object.prototype) return true
+  if (proto === null || typeof proto !== 'object' || Object.getPrototypeOf(proto) !== null) return false
+  const desc = Object.getOwnPropertyDescriptor(proto, 'constructor')
+  if (!desc || !('value' in desc) || typeof desc.value !== 'function') return false
+  return desc.value.prototype === proto && desc.value instanceof desc.value
 }
