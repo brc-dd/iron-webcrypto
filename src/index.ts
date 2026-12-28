@@ -8,6 +8,7 @@ import {
   encodeUtf8,
   hasOwn,
   isObject,
+  isUint8Array,
   isWellFormedString,
   timingSafeEqual,
 } from './internal.ts'
@@ -236,9 +237,11 @@ export const encrypt = async (
   // Do not zero `secret`: the returned `key` may retain a view of it on runtimes like webcrypto-core 1.7.x.
   const secret = snapshotSecret(password)
   if (!isObject(options)) throw new Error('Bad options')
-  const alg = resolveAlgorithm(options.algorithm, 'encryption')
+  const { algorithm } = options
+  const alg = resolveAlgorithm(algorithm, 'encryption')
+  const dataBytes = toDataBytes(data)
   const key = await deriveOrImportKey(_crypto, secret, options, alg, ['encrypt', 'decrypt'])
-  const encrypted = await _crypto.subtle.encrypt(cipherParams(options.algorithm, key.iv), key.key, toDataBytes(data))
+  const encrypted = await _crypto.subtle.encrypt(cipherParams(algorithm, key.iv), key.key, dataBytes)
   return { encrypted: new Uint8Array(encrypted), key }
 }
 
@@ -259,9 +262,11 @@ export const decrypt = async (
   const secret = snapshotSecret(password)
   try {
     if (!isObject(options)) throw new Error('Bad options')
-    const alg = resolveAlgorithm(options.algorithm, 'encryption')
+    const { algorithm } = options
+    const alg = resolveAlgorithm(algorithm, 'encryption')
+    const dataBytes = toDataBytes(data)
     const key = await deriveOrImportKey(_crypto, secret, options, alg, ['encrypt', 'decrypt'])
-    const decrypted = await _crypto.subtle.decrypt(cipherParams(options.algorithm, key.iv), key.key, toDataBytes(data))
+    const decrypted = await _crypto.subtle.decrypt(cipherParams(algorithm, key.iv), key.key, dataBytes)
     return bufferToString(new Uint8Array(decrypted))
   } finally {
     zeroSecret(secret)
@@ -302,7 +307,7 @@ interface SnapshottedPassword {
 }
 
 const normalizePassword = (raw: unknown, readId: boolean): SnapshottedPassword => {
-  if (typeof raw === 'string' || raw instanceof Uint8Array) {
+  if (typeof raw === 'string' || isUint8Array(raw)) {
     const single = snapshotSecret(raw)
     return { id: '', encryption: single, integrity: single }
   }
@@ -451,11 +456,11 @@ export const unseal = async (
   const passwordId = rawPasswordId || 'default'
   let rawPass: unknown
 
-  if (typeof password === 'string' || password instanceof Uint8Array) {
+  if (typeof password === 'string' || isUint8Array(password)) {
     rawPass = password
   } else if (isObject(password)) {
     if (!hasOwn(password, passwordId) || !password[passwordId]) {
-      if (!/^\w+$/.test(passwordId)) throw new Error('Invalid password id')
+      if (!/^\w+$/.test(passwordId)) throw new Error('Cannot find password: [invalid]')
       const label = passwordId.length > 64 ? `${passwordId.slice(0, 64)}...` : passwordId
       throw new Error(`Cannot find password: ${label}`)
     }

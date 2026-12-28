@@ -25,5 +25,5 @@ export interface _SubtleCrypto<K = object> {
   encrypt(params: Cipher, key: K, data: Bytes): Promise<ArrayBuffer>
   decrypt(params: Cipher, key: K, data: Bytes): Promise<ArrayBuffer>
   sign(algorithm: Mac, key: K, data: Bytes): Promise<ArrayBuffer>
-  verify(algorithm: Mac, key: K, signature: Bytes, data: Bytes): Promise<boolean>
+  verify?(algorithm: Mac, key: K, signature: Bytes, data: Bytes): Promise<boolean>
 }

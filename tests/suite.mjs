@@ -175,7 +175,6 @@ export function registerTests(Iron, webCrypto, harness) {
           encrypt: webCrypto.subtle.encrypt.bind(webCrypto.subtle),
           decrypt: webCrypto.subtle.decrypt.bind(webCrypto.subtle),
           sign: webCrypto.subtle.sign.bind(webCrypto.subtle),
-          verify: webCrypto.subtle.verify.bind(webCrypto.subtle),
         },
       }
       const sealed = await Iron.seal(minimalCrypto, obj, password, Iron.defaults)
@@ -200,7 +199,6 @@ export function registerTests(Iron, webCrypto, harness) {
           encrypt: subtle.encrypt.bind(subtle),
           decrypt: subtle.decrypt.bind(subtle),
           sign: subtle.sign.bind(subtle),
-          verify: subtle.verify.bind(subtle),
         },
       }
       const key = Uint8Array.from({ length: 32 }, (_, i) => i + 1)
@@ -688,7 +686,7 @@ export function registerTests(Iron, webCrypto, harness) {
           Iron.unseal(webCrypto, badIdParts.join('*'), { default: password }, Iron.defaults),
           (err) => {
             assert.ok(err instanceof Error)
-            assert.equal(err.message, 'Invalid password id')
+            assert.equal(err.message, 'Cannot find password: [invalid]')
             return true
           },
         )
@@ -901,6 +899,23 @@ export function registerTests(Iron, webCrypto, harness) {
         const mac = await Iron.hmacWithPassword(webCrypto, password, options, macBaseString)
         const ticket = `${macBaseString}*${mac.salt}*${mac.digest}`
         await checkRejects(Iron.unseal(webCrypto, ticket, password, Iron.defaults), 'Invalid expiration')
+      })
+
+      it('snapshots data and algorithm before awaiting in encrypt and decrypt', async () => {
+        const plain = new Uint8Array([65])
+        const encOpts = { ...Iron.defaults.encryption }
+        // @ts-expect-error testing Uint8Array input passed to encrypt at runtime
+        const encPromise = Iron.encrypt(webCrypto, password, encOpts, plain)
+        plain[0] = 66
+        encOpts.algorithm = 'aes-128-ctr'
+        const { encrypted, key } = await encPromise
+
+        const ct = new Uint8Array(encrypted)
+        const decOpts = { ...Iron.defaults.encryption, salt: key.salt, iv: key.iv }
+        const decPromise = Iron.decrypt(webCrypto, password, decOpts, ct)
+        ct.fill(0)
+        decOpts.algorithm = 'aes-128-ctr'
+        assert.equal(await decPromise, 'A')
       })
     })
   })

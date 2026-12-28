@@ -76,14 +76,32 @@ function decodeCanonicalBase64url(text) {
 	}
 	return decodeBase64urlBody(text);
 }
+const typedArrayTagDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(/* @__PURE__ */ Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag);
+const arrayBufferByteLengthDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength");
+function isArrayBuffer(value) {
+	if (value instanceof ArrayBuffer) return true;
+	if (Object.prototype.toString.call(value) !== "[object ArrayBuffer]") return false;
+	try {
+		var _arrayBufferByteLengt;
+		arrayBufferByteLengthDesc === null || arrayBufferByteLengthDesc === void 0 || (_arrayBufferByteLengt = arrayBufferByteLengthDesc.get) === null || _arrayBufferByteLengt === void 0 || _arrayBufferByteLengt.call(value);
+		return true;
+	} catch (_unused2) {
+		return false;
+	}
+}
+function isUint8Array(value) {
+	var _typedArrayTagDesc$ge;
+	if (value instanceof Uint8Array) return true;
+	return ArrayBuffer.isView(value) && (typedArrayTagDesc === null || typedArrayTagDesc === void 0 || (_typedArrayTagDesc$ge = typedArrayTagDesc.get) === null || _typedArrayTagDesc$ge === void 0 ? void 0 : _typedArrayTagDesc$ge.call(value)) === "Uint8Array";
+}
 function isObject(value) {
-	return typeof value === "object" && value !== null && !Array.isArray(value) && !ArrayBuffer.isView(value) && !(value instanceof ArrayBuffer);
+	return typeof value === "object" && value !== null && !Array.isArray(value) && !ArrayBuffer.isView(value) && !isArrayBuffer(value);
 }
 function copyBytes(value) {
-	if (!(value instanceof Uint8Array)) return void 0;
+	if (!isUint8Array(value)) return void 0;
 	try {
 		return new Uint8Array(value);
-	} catch (_unused2) {
+	} catch (_unused3) {
 		return;
 	}
 }
@@ -303,8 +321,11 @@ const toDataBytes = (data) => {
 const encrypt = async (_crypto, password, options, data) => {
 	const secret = snapshotSecret(password);
 	if (!isObject(options)) throw new Error("Bad options");
-	const key = await deriveOrImportKey(_crypto, secret, options, resolveAlgorithm(options.algorithm, "encryption"), ["encrypt", "decrypt"]);
-	const encrypted = await _crypto.subtle.encrypt(cipherParams(options.algorithm, key.iv), key.key, toDataBytes(data));
+	const { algorithm } = options;
+	const alg = resolveAlgorithm(algorithm, "encryption");
+	const dataBytes = toDataBytes(data);
+	const key = await deriveOrImportKey(_crypto, secret, options, alg, ["encrypt", "decrypt"]);
+	const encrypted = await _crypto.subtle.encrypt(cipherParams(algorithm, key.iv), key.key, dataBytes);
 	return {
 		encrypted: new Uint8Array(encrypted),
 		key
@@ -314,8 +335,11 @@ const decrypt = async (_crypto, password, options, data) => {
 	const secret = snapshotSecret(password);
 	try {
 		if (!isObject(options)) throw new Error("Bad options");
-		const key = await deriveOrImportKey(_crypto, secret, options, resolveAlgorithm(options.algorithm, "encryption"), ["encrypt", "decrypt"]);
-		const decrypted = await _crypto.subtle.decrypt(cipherParams(options.algorithm, key.iv), key.key, toDataBytes(data));
+		const { algorithm } = options;
+		const alg = resolveAlgorithm(algorithm, "encryption");
+		const dataBytes = toDataBytes(data);
+		const key = await deriveOrImportKey(_crypto, secret, options, alg, ["encrypt", "decrypt"]);
+		const decrypted = await _crypto.subtle.decrypt(cipherParams(algorithm, key.iv), key.key, dataBytes);
 		return bufferToString(new Uint8Array(decrypted));
 	} finally {
 		zeroSecret(secret);
@@ -337,7 +361,7 @@ const hmacWithPassword = async (_crypto, password, options, data) => {
 	}
 };
 const normalizePassword = (raw, readId) => {
-	if (typeof raw === "string" || raw instanceof Uint8Array) {
+	if (typeof raw === "string" || isUint8Array(raw)) {
 		const single = snapshotSecret(raw);
 		return {
 			id: "",
@@ -439,10 +463,10 @@ const unseal = async (_crypto, sealed, password, options) => {
 	}
 	const passwordId = rawPasswordId || "default";
 	let rawPass;
-	if (typeof password === "string" || password instanceof Uint8Array) rawPass = password;
+	if (typeof password === "string" || isUint8Array(password)) rawPass = password;
 	else if (isObject(password)) {
 		if (!hasOwn(password, passwordId) || !password[passwordId]) {
-			if (!/^\w+$/.test(passwordId)) throw new Error("Invalid password id");
+			if (!/^\w+$/.test(passwordId)) throw new Error("Cannot find password: [invalid]");
 			const label = passwordId.length > 64 ? `${passwordId.slice(0, 64)}...` : passwordId;
 			throw new Error(`Cannot find password: ${label}`);
 		}
