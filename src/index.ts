@@ -273,7 +273,7 @@ export const decrypt = async (
  * @param _crypto WebCrypto implementation
  * @param password Password string or raw key `Uint8Array`
  * @param options Integrity algorithm and key-derivation options
- * @param data Well-formed UTF-16 string to calculate the HMAC over (unpaired surrogates throw `TypeError`)
+ * @param data Well-formed UTF-16 string to calculate the HMAC over
  * @returns Object containing the base64url `digest` and `salt`
  */
 export const hmacWithPassword = async (

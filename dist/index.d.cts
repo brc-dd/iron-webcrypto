@@ -124,8 +124,6 @@ export declare const stringToBuffer: (value: string) => Uint8Array;
 export declare const bufferToString: (value: Uint8Array) => string;
 /**
  * Decodes an unpadded (or validly `=`-padded) base64url string into a `Uint8Array`.
- * Accepts optional `=` padding and ignores unused trailing bits; do not use the encoded text as a canonical cache or
- * revocation key.
  *
  * @see https://www.rfc-editor.org/rfc/rfc4648#section-5
  */
@@ -202,7 +200,7 @@ export declare const decrypt: (_crypto: _Crypto, password: Password, options: Ge
  * @param _crypto WebCrypto implementation
  * @param password Password string or raw key `Uint8Array`
  * @param options Integrity algorithm and key-derivation options
- * @param data Well-formed UTF-16 string to calculate the HMAC over (unpaired surrogates throw `TypeError`)
+ * @param data Well-formed UTF-16 string to calculate the HMAC over
  * @returns Object containing the base64url `digest` and `salt`
  */
 export declare const hmacWithPassword: (_crypto: _Crypto, password: Password, options: GenerateKeyOptions<IntegrityAlgorithm>, data: string) => Promise<HMacResult>;
