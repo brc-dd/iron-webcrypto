@@ -61,7 +61,7 @@ const unsealed = await Iron.unseal(sealed, password, Iron.defaults)
 
 ## API
 
-Reference: [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/2.0.0) · [npmx](https://npmx.dev/package-docs/iron-webcrypto/v/2.0.0)\
+Reference: [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/2.0.1) · [npmx](https://npmx.dev/package-docs/iron-webcrypto/v/2.0.1)\
 Background: [@hapi/iron docs](https://hapi.dev/module/iron/)
 
 - `defaults`: Frozen default `SealOptions` (AES-256-CBC + SHA-256, 256-bit salts, 1 PBKDF2 iteration, no TTL).
