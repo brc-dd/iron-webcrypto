@@ -1,5 +1,36 @@
 # Changelog
 
+## [2.0.2](https://github.com/brc-dd/iron-webcrypto/compare/v2.0.1...v2.0.2) (2026-12-29)
+
+### Security
+
+- **Reject unpaired UTF-16 surrogates in `seal()`, `encrypt()`, and `decrypt()`:** Check `isWellFormed()` on `JSON.rawJSON()` values, custom `encode` return values, and string `data` inputs (matching `hmacWithPassword()`) so lone surrogates fail instead of silently turning into `U+FFFD`.
+- **Require explicit `iv` and `salt` in `decrypt()`:** Throw `'Missing iv'` when `options.iv` is omitted and `'Missing salt'` for string passwords when `options.salt` is missing or empty, instead of generating random values and returning garbled plaintext.
+- **Harden `pickStepOptions()` against `Object.prototype` pollution:** Include own `salt: undefined` and `iv: undefined` properties so `seal()` cannot inherit `salt`/`iv` from a polluted prototype.
+- **Reject arrays with `toJSON`:** Reject arrays carrying an own or inherited `toJSON` property in the default lossless JSON serializer instead of silently ignoring the method.
+
+### Bug Fixes
+
+- **Cross-realm plain objects and `Uint8Array` keys:** Accept plain objects and `Uint8Array` secrets, IVs, and data created in other JavaScript realms (e.g., Next.js edge routes, `node:vm`, Jest ESM) while rejecting non-plain objects and forged null-prototype classes.
+- **Restore `main` field in published `package.json`:** Re-added `"main": "./dist/index.js"` in `publishConfig` so tools and TypeScript `moduleResolution: "node"` that ignore `exports` resolve the package again.
+- **`JSON.rawJSON()` support:** Emit well-formed `JSON.rawJSON()` values verbatim in the default lossless JSON serializer instead of serializing them as `{ rawJSON }` objects.
+- **Validate custom `encode` return type:** Reject non-string return values from custom `encode` (e.g., binary `Uint8Array` from MessagePack/CBOR) with `TypeError('Encoded value must be a string')` before encryption instead of sealing an unreadable ticket.
+- **Error prefix, input snapshotting, and Proxy compatibility:** Return `'Cannot find password: [invalid]'` for unknown non-`\w+` key IDs (preserving `Cannot find password:` prefix matching without reflecting untrusted input), snapshot `data` and `options.algorithm` before `await` in `encrypt()`/`decrypt()`, and avoid `Symbol.toStringTag` reads in `isArrayBuffer()` so `Proxy` key maps with string-only `get` traps work.
+
+### Performance Improvements
+
+- **Faster lossless JSON serialization & base64url decoding:** Ported the optimized strict JSON serializer, faster base64url decoding (`tryDecodeBase64url` with >96-char native threshold and hoisted native options), and direct `sealed.slice()` for `macBaseString` in `unseal()`.
+
+### Types & Documentation
+
+- **Restore `exactOptionalPropertyTypes` compatibility:** Kept `SealOptions.encode` and `SealOptions.decode` without explicit `| undefined` (matching `2.0.0`).
+- **Documentation:** Added a base64url wrapper example for binary custom encoders (MessagePack/CBOR), warned that `encrypt()`/`decrypt()` are unauthenticated primitives, noted recursive nesting-depth behavior, and noted that defense against a polluted `Object.prototype` is out of scope.
+
+### Notes
+
+- `timestampSkewSec: null` (not permitted by TypeScript types) is treated as unset (`60` seconds, matching `2.0.1`) rather than `0` as in `2.0.0`; pass numeric `0` explicitly for zero skew.
+- Tickets created on `2.0.0` with `saltBits` 1–7 stored empty salts (`""`) which `2.0.1`+ cannot read (`iron-webcrypto/legacy` in v3 reads them).
+
 ## [2.0.1](https://github.com/brc-dd/iron-webcrypto/compare/v2.0.0...v2.0.1) (2026-12-28)
 
 ### Security
