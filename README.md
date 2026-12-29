@@ -191,7 +191,7 @@ await sealer.unseal(ticket, { aad: 'team-8' }) // rejects with IronError('INTEGR
 
 ### Custom Codecs
 
-By default, `iron-webcrypto` uses its built-in strict JSON codec (`json`). It accepts only values that round-trip cleanly through JSON: `null`, booleans, finite numbers, strings, dense plain arrays, and plain objects (`undefined` object properties are omitted and `-0` becomes `0`). Values that `JSON.stringify` would silently coerce or drop (`NaN`, `Infinity`, `Date`, `Map`, class instances, sparse arrays, symbol keys, or objects with a `toJSON` method) are rejected with `ENCODE`.
+By default, `iron-webcrypto` uses its built-in strict JSON codec (`json`). It accepts only values that round-trip cleanly through JSON: `null`, booleans, finite numbers, strings, dense plain arrays, plain objects, and `JSON.rawJSON()` values (`undefined` object properties are omitted and `-0` becomes `0`). Values that `JSON.stringify` would silently coerce or drop (`NaN`, `Infinity`, `Date`, `Map`, class instances, sparse arrays, symbol keys, or objects with a `toJSON` method) are rejected with `ENCODE`. Because serialization is recursive, payloads nested thousands of levels deep can hit the runtime call-stack limit.
 
 To seal custom types or binary formats like CBOR or MessagePack, pass a `codec`:
 

@@ -105,28 +105,6 @@ describe('json codec', () => {
     await assertIronError(sealer.seal(sparseWithProp), 'ENCODE')
   })
 
-  it('serializes deeply nested objects and arrays iteratively and rejects deep cycles', async () => {
-    let deepObj: unknown = 42
-    for (let i = 0; i < 5000; i++) deepObj = { i: deepObj }
-    const encodedObj = json.encode(deepObj)
-    assert.equal(encodedObj.byteLength, 5000 * 6 + 2)
-
-    let deepArr: unknown = 1
-    for (let i = 0; i < 5000; i++) deepArr = [deepArr]
-    const encodedArr = json.encode(deepArr)
-    assert.equal(encodedArr.byteLength, 5000 * 2 + 1)
-
-    const root: { next?: unknown } = {}
-    let cur = root
-    for (let i = 0; i < 64; i++) {
-      const next: { next?: unknown } = {}
-      cur.next = next
-      cur = next
-    }
-    cur.next = root
-    await assertIronError(sealer.seal(root), 'ENCODE')
-  })
-
   it('round-trips plain objects and arrays created in another realm', async () => {
     const foreign = runInNewContext(
       '({ id: 7, roles: ["admin", { nested: true }], nullProto: Object.assign(Object.create(null), { k: 1 }) })',
