@@ -305,6 +305,29 @@ export function registerTests(Iron, webCrypto, harness) {
         assert.throws(() => Iron.base64urlDecode('===='), /Invalid character = in base64 string\./)
       })
 
+      it('matches pure-JS base64url and hex fallbacks when native Uint8Array helpers are absent', async () => {
+        const proto = Uint8Array.prototype
+        const toBase64 = Object.getOwnPropertyDescriptor(proto, 'toBase64')
+        const toHex = Object.getOwnPropertyDescriptor(proto, 'toHex')
+        const fromBase64 = Object.getOwnPropertyDescriptor(Uint8Array, 'fromBase64')
+        const hide = { value: undefined, configurable: true, writable: true }
+        if (toBase64) Object.defineProperty(proto, 'toBase64', hide)
+        if (toHex) Object.defineProperty(proto, 'toHex', hide)
+        if (fromBase64) Object.defineProperty(Uint8Array, 'fromBase64', hide)
+        try {
+          for (const sample of ['', 'f', 'fo', 'foo', 'foob', 'fooba', 'foobar', 'hello 🌍']) {
+            const encoded = Iron.base64urlEncode(sample)
+            assert.equal(Iron.bufferToString(Iron.base64urlDecode(encoded)), sample)
+          }
+          const sealed = await Iron.seal(webCrypto, obj, password, Iron.defaults)
+          assert.deepEqual(await Iron.unseal(webCrypto, sealed, password, Iron.defaults), obj)
+        } finally {
+          if (toBase64) Object.defineProperty(proto, 'toBase64', toBase64)
+          if (toHex) Object.defineProperty(proto, 'toHex', toHex)
+          if (fromBase64) Object.defineProperty(Uint8Array, 'fromBase64', fromBase64)
+        }
+      })
+
       it('rejects non-finite and non-positive randomBits counts', () => {
         assert.equal(Iron.randomBits(webCrypto, 1).length, 1)
         assert.equal(Iron.randomBits(webCrypto, 12).length, 2)

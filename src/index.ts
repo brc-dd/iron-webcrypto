@@ -30,6 +30,17 @@ import { base64urlDecode, base64urlEncode, bufferToString } from './utils.ts'
 export type * from './types.ts'
 export * from './utils.ts'
 
+type SealedParts = [
+  prefix: string,
+  rawPasswordId: string,
+  encryptionSalt: string,
+  encryptionIv: string,
+  encryptedB64: string,
+  expiration: string,
+  hmacSalt: string,
+  hmac: string,
+]
+
 const MAX_UINT32 = 0xffff_ffff
 
 /** The default encryption and integrity settings. */
@@ -145,6 +156,19 @@ function importPbkdf2BaseKey(_crypto: _Crypto, password: string): Promise<object
   return _crypto.subtle.importKey('raw', encodeUtf8(password), { name: 'PBKDF2' }, false, ['deriveKey'])
 }
 
+function sharedPbkdf2BaseKey(
+  _crypto: _Crypto,
+  a: SecretMaterial,
+  b: SecretMaterial,
+): (() => Promise<object>) | undefined {
+  if (typeof a !== 'string' || a !== b) return undefined
+  let shared: Promise<object> | undefined
+  return () => {
+    if (!shared) shared = importPbkdf2BaseKey(_crypto, a)
+    return shared
+  }
+}
+
 interface InternalKey {
   readonly key: CryptoKey
   readonly salt: string
@@ -160,8 +184,9 @@ async function deriveOrImportKey(
   getBaseKey?: () => Promise<object>,
 ): Promise<InternalKey> {
   let iv: Bytes | undefined
-  if (options.iv != null) {
-    const copiedIv = copyBytes(options.iv)
+  const { iv: optIv } = options
+  if (optIv != null) {
+    const copiedIv = copyBytes(optIv)
     if (!copiedIv) throw new Error('Bad options: iv')
     iv = copiedIv
   } else if (alg.ivBits !== undefined) {
@@ -211,10 +236,11 @@ export const generateKey = async (_crypto: _Crypto, password: Password, options:
   return deriveOrImportKey(_crypto, secret, options, alg, usages)
 }
 
-const cipherParams = (algorithm: EncryptionAlgorithm, iv: Bytes): Cipher =>
-  algorithm === 'aes-128-ctr' ? { name: 'AES-CTR', counter: iv, length: 128 } : { name: 'AES-CBC', iv }
+function cipherParams(algorithm: EncryptionAlgorithm, iv: Bytes): Cipher {
+  return algorithm === 'aes-128-ctr' ? { name: 'AES-CTR', counter: iv, length: 128 } : { name: 'AES-CBC', iv }
+}
 
-const toDataBytes = (data: Uint8Array | string): Bytes => {
+function toDataBytes(data: Uint8Array | string): Bytes {
   const bytes = typeof data === 'string' ? encodeUtf8(data) : copyBytes(data)
   if (!bytes) throw new TypeError('Data must be a string or Uint8Array')
   return bytes
@@ -306,7 +332,7 @@ interface SnapshottedPassword {
   readonly integrity: SecretMaterial
 }
 
-const normalizePassword = (raw: unknown, readId: boolean): SnapshottedPassword => {
+function normalizePassword(raw: unknown, readId: boolean): SnapshottedPassword {
   if (typeof raw === 'string' || isUint8Array(raw)) {
     const single = snapshotSecret(raw)
     return { id: '', encryption: single, integrity: single }
@@ -316,8 +342,9 @@ const normalizePassword = (raw: unknown, readId: boolean): SnapshottedPassword =
   const id = readId ? raw.id : undefined
   if (id !== undefined && typeof id !== 'string') throw new Error('Invalid password id')
 
-  if (raw.secret != null) {
-    const single = snapshotSecret(raw.secret)
+  const { secret } = raw
+  if (secret != null) {
+    const single = snapshotSecret(secret)
     return { id: id ?? '', encryption: single, integrity: single }
   }
 
@@ -372,21 +399,15 @@ export const seal = async (
   const { id, encryption, integrity } = normalizePassword(password, true)
   try {
     if (id && !/^\w+$/.test(id)) throw new Error('Invalid password id')
-    if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error('Bad options')
-    const encOpts = pickStepOptions(options.encryption)
-    const intOpts = pickStepOptions(options.integrity)
+    const { encryption: encStep, integrity: intStep } = options
+    if (!isObject(encStep) || !isObject(intStep)) throw new Error('Bad options')
+    const encOpts = pickStepOptions(encStep)
+    const intOpts = pickStepOptions(intStep)
 
     const encAlg = resolveAlgorithm(encOpts.algorithm, 'encryption')
     const intAlg = resolveAlgorithm(intOpts.algorithm, 'integrity')
 
-    let sharedBaseKey: Promise<object> | undefined
-    const getBaseKey =
-      typeof encryption === 'string' && encryption === integrity
-        ? () => {
-            if (!sharedBaseKey) sharedBaseKey = importPbkdf2BaseKey(_crypto, encryption)
-            return sharedBaseKey
-          }
-        : undefined
+    const getBaseKey = sharedPbkdf2BaseKey(_crypto, encryption, integrity)
 
     const [encKey, intKey] = await Promise.all([
       deriveOrImportKey(_crypto, encryption, encOpts, encAlg, ['encrypt'], getBaseKey),
@@ -436,14 +457,8 @@ export const unseal = async (
   const parts = typeof sealed === 'string' ? sealed.split('*', 9) : []
   if (parts.length !== 8) throw new Error('Incorrect number of sealed components')
 
-  const prefix = parts[0]!
-  const rawPasswordId = parts[1]!
-  const encryptionSalt = parts[2]!
-  const encryptionIv = parts[3]!
-  const encryptedB64 = parts[4]!
-  const expiration = parts[5]!
-  const hmacSalt = parts[6]!
-  const hmac = parts[7]!
+  const [prefix, rawPasswordId, encryptionSalt, encryptionIv, encryptedB64, expiration, hmacSalt, hmac] =
+    parts as SealedParts
 
   if (macPrefix !== prefix) throw new Error('Wrong mac prefix')
 
@@ -459,21 +474,23 @@ export const unseal = async (
   if (typeof password === 'string' || isUint8Array(password)) {
     rawPass = password
   } else if (isObject(password)) {
-    if (!hasOwn(password, passwordId) || !password[passwordId]) {
+    const entry = hasOwn(password, passwordId) ? password[passwordId] : undefined
+    if (!entry) {
       if (!/^\w+$/.test(passwordId)) throw new Error('Cannot find password: [invalid]')
       const label = passwordId.length > 64 ? `${passwordId.slice(0, 64)}...` : passwordId
       throw new Error(`Cannot find password: ${label}`)
     }
-    rawPass = password[passwordId]
+    rawPass = entry
   } else {
     throw new Error('Empty password')
   }
 
   const { encryption, integrity } = normalizePassword(rawPass, false)
   try {
-    if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error('Bad options')
-    const encOpts = pickStepOptions(options.encryption)
-    const intOpts = pickStepOptions(options.integrity)
+    const { encryption: encStep, integrity: intStep } = options
+    if (!isObject(encStep) || !isObject(intStep)) throw new Error('Bad options')
+    const encOpts = pickStepOptions(encStep)
+    const intOpts = pickStepOptions(intStep)
     const intAlg = resolveAlgorithm(intOpts.algorithm, 'integrity')
     const encAlg = resolveAlgorithm(encOpts.algorithm, 'encryption')
 
@@ -483,14 +500,7 @@ export const unseal = async (
     const tag = decodeCanonicalBase64url(hmac)
     if (!tag || tag.length !== 32) throw new Error('Bad hmac value')
 
-    let sharedBaseKey: Promise<object> | undefined
-    const getBaseKey =
-      typeof integrity === 'string' && integrity === encryption
-        ? () => {
-            if (!sharedBaseKey) sharedBaseKey = importPbkdf2BaseKey(_crypto, integrity)
-            return sharedBaseKey
-          }
-        : undefined
+    const getBaseKey = sharedPbkdf2BaseKey(_crypto, integrity, encryption)
 
     // Compute with subtle.sign and compare locally in constant time so timing safety does not depend on the provider's
     // subtle.verify (e.g. @peculiar/webcrypto 1.x uses early-exit Buffer.compare).

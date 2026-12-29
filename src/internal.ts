@@ -136,7 +136,7 @@ export function isObject(value: unknown): value is Record<string, unknown> {
   )
 }
 
-/** Returns a fresh `ArrayBuffer`-backed copy of a `Uint8Array`, or `undefined`. */
+/** Returns a fresh `ArrayBuffer`-backed copy of a `Uint8Array`, or `undefined` for any other value. */
 export function copyBytes(value: unknown): Bytes | undefined {
   if (!isUint8Array(value)) return undefined
   try {
