@@ -6,10 +6,12 @@ let utf8Encoder: TextEncoder | undefined
 let utf8Decoder: TextDecoder | undefined
 let utf8FatalDecoder: TextDecoder | undefined
 
-export const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
-const B64_VALUES = /* @__PURE__ */ Uint8Array.from({ length: 128 }, (_, code) =>
+const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+export const B64_CODES: Uint8Array = /* @__PURE__ */ Uint8Array.from(B64_ALPHABET, (ch) => ch.charCodeAt(0))
+export const B64_VALUES: Uint8Array = /* @__PURE__ */ Uint8Array.from({ length: 128 }, (_, code) =>
   B64_ALPHABET.indexOf(String.fromCharCode(code)),
 )
+const HEX_TABLE: string[] = /* @__PURE__ */ Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, '0'))
 
 /** Node.js 14-compatible `Object.hasOwn`. */
 export function hasOwn(obj: object, key: PropertyKey): boolean {
@@ -66,7 +68,7 @@ export function encodeHex(bytes: Uint8Array): string {
   if (bytes.toHex) return bytes.toHex()
 
   let out = ''
-  for (let i = 0; i < bytes.length; i++) out += bytes[i]!.toString(16).padStart(2, '0')
+  for (let i = 0; i < bytes.length; i++) out += HEX_TABLE[bytes[i]!]
   return out
 }
 

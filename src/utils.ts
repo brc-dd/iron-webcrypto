@@ -1,4 +1,4 @@
-import { B64_ALPHABET, decodeBase64urlBody, decodeUtf8, encodeUtf8 } from './internal.ts'
+import { B64_CODES, B64_VALUES, decodeBase64urlBody, decodeUtf8, encodeUtf8 } from './internal.ts'
 
 /** Encodes a string as UTF-8 bytes. */
 export const stringToBuffer = (value: string): Uint8Array => {
@@ -27,8 +27,12 @@ export const base64urlDecode = (input: string): Uint8Array => {
   if (len % 4 === 1) throw new TypeError('Invalid base64 string length.')
 
   const body = end === input.length ? input : input.slice(0, end)
-  const bad = /[^A-Za-z0-9_-]/.exec(body)
-  if (bad) throw new TypeError(`Invalid character ${bad[0]} in base64 string.`)
+  for (let i = 0; i < len; i++) {
+    const code = body.charCodeAt(i)
+    if (code > 127 || B64_VALUES[code]! > 63) {
+      throw new TypeError(`Invalid character ${body[i]} in base64 string.`)
+    }
+  }
 
   return decodeBase64urlBody(body)
 }
@@ -43,12 +47,24 @@ export const base64urlEncode = (input: Uint8Array | string): string => {
   if (bytes.toBase64) return bytes.toBase64({ alphabet: 'base64url', omitPadding: true })
 
   const len = bytes.length
-  let out = ''
-  for (let i = 0; i < len; i += 3) {
-    const n = (bytes[i]! << 16) | (i + 1 < len ? bytes[i + 1]! << 8 : 0) | (i + 2 < len ? bytes[i + 2]! : 0)
-    out += B64_ALPHABET[n >> 18]! + B64_ALPHABET[(n >> 12) & 63]!
-    if (i + 1 < len) out += B64_ALPHABET[(n >> 6) & 63]!
-    if (i + 2 < len) out += B64_ALPHABET[n & 63]!
+  const out = new Uint8Array(Math.ceil((len * 4) / 3))
+  let i = 0
+  let j = 0
+
+  for (; i + 2 < len; i += 3) {
+    const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!
+    out[j++] = B64_CODES[n >> 18]!
+    out[j++] = B64_CODES[(n >> 12) & 63]!
+    out[j++] = B64_CODES[(n >> 6) & 63]!
+    out[j++] = B64_CODES[n & 63]!
   }
-  return out
+
+  if (i < len) {
+    const n = (bytes[i]! << 16) | (i + 1 < len ? bytes[i + 1]! << 8 : 0)
+    out[j++] = B64_CODES[n >> 18]!
+    out[j++] = B64_CODES[(n >> 12) & 63]!
+    if (i + 1 < len) out[j] = B64_CODES[(n >> 6) & 63]!
+  }
+
+  return bufferToString(out)
 }
