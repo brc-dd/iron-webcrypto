@@ -12,6 +12,9 @@ export const B64_VALUES: Uint8Array = /* @__PURE__ */ Uint8Array.from({ length: 
   B64_ALPHABET.indexOf(String.fromCharCode(code)),
 )
 const HEX_TABLE: string[] = /* @__PURE__ */ Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, '0'))
+const B64URL_DECODE_OPTS = { alphabet: 'base64url' } as const
+// `Uint8Array.fromBase64` allows ASCII whitespace and `=`; rejecting them leaves exact unpadded base64url.
+const B64URL_DISALLOWED = /[=\t\n\f\r ]/
 
 /** Node.js 14-compatible `Object.hasOwn`. */
 export function hasOwn(obj: object, key: PropertyKey): boolean {
@@ -74,33 +77,107 @@ export function encodeHex(bytes: Uint8Array): string {
 
 /** Decodes a validated unpadded base64url string. */
 export function decodeBase64urlBody(body: string): Bytes {
-  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(body, { alphabet: 'base64url' })
-
   const len = body.length
+  if (len > 96 && Uint8Array.fromBase64) return Uint8Array.fromBase64(body, B64URL_DECODE_OPTS)
+
+  const rem = len & 3
+  const mainEnd = len - rem
   const out = new Uint8Array(Math.floor((len * 3) / 4))
-  const padded = body + 'AAA'.slice(0, -len & 3)
-  for (let i = 0, j = 0; i < padded.length; i += 4, j += 3) {
-    const v0 = B64_VALUES[padded.charCodeAt(i)]!
-    const v1 = B64_VALUES[padded.charCodeAt(i + 1)]!
-    const v2 = B64_VALUES[padded.charCodeAt(i + 2)]!
-    const v3 = B64_VALUES[padded.charCodeAt(i + 3)]!
+  let i = 0
+  let j = 0
+  for (; i < mainEnd; i += 4, j += 3) {
+    const v0 = B64_VALUES[body.charCodeAt(i)]!
+    const v1 = B64_VALUES[body.charCodeAt(i + 1)]!
+    const v2 = B64_VALUES[body.charCodeAt(i + 2)]!
+    const v3 = B64_VALUES[body.charCodeAt(i + 3)]!
     out[j] = (v0 << 2) | (v1 >> 4)
     out[j + 1] = (v1 << 4) | (v2 >> 2)
     out[j + 2] = (v2 << 6) | v3
   }
+  if (rem === 2) {
+    out[j] = (B64_VALUES[body.charCodeAt(i)]! << 2) | (B64_VALUES[body.charCodeAt(i + 1)]! >> 4)
+  } else if (rem === 3) {
+    const v1 = B64_VALUES[body.charCodeAt(i + 1)]!
+    out[j] = (B64_VALUES[body.charCodeAt(i)]! << 2) | (v1 >> 4)
+    out[j + 1] = (v1 << 4) | (B64_VALUES[body.charCodeAt(i + 2)]! >> 2)
+  }
   return out
+}
+
+/** Decodes unpadded base64url without throwing, or returns `undefined` on invalid input. */
+function tryDecodeBase64url(text: string): Bytes | undefined {
+  const len = text.length
+  const rem = len & 3
+  if (rem === 1) return undefined
+
+  // Short strings (nonces, IVs, tags) decode faster in JS than crossing into `Uint8Array.fromBase64`.
+  if (len > 96 && Uint8Array.fromBase64) {
+    if (B64URL_DISALLOWED.test(text)) return undefined
+    try {
+      return Uint8Array.fromBase64(text, B64URL_DECODE_OPTS)
+    } catch {
+      return undefined
+    }
+  }
+
+  const out = new Uint8Array(Math.floor((len * 3) / 4))
+  const mainEnd = len - rem
+  let highBits = 0
+  let invalid = 0
+  let i = 0
+  let j = 0
+
+  for (; i < mainEnd; i += 4, j += 3) {
+    const c0 = text.charCodeAt(i)
+    const c1 = text.charCodeAt(i + 1)
+    const c2 = text.charCodeAt(i + 2)
+    const c3 = text.charCodeAt(i + 3)
+    highBits |= c0 | c1 | c2 | c3
+    const v0 = B64_VALUES[c0 & 127]!
+    const v1 = B64_VALUES[c1 & 127]!
+    const v2 = B64_VALUES[c2 & 127]!
+    const v3 = B64_VALUES[c3 & 127]!
+    invalid |= v0 | v1 | v2 | v3
+    out[j] = (v0 << 2) | (v1 >> 4)
+    out[j + 1] = (v1 << 4) | (v2 >> 2)
+    out[j + 2] = (v2 << 6) | v3
+  }
+
+  if (rem === 2) {
+    const c0 = text.charCodeAt(i)
+    const c1 = text.charCodeAt(i + 1)
+    highBits |= c0 | c1
+    const v0 = B64_VALUES[c0 & 127]!
+    const v1 = B64_VALUES[c1 & 127]!
+    invalid |= v0 | v1
+    out[j] = (v0 << 2) | (v1 >> 4)
+  } else if (rem === 3) {
+    const c0 = text.charCodeAt(i)
+    const c1 = text.charCodeAt(i + 1)
+    const c2 = text.charCodeAt(i + 2)
+    highBits |= c0 | c1 | c2
+    const v0 = B64_VALUES[c0 & 127]!
+    const v1 = B64_VALUES[c1 & 127]!
+    const v2 = B64_VALUES[c2 & 127]!
+    invalid |= v0 | v1 | v2
+    out[j] = (v0 << 2) | (v1 >> 4)
+    out[j + 1] = (v1 << 4) | (v2 >> 2)
+  }
+
+  return invalid < 64 && highBits < 128 ? out : undefined
 }
 
 /** Decodes canonical unpadded base64url (no padding, whitespace, or non-zero trailing bits). */
 export function decodeCanonicalBase64url(text: string): Bytes | undefined {
-  const len = text.length
-  const rem = len & 3
-  if (rem === 1 || /[^A-Za-z0-9_-]/.test(text)) return undefined
+  const rem = text.length & 3
+  if (rem === 1) return undefined
   if (rem !== 0) {
-    const val = B64_VALUES[text.charCodeAt(len - 1)]!
-    if ((val & (rem === 2 ? 0x0f : 0x03)) !== 0) return undefined
+    const last = text.charCodeAt(text.length - 1)
+    if (last > 127) return undefined
+    const val = B64_VALUES[last]!
+    if (val > 63 || (val & (rem === 2 ? 0x0f : 0x03)) !== 0) return undefined
   }
-  return decodeBase64urlBody(text)
+  return tryDecodeBase64url(text)
 }
 
 const typedArrayTagDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(

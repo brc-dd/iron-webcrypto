@@ -6,6 +6,8 @@ const B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345
 const B64_CODES = /* @__PURE__ */ Uint8Array.from(B64_ALPHABET, (ch) => ch.charCodeAt(0));
 const B64_VALUES = /* @__PURE__ */ Uint8Array.from({ length: 128 }, (_, code) => B64_ALPHABET.indexOf(String.fromCharCode(code)));
 const HEX_TABLE = /* @__PURE__ */ Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, "0"));
+const B64URL_DECODE_OPTS = { alphabet: "base64url" };
+const B64URL_DISALLOWED = /[=\t\n\f\r ]/;
 function hasOwn(obj, key) {
 	return Object.prototype.hasOwnProperty.call(obj, key);
 }
@@ -52,29 +54,95 @@ function encodeHex(bytes) {
 	return out;
 }
 function decodeBase64urlBody(body) {
-	if (Uint8Array.fromBase64) return Uint8Array.fromBase64(body, { alphabet: "base64url" });
 	const len = body.length;
+	if (len > 96 && Uint8Array.fromBase64) return Uint8Array.fromBase64(body, B64URL_DECODE_OPTS);
+	const rem = len & 3;
+	const mainEnd = len - rem;
 	const out = new Uint8Array(Math.floor(len * 3 / 4));
-	const padded = body + "AAA".slice(0, -len & 3);
-	for (let i = 0, j = 0; i < padded.length; i += 4, j += 3) {
-		const v0 = B64_VALUES[padded.charCodeAt(i)];
-		const v1 = B64_VALUES[padded.charCodeAt(i + 1)];
-		const v2 = B64_VALUES[padded.charCodeAt(i + 2)];
-		const v3 = B64_VALUES[padded.charCodeAt(i + 3)];
+	let i = 0;
+	let j = 0;
+	for (; i < mainEnd; i += 4, j += 3) {
+		const v0 = B64_VALUES[body.charCodeAt(i)];
+		const v1 = B64_VALUES[body.charCodeAt(i + 1)];
+		const v2 = B64_VALUES[body.charCodeAt(i + 2)];
+		const v3 = B64_VALUES[body.charCodeAt(i + 3)];
 		out[j] = v0 << 2 | v1 >> 4;
 		out[j + 1] = v1 << 4 | v2 >> 2;
 		out[j + 2] = v2 << 6 | v3;
 	}
+	if (rem === 2) out[j] = B64_VALUES[body.charCodeAt(i)] << 2 | B64_VALUES[body.charCodeAt(i + 1)] >> 4;
+	else if (rem === 3) {
+		const v1 = B64_VALUES[body.charCodeAt(i + 1)];
+		out[j] = B64_VALUES[body.charCodeAt(i)] << 2 | v1 >> 4;
+		out[j + 1] = v1 << 4 | B64_VALUES[body.charCodeAt(i + 2)] >> 2;
+	}
 	return out;
 }
-function decodeCanonicalBase64url(text) {
+function tryDecodeBase64url(text) {
 	const len = text.length;
 	const rem = len & 3;
-	if (rem === 1 || /[^A-Za-z0-9_-]/.test(text)) return void 0;
-	if (rem !== 0) {
-		if ((B64_VALUES[text.charCodeAt(len - 1)] & (rem === 2 ? 15 : 3)) !== 0) return void 0;
+	if (rem === 1) return void 0;
+	if (len > 96 && Uint8Array.fromBase64) {
+		if (B64URL_DISALLOWED.test(text)) return void 0;
+		try {
+			return Uint8Array.fromBase64(text, B64URL_DECODE_OPTS);
+		} catch (_unused2) {
+			return;
+		}
 	}
-	return decodeBase64urlBody(text);
+	const out = new Uint8Array(Math.floor(len * 3 / 4));
+	const mainEnd = len - rem;
+	let highBits = 0;
+	let invalid = 0;
+	let i = 0;
+	let j = 0;
+	for (; i < mainEnd; i += 4, j += 3) {
+		const c0 = text.charCodeAt(i);
+		const c1 = text.charCodeAt(i + 1);
+		const c2 = text.charCodeAt(i + 2);
+		const c3 = text.charCodeAt(i + 3);
+		highBits |= c0 | c1 | c2 | c3;
+		const v0 = B64_VALUES[c0 & 127];
+		const v1 = B64_VALUES[c1 & 127];
+		const v2 = B64_VALUES[c2 & 127];
+		const v3 = B64_VALUES[c3 & 127];
+		invalid |= v0 | v1 | v2 | v3;
+		out[j] = v0 << 2 | v1 >> 4;
+		out[j + 1] = v1 << 4 | v2 >> 2;
+		out[j + 2] = v2 << 6 | v3;
+	}
+	if (rem === 2) {
+		const c0 = text.charCodeAt(i);
+		const c1 = text.charCodeAt(i + 1);
+		highBits |= c0 | c1;
+		const v0 = B64_VALUES[c0 & 127];
+		const v1 = B64_VALUES[c1 & 127];
+		invalid |= v0 | v1;
+		out[j] = v0 << 2 | v1 >> 4;
+	} else if (rem === 3) {
+		const c0 = text.charCodeAt(i);
+		const c1 = text.charCodeAt(i + 1);
+		const c2 = text.charCodeAt(i + 2);
+		highBits |= c0 | c1 | c2;
+		const v0 = B64_VALUES[c0 & 127];
+		const v1 = B64_VALUES[c1 & 127];
+		const v2 = B64_VALUES[c2 & 127];
+		invalid |= v0 | v1 | v2;
+		out[j] = v0 << 2 | v1 >> 4;
+		out[j + 1] = v1 << 4 | v2 >> 2;
+	}
+	return invalid < 64 && highBits < 128 ? out : void 0;
+}
+function decodeCanonicalBase64url(text) {
+	const rem = text.length & 3;
+	if (rem === 1) return void 0;
+	if (rem !== 0) {
+		const last = text.charCodeAt(text.length - 1);
+		if (last > 127) return void 0;
+		const val = B64_VALUES[last];
+		if (val > 63 || (val & (rem === 2 ? 15 : 3)) !== 0) return void 0;
+	}
+	return tryDecodeBase64url(text);
 }
 const typedArrayTagDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(/* @__PURE__ */ Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag);
 const arrayBufferByteLengthDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength");
@@ -85,7 +153,7 @@ function isArrayBuffer(value) {
 		var _arrayBufferByteLengt;
 		arrayBufferByteLengthDesc === null || arrayBufferByteLengthDesc === void 0 || (_arrayBufferByteLengt = arrayBufferByteLengthDesc.get) === null || _arrayBufferByteLengt === void 0 || _arrayBufferByteLengt.call(value);
 		return true;
-	} catch (_unused2) {
+	} catch (_unused3) {
 		return false;
 	}
 }
@@ -101,11 +169,15 @@ function copyBytes(value) {
 	if (!isUint8Array(value)) return void 0;
 	try {
 		return new Uint8Array(value);
-	} catch (_unused3) {
+	} catch (_unused4) {
 		return;
 	}
 }
 // src/utils.ts
+const B64URL_ENCODE_OPTS = {
+	alphabet: "base64url",
+	omitPadding: true
+};
 const stringToBuffer = (value) => {
 	return encodeUtf8(value);
 };
@@ -129,10 +201,7 @@ const base64urlDecode = (input) => {
 };
 const base64urlEncode = (input) => {
 	const bytes = typeof input === "string" ? stringToBuffer(input) : input;
-	if (bytes.toBase64) return bytes.toBase64({
-		alphabet: "base64url",
-		omitPadding: true
-	});
+	if (bytes.toBase64) return bytes.toBase64(B64URL_ENCODE_OPTS);
 	const len = bytes.length;
 	const out = new Uint8Array(Math.ceil(len * 4 / 3));
 	let i = 0;

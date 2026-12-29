@@ -1,5 +1,7 @@
 import { B64_CODES, B64_VALUES, decodeBase64urlBody, decodeUtf8, encodeUtf8 } from './internal.ts'
 
+const B64URL_ENCODE_OPTS = { alphabet: 'base64url', omitPadding: true } as const
+
 /** Encodes a string as UTF-8 bytes. */
 export const stringToBuffer = (value: string): Uint8Array => {
   return encodeUtf8(value)
@@ -44,7 +46,7 @@ export const base64urlDecode = (input: string): Uint8Array => {
  */
 export const base64urlEncode = (input: Uint8Array | string): string => {
   const bytes = typeof input === 'string' ? stringToBuffer(input) : input
-  if (bytes.toBase64) return bytes.toBase64({ alphabet: 'base64url', omitPadding: true })
+  if (bytes.toBase64) return bytes.toBase64(B64URL_ENCODE_OPTS)
 
   const len = bytes.length
   const out = new Uint8Array(Math.ceil((len * 4) / 3))

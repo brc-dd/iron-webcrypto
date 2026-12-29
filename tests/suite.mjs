@@ -315,17 +315,20 @@ export function registerTests(Iron, webCrypto, harness) {
         if (toHex) Object.defineProperty(proto, 'toHex', hide)
         if (fromBase64) Object.defineProperty(Uint8Array, 'fromBase64', hide)
         try {
-          for (const sample of ['', 'f', 'fo', 'foo', 'foob', 'fooba', 'foobar', 'hello 🌍']) {
+          for (const sample of ['', 'f', 'fo', 'foo', 'foob', 'fooba', 'foobar', 'hello 🌍', 'x'.repeat(120)]) {
             const encoded = Iron.base64urlEncode(sample)
             assert.equal(Iron.bufferToString(Iron.base64urlDecode(encoded)), sample)
           }
-          const sealed = await Iron.seal(webCrypto, obj, password, Iron.defaults)
-          assert.deepEqual(await Iron.unseal(webCrypto, sealed, password, Iron.defaults), obj)
+          const large = { data: 'a'.repeat(200) }
+          const sealed = await Iron.seal(webCrypto, large, password, Iron.defaults)
+          assert.deepEqual(await Iron.unseal(webCrypto, sealed, password, Iron.defaults), large)
         } finally {
           if (toBase64) Object.defineProperty(proto, 'toBase64', toBase64)
           if (toHex) Object.defineProperty(proto, 'toHex', toHex)
           if (fromBase64) Object.defineProperty(Uint8Array, 'fromBase64', fromBase64)
         }
+        const longText = 'y'.repeat(120)
+        assert.equal(Iron.bufferToString(Iron.base64urlDecode(Iron.base64urlEncode(longText))), longText)
       })
 
       it('rejects non-finite and non-positive randomBits counts', () => {
