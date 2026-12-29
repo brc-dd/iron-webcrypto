@@ -99,7 +99,7 @@ Additional seal options:
 
 ### Custom Serialization
 
-Swap the default lossless JSON serializer for MessagePack, CBOR, or permissive `JSON.stringify`:
+Swap the default lossless JSON serializer for permissive `JSON.stringify` or another string-based serializer. Because `Fe26.2` encodes and decodes payloads as UTF-8 text, `encode` must return a `string`; wrap binary formats such as MessagePack or CBOR in a reversible text encoding like base64url:
 
 ```ts
 import * as Iron from 'iron-webcrypto'
@@ -112,6 +112,19 @@ const options: Iron.SealOptions = {
 
 const sealed = await Iron.seal(payload, password, options)
 const unsealed = await Iron.unseal(sealed, password, options)
+```
+
+For binary codecs, encode bytes to base64 and decode them back:
+
+```ts
+import { decode, encode } from '@msgpack/msgpack'
+import * as Iron from 'iron-webcrypto'
+
+const options: Iron.SealOptions = {
+  ...Iron.defaults,
+  encode: (data) => Buffer.from(encode(data)).toString('base64url'),
+  decode: (text) => decode(Buffer.from(text, 'base64url')),
+}
 ```
 
 ### App-Level Versioning
@@ -171,7 +184,7 @@ async function unseal(sealed: string): Promise<unknown> {
   ```
 
 - The package is ESM-only.
-- The default encoder uses lossless JSON serialization and rejects circular references, non-plain objects, symbol or non-enumerable properties, sparse arrays, arrays with a `toJSON` property, `undefined` array elements, non-finite numbers, and non-JSON types (`BigInt`, `Map`, `Set`, `Date`, `RegExp`, etc.). `undefined` object properties are omitted, `-0` serializes as `0`, and `Array` subclasses or arrays with extra properties (without `toJSON`) serialize their elements as plain JSON arrays. Pass `{ ...Iron.defaults, encode: JSON.stringify }` to restore permissive serialization.
+- The default encoder uses lossless JSON serialization and rejects circular references, non-plain objects, symbol or non-enumerable properties, sparse arrays, arrays with a `toJSON` property, `undefined` array elements, non-finite numbers, and non-JSON types (`BigInt`, `Map`, `Set`, `Date`, `RegExp`, etc.). `undefined` object properties are omitted, `-0` serializes as `0`, `JSON.rawJSON()` values are emitted verbatim, and `Array` subclasses or arrays with extra properties (without `toJSON`) serialize their elements as plain JSON arrays. Because serialization is recursive, payloads nested thousands of levels deep can hit the runtime call-stack limit. Pass `{ ...Iron.defaults, encode: JSON.stringify }` to restore permissive serialization.
 
 ## Security Considerations
 

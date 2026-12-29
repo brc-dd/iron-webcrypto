@@ -377,6 +377,8 @@ export async function seal(object: unknown, password: password.Hash[string], opt
 
     // Serialize before running crypto so unserializable payloads fail fast.
     const objectString = (encode ?? losslessJsonStringify)(object)
+    if (typeof objectString !== 'string') throw new TypeError('Encoded value must be a string')
+    const plaintext = encodeUtf8(objectString)
 
     const encAlg = resolveAlgorithm(encOpts.algorithm, 'encryption')
     const intAlg = resolveAlgorithm(intOpts.algorithm, 'integrity')
@@ -390,7 +392,7 @@ export async function seal(object: unknown, password: password.Hash[string], opt
     ])
 
     const encrypted = new Uint8Array(
-      await crypto.subtle.encrypt(cipherParams(encOpts.algorithm, encKey.iv), encKey.key, toDataBytes(objectString)),
+      await crypto.subtle.encrypt(cipherParams(encOpts.algorithm, encKey.iv), encKey.key, plaintext),
     )
 
     const expiration = ttl ? Math.floor(now + ttl) : ''

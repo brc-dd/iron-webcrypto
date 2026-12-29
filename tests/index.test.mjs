@@ -303,6 +303,13 @@ describe('Iron', () => {
     await assertRejects(Iron.seal(obj, password, { ...Iron.defaults, encode: 'json' }), 'Bad options: encode')
     // @ts-expect-error testing non-function decode
     await assertRejects(Iron.unseal(sealed, password, { ...Iron.defaults, decode: 'json' }), 'Bad options: decode')
+    for (const badReturn of [Uint8Array.of(0x81, 0xa1, 0x61, 1), undefined, 123]) {
+      await assertRejects(
+        // @ts-expect-error testing non-string encode return value
+        Iron.seal(obj, password, { ...Iron.defaults, encode: () => badReturn }),
+        'Encoded value must be a string',
+      )
+    }
   })
 
   it('fails to parse a sealed object when password not found', async () => {
@@ -810,6 +817,47 @@ describe('Iron', () => {
       await assertRejects(Iron.seal({ ok: true }, foreignAb, Iron.defaults), 'Empty password')
     })
 
+    it('emits JSON.rawJSON() values verbatim while keeping ordinary rawJSON objects intact', async () => {
+      const literal = { rawJSON: '42' }
+      const nullProtoLiteral = Object.assign(Object.create(null), { rawJSON: '42' })
+      assert.deepEqual(await Iron.unseal(await Iron.seal(literal, password, Iron.defaults), password, Iron.defaults), {
+        rawJSON: '42',
+      })
+      assert.deepEqual(
+        await Iron.unseal(await Iron.seal(nullProtoLiteral, password, Iron.defaults), password, Iron.defaults),
+        { rawJSON: '42' },
+      )
+
+      const rawJSON = /** @type {{ rawJSON?: (text: string) => unknown }} */ (JSON).rawJSON
+      if (typeof rawJSON === 'function') {
+        const num = rawJSON('42')
+        const flag = rawJSON('false')
+        assert.equal(await Iron.unseal(await Iron.seal(num, password, Iron.defaults), password, Iron.defaults), 42)
+        assert.deepEqual(
+          await Iron.unseal(
+            await Iron.seal({ userId: num, active: flag, arr: [num, flag], literal }, password, Iron.defaults),
+            password,
+            Iron.defaults,
+          ),
+          { userId: 42, active: false, arr: [42, false], literal: { rawJSON: '42' } },
+        )
+      }
+    })
+
+    it('accepts a Proxy with a string-only get trap as key map', async () => {
+      const sealed = await Iron.seal(obj, { id: 'k', secret: password }, Iron.defaults)
+      const proxyMap = new Proxy(
+        { k: password },
+        {
+          get(target, prop, receiver) {
+            if (typeof prop !== 'string') throw new TypeError('string keys only')
+            return Reflect.get(target, prop, receiver)
+          },
+        },
+      )
+      assert.deepEqual(await Iron.unseal(sealed, proxyMap, Iron.defaults), obj)
+    })
+
     it('matches pure-JS base64url and hex fallbacks when native Uint8Array helpers are absent', async () => {
       const proto = Uint8Array.prototype
       const toBase64 = Object.getOwnPropertyDescriptor(proto, 'toBase64')
@@ -820,10 +868,9 @@ describe('Iron', () => {
       if (toHex) Object.defineProperty(proto, 'toHex', hide)
       if (fromBase64) Object.defineProperty(Uint8Array, 'fromBase64', hide)
       try {
-        const opts = { ...Iron.defaults, encode: undefined, decode: undefined }
         const large = { data: 'a'.repeat(200) }
-        const sealed = await Iron.seal(large, password, opts)
-        assert.deepEqual(await Iron.unseal(sealed, password, opts), large)
+        const sealed = await Iron.seal(large, password, Iron.defaults)
+        assert.deepEqual(await Iron.unseal(sealed, password, Iron.defaults), large)
       } finally {
         if (toBase64) Object.defineProperty(proto, 'toBase64', toBase64)
         if (toHex) Object.defineProperty(proto, 'toHex', toHex)

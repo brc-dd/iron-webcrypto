@@ -18,7 +18,8 @@ const arrayBufferByteLengthDesc = /* @__PURE__ */ Object.getOwnPropertyDescripto
 
 function isArrayBuffer(value: unknown): boolean {
   if (value instanceof ArrayBuffer) return true
-  if (Object.prototype.toString.call(value) !== '[object ArrayBuffer]') return false
+  const proto = Object.getPrototypeOf(value) as object | null
+  if (proto === Object.prototype || proto === null) return false
   try {
     arrayBufferByteLengthDesc?.get?.call(value)
     return true
@@ -57,6 +58,8 @@ export function copyBytes(value: unknown): Bytes | undefined {
 // Characters that `JSON.stringify` escapes: `"`, `\`, control chars U+0000–U+001F, and surrogates U+D800–U+DFFF.
 // oxlint-disable-next-line no-control-regex
 const NEEDS_ESCAPE = /["\\\x00-\x1f\ud800-\udfff]/
+
+const isRawJSON = (JSON as { isRawJSON?: (value: unknown) => value is { rawJSON: string } }).isRawJSON
 
 /** Single-pass lossless JSON serializer that reads each property at most once. */
 export function losslessJsonStringify(data: unknown): string {
@@ -98,6 +101,8 @@ function serializeValue(value: unknown, ancestors?: object[]): string {
 }
 
 function serializeObject(value: object, ancestors?: object[]): string {
+  const proto = Object.getPrototypeOf(value) as object | null
+  if (proto === null && isRawJSON?.(value)) return value.rawJSON
   if (ancestors?.includes(value)) throw new TypeError()
 
   if (Array.isArray(value)) {
@@ -105,7 +110,6 @@ function serializeObject(value: object, ancestors?: object[]): string {
     return serializeArray(value, ancestors)
   }
 
-  const proto = Object.getPrototypeOf(value) as object | null
   if (proto !== null && !isPlainObjectProto(proto)) throw new TypeError()
   return serializePlainObject(value as Record<string, unknown>, ancestors)
 }
