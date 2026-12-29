@@ -102,7 +102,10 @@ function serializeValue(value: unknown, ancestors?: object[]): string {
 
 function serializeObject(value: object, ancestors?: object[]): string {
   const proto = Object.getPrototypeOf(value) as object | null
-  if (proto === null && isRawJSON?.(value)) return value.rawJSON
+  if (proto === null && isRawJSON?.(value)) {
+    if (!value.rawJSON.isWellFormed()) throw new TypeError()
+    return value.rawJSON
+  }
   if (ancestors?.includes(value)) throw new TypeError()
 
   if (Array.isArray(value)) {

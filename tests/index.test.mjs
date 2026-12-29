@@ -310,6 +310,10 @@ describe('Iron', () => {
         'Encoded value must be a string',
       )
     }
+    await assertRejects(
+      Iron.seal(obj, password, { ...Iron.defaults, encode: () => '"a\ud800"' }),
+      'Encoded value must be a well-formed string',
+    )
   })
 
   it('fails to parse a sealed object when password not found', async () => {
@@ -427,6 +431,22 @@ describe('Iron', () => {
       await assertRejects(Iron.decrypt(null, null, 'data'), 'Empty password')
       // @ts-expect-error testing integrity options passed to decrypt
       await assertRejects(Iron.decrypt(password, Iron.defaults.integrity, 'data'), 'Unknown algorithm: sha256')
+      await assertRejects(
+        Iron.decrypt(password, { ...Iron.defaults.encryption, salt: 'ab'.repeat(32) }, new Uint8Array(16)),
+        'Missing iv',
+      )
+      await assertRejects(
+        Iron.decrypt(password, { ...Iron.defaults.encryption, iv: Iron.randomBits(128) }, new Uint8Array(16)),
+        'Missing salt',
+      )
+      await assertRejects(
+        Iron.decrypt(password, { ...Iron.defaults.encryption, iv: Iron.randomBits(128), salt: '' }, new Uint8Array(16)),
+        'Missing salt',
+      )
+      await assertRejects(
+        Iron.encrypt(password, Iron.defaults.encryption, 'a\ud800'),
+        'Data must be a well-formed string',
+      )
     })
   })
 
@@ -841,6 +861,37 @@ describe('Iron', () => {
           ),
           { userId: 42, active: false, arr: [42, false], literal: { rawJSON: '42' } },
         )
+        await assertRejects(
+          Iron.seal({ bad: rawJSON('"a\ud800"') }, password, Iron.defaults),
+          'Data is not JSON serializable',
+        )
+      }
+    })
+
+    it('ignores inherited Object.prototype salt and iv during seal', async () => {
+      // oxlint-disable-next-line no-extend-native
+      Object.defineProperty(Object.prototype, 'salt', {
+        value: 'ab'.repeat(32),
+        configurable: true,
+        writable: true,
+        enumerable: false,
+      })
+      // oxlint-disable-next-line no-extend-native
+      Object.defineProperty(Object.prototype, 'iv', {
+        value: new Uint8Array(16),
+        configurable: true,
+        writable: true,
+        enumerable: false,
+      })
+      try {
+        const a = (await Iron.seal(obj, password, Iron.defaults)).split('*')
+        const b = (await Iron.seal(obj, password, Iron.defaults)).split('*')
+        assert.notEqual(a[2], b[2])
+        assert.notEqual(a[3], b[3])
+        assert.notEqual(a[6], b[6])
+      } finally {
+        delete (/** @type {Record<string, unknown>} */ (Object.prototype).salt)
+        delete (/** @type {Record<string, unknown>} */ (Object.prototype).iv)
       }
     })
 

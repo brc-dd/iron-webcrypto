@@ -174,6 +174,7 @@ async function deriveOrImportKey(
   alg: ResolvedAlgorithm,
   usages: KeyUsage[],
   getBaseKey?: () => Promise<CryptoKey>,
+  requireParams = false,
 ): Promise<Key> {
   const keyParams = alg.isHmac
     ? { name: 'HMAC', hash: alg.name, length: alg.keyBits }
@@ -186,6 +187,7 @@ async function deriveOrImportKey(
     if (!copiedIv) throw new Error('Bad options: iv')
     iv = copiedIv
   } else if (alg.ivBits !== undefined) {
+    if (requireParams) throw new Error('Missing iv')
     iv = randomBytes(alg.ivBits)
   }
 
@@ -197,6 +199,7 @@ async function deriveOrImportKey(
 
     let { salt = '' } = options
     if (!salt) {
+      if (requireParams) throw new Error('Missing salt')
       const { saltBits = 0 } = options
       if (!saltBits) throw new Error('Missing salt and saltBits options')
       salt = encodeHex(randomBytes(saltBits))
@@ -240,12 +243,21 @@ function cipherParams(algorithm: EncryptionAlgorithm, iv: Bytes): AesCbcParams |
 }
 
 function toDataBytes(data: Uint8Array | string): Bytes {
-  const bytes = typeof data === 'string' ? encodeUtf8(data) : copyBytes(data)
+  if (typeof data === 'string') {
+    if (!data.isWellFormed()) throw new TypeError('Data must be a well-formed string')
+    return encodeUtf8(data)
+  }
+  const bytes = copyBytes(data)
   if (!bytes) throw new TypeError('Data must be a string or Uint8Array')
   return bytes
 }
 
-/** Encrypts a UTF-8 string or `Uint8Array` and returns the ciphertext bytes and key parameters. */
+/**
+ * Low-level unauthenticated encryption of a well-formed UTF-16 string or `Uint8Array`.
+ *
+ * Warning: provides no integrity protection. Pair with an HMAC over IV and ciphertext (verify before decrypting), or
+ * use {@link seal} / {@link unseal}.
+ */
 export async function encrypt(
   password: Password,
   options: GenerateKeyOptions<EncryptionAlgorithm>,
@@ -264,8 +276,11 @@ export async function encrypt(
 }
 
 /**
- * Decrypts ciphertext bytes (`options.iv` and, for string passwords, `options.salt` are required) and decodes the
- * plaintext as UTF-8 (replacing invalid sequences with U+FFFD). String `data` is UTF-8 encoded before decryption.
+ * Low-level unauthenticated decryption of ciphertext bytes (`options.iv` and, for string passwords, `options.salt` are
+ * required). Plaintext is decoded as UTF-8 (replacing invalid sequences with U+FFFD).
+ *
+ * Warning: unauthenticated AES-CBC/CTR is malleable and vulnerable to padding-oracle attacks on untrusted ciphertext.
+ * Always verify an HMAC over IV and ciphertext before calling `decrypt()`, or use {@link seal} / {@link unseal}.
  */
 export async function decrypt(
   password: Password,
@@ -279,7 +294,14 @@ export async function decrypt(
     const { algorithm } = options
     const alg = resolveAlgorithm(algorithm, 'encryption')
     const dataBytes = toDataBytes(data)
-    const key = (await deriveOrImportKey(secret, options, alg, ['encrypt', 'decrypt'])) as Key<EncryptionAlgorithm>
+    const key = (await deriveOrImportKey(
+      secret,
+      options,
+      alg,
+      ['encrypt', 'decrypt'],
+      undefined,
+      true,
+    )) as Key<EncryptionAlgorithm>
     const decrypted = await crypto.subtle.decrypt(cipherParams(algorithm, key.iv), key.key, dataBytes)
     return lossyDecodeUtf8(decrypted)
   } finally {
@@ -341,12 +363,14 @@ function normalizePassword(raw: unknown, readId: boolean): SnapshottedPassword {
   }
 }
 
-function pickStepOptions<Algorithm extends _Algorithm>(step: SealOptionsSub<Algorithm>): SealOptionsSub<Algorithm> {
+function pickStepOptions<Algorithm extends _Algorithm>(step: SealOptionsSub<Algorithm>): GenerateKeyOptions<Algorithm> {
   return {
     algorithm: step.algorithm,
     saltBits: step.saltBits,
     iterations: step.iterations,
     minPasswordlength: step.minPasswordlength,
+    salt: undefined,
+    iv: undefined,
   }
 }
 
@@ -378,6 +402,7 @@ export async function seal(object: unknown, password: password.Hash[string], opt
     // Serialize before running crypto so unserializable payloads fail fast.
     const objectString = (encode ?? losslessJsonStringify)(object)
     if (typeof objectString !== 'string') throw new TypeError('Encoded value must be a string')
+    if (!objectString.isWellFormed()) throw new TypeError('Encoded value must be a well-formed string')
     const plaintext = encodeUtf8(objectString)
 
     const encAlg = resolveAlgorithm(encOpts.algorithm, 'encryption')
