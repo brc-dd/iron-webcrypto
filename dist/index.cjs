@@ -32,6 +32,7 @@ function decodeUtf8Fatal(bytes) {
 	return utf8FatalDecoder.decode(bytes);
 }
 function isWellFormedString(value) {
+	if (value.isWellFormed) return value.isWellFormed();
 	for (let i = 0; i < value.length; i++) {
 		const code = value.charCodeAt(i);
 		if (code >= 55296 && code <= 57343) {
@@ -52,31 +53,6 @@ function encodeHex(bytes) {
 	if (bytes.toHex) return bytes.toHex();
 	let out = "";
 	for (let i = 0; i < bytes.length; i++) out += HEX_TABLE[bytes[i]];
-	return out;
-}
-function decodeBase64urlBody(body) {
-	const len = body.length;
-	if (len > 96 && Uint8Array.fromBase64) return Uint8Array.fromBase64(body, B64URL_DECODE_OPTS);
-	const rem = len & 3;
-	const mainEnd = len - rem;
-	const out = new Uint8Array(Math.floor(len * 3 / 4));
-	let i = 0;
-	let j = 0;
-	for (; i < mainEnd; i += 4, j += 3) {
-		const v0 = B64_VALUES[body.charCodeAt(i)];
-		const v1 = B64_VALUES[body.charCodeAt(i + 1)];
-		const v2 = B64_VALUES[body.charCodeAt(i + 2)];
-		const v3 = B64_VALUES[body.charCodeAt(i + 3)];
-		out[j] = v0 << 2 | v1 >> 4;
-		out[j + 1] = v1 << 4 | v2 >> 2;
-		out[j + 2] = v2 << 6 | v3;
-	}
-	if (rem === 2) out[j] = B64_VALUES[body.charCodeAt(i)] << 2 | B64_VALUES[body.charCodeAt(i + 1)] >> 4;
-	else if (rem === 3) {
-		const v1 = B64_VALUES[body.charCodeAt(i + 1)];
-		out[j] = B64_VALUES[body.charCodeAt(i)] << 2 | v1 >> 4;
-		out[j + 1] = v1 << 4 | B64_VALUES[body.charCodeAt(i + 2)] >> 2;
-	}
 	return out;
 }
 function tryDecodeBase64url(text) {
@@ -194,11 +170,13 @@ const base64urlDecode = (input) => {
 	const len = end;
 	if (len % 4 === 1) throw new TypeError("Invalid base64 string length.");
 	const body = end === input.length ? input : input.slice(0, end);
+	const out = tryDecodeBase64url(body);
+	if (out) return out;
 	for (let i = 0; i < len; i++) {
 		const code = body.charCodeAt(i);
 		if (code > 127 || B64_VALUES[code] > 63) throw new TypeError(`Invalid character ${body[i]} in base64 string.`);
 	}
-	return decodeBase64urlBody(body);
+	throw new TypeError("Invalid base64 string.");
 };
 const base64urlEncode = (input) => {
 	const bytes = typeof input === "string" ? stringToBuffer(input) : input;
@@ -561,7 +539,7 @@ const unseal = async (_crypto, sealed, password, options) => {
 			...intOpts,
 			salt: hmacSalt
 		}, intAlg, ["sign"], getBaseKey);
-		const macBaseString = `${prefix}*${rawPasswordId}*${encryptionSalt}*${encryptionIv}*${encryptedB64}*${expiration}`;
+		const macBaseString = sealed.slice(0, sealed.length - hmacSalt.length - hmac.length - 2);
 		if (!timingSafeEqual(new Uint8Array(await _crypto.subtle.sign({ name: "HMAC" }, macKey.key, encodeUtf8(macBaseString))), tag)) throw new Error("Bad hmac value");
 		const encrypted = base64urlDecode(encryptedB64);
 		const iv = base64urlDecode(encryptionIv);
