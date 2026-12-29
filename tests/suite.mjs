@@ -450,6 +450,39 @@ export function registerTests(Iron, webCrypto, harness) {
           Iron.decrypt(webCrypto, password, Iron.defaults.integrity, 'data'),
           'Unknown algorithm: sha256',
         )
+        await checkRejects(
+          Iron.decrypt(webCrypto, password, { ...Iron.defaults.encryption, salt: 'ab'.repeat(32) }, new Uint8Array(16)),
+          'Missing iv',
+        )
+        await checkRejects(
+          Iron.decrypt(
+            webCrypto,
+            password,
+            { ...Iron.defaults.encryption, iv: Iron.randomBits(webCrypto, 128) },
+            new Uint8Array(16),
+          ),
+          'Missing salt',
+        )
+        await checkRejects(
+          Iron.decrypt(
+            webCrypto,
+            password,
+            { ...Iron.defaults.encryption, iv: Iron.randomBits(webCrypto, 128), salt: '' },
+            new Uint8Array(16),
+          ),
+          'Missing salt',
+        )
+        await checkRejects(
+          Iron.encrypt(webCrypto, password, Iron.defaults.encryption, 'a\ud800'),
+          'Data must be a well-formed string',
+        )
+        const rawJSON = /** @type {{ rawJSON?: (text: string) => unknown }} */ (JSON).rawJSON
+        if (typeof rawJSON === 'function') {
+          await checkRejects(
+            Iron.seal(webCrypto, { bad: rawJSON('"a\ud800"') }, password, Iron.defaults),
+            'Data must be a well-formed string',
+          )
+        }
       })
     })
 
@@ -955,6 +988,33 @@ export function registerTests(Iron, webCrypto, harness) {
           },
         )
         assert.deepEqual(await Iron.unseal(webCrypto, sealed, proxyMap, Iron.defaults), obj)
+      })
+
+      it('ignores inherited Object.prototype salt and iv during seal', async () => {
+        // oxlint-disable-next-line no-extend-native
+        Object.defineProperty(Object.prototype, 'salt', {
+          value: 'ab'.repeat(32),
+          configurable: true,
+          writable: true,
+          enumerable: false,
+        })
+        // oxlint-disable-next-line no-extend-native
+        Object.defineProperty(Object.prototype, 'iv', {
+          value: new Uint8Array(16),
+          configurable: true,
+          writable: true,
+          enumerable: false,
+        })
+        try {
+          const a = (await Iron.seal(webCrypto, obj, password, Iron.defaults)).split('*')
+          const b = (await Iron.seal(webCrypto, obj, password, Iron.defaults)).split('*')
+          assert.notEqual(a[2], b[2])
+          assert.notEqual(a[3], b[3])
+          assert.notEqual(a[6], b[6])
+        } finally {
+          delete (/** @type {Record<string, unknown>} */ (Object.prototype).salt)
+          delete (/** @type {Record<string, unknown>} */ (Object.prototype).iv)
+        }
       })
     })
   })

@@ -182,6 +182,7 @@ async function deriveOrImportKey(
   alg: ResolvedAlgorithm,
   usages: Usage[],
   getBaseKey?: () => Promise<object>,
+  requireParams = false,
 ): Promise<InternalKey> {
   let iv: Bytes | undefined
   const { iv: optIv } = options
@@ -190,6 +191,7 @@ async function deriveOrImportKey(
     if (!copiedIv) throw new Error('Bad options: iv')
     iv = copiedIv
   } else if (alg.ivBits !== undefined) {
+    if (requireParams) throw new Error('Missing iv')
     iv = randomBits(_crypto, alg.ivBits) as Bytes
   }
 
@@ -201,6 +203,7 @@ async function deriveOrImportKey(
 
     let { salt = '' } = options
     if (!salt) {
+      if (requireParams) throw new Error('Missing salt')
       const { saltBits = 0 } = options
       if (!saltBits) throw new Error('Missing salt and saltBits options')
       salt = encodeHex(randomBits(_crypto, saltBits))
@@ -241,17 +244,25 @@ function cipherParams(algorithm: EncryptionAlgorithm, iv: Bytes): Cipher {
 }
 
 function toDataBytes(data: Uint8Array | string): Bytes {
-  const bytes = typeof data === 'string' ? encodeUtf8(data) : copyBytes(data)
+  if (typeof data === 'string') {
+    if (!isWellFormedString(data)) throw new TypeError('Data must be a well-formed string')
+    return encodeUtf8(data)
+  }
+  const bytes = copyBytes(data)
   if (!bytes) throw new TypeError('Data must be a string or Uint8Array')
   return bytes
 }
 
 /**
- * Encrypts a UTF-8 string.
+ * Low-level unauthenticated encryption of a well-formed UTF-16 string.
+ *
+ * Warning: provides no integrity protection. Pair with an HMAC over IV and ciphertext (verify before decrypting), or
+ * use {@link seal} / {@link unseal}.
+ *
  * @param _crypto WebCrypto implementation
  * @param password Password string or raw key `Uint8Array`
  * @param options Encryption algorithm and key-derivation options
- * @param data String to encrypt
+ * @param data Well-formed UTF-16 string to encrypt
  * @returns Object containing `encrypted` bytes and `key`
  */
 export const encrypt = async (
@@ -272,7 +283,12 @@ export const encrypt = async (
 }
 
 /**
- * Decrypts ciphertext bytes and decodes the plaintext as UTF-8 (replacing invalid sequences with U+FFFD).
+ * Low-level unauthenticated decryption of ciphertext bytes; decodes plaintext as UTF-8 (replacing invalid sequences
+ * with U+FFFD).
+ *
+ * Warning: unauthenticated AES-CBC/CTR is malleable and vulnerable to padding-oracle attacks on untrusted ciphertext.
+ * Always verify an HMAC over IV and ciphertext before calling `decrypt()`, or use {@link seal} / {@link unseal}.
+ *
  * @param _crypto WebCrypto implementation
  * @param password Password string or raw key `Uint8Array`
  * @param options Encryption algorithm and key-derivation options (must include `iv`, and `salt` for string passwords)
@@ -291,7 +307,7 @@ export const decrypt = async (
     const { algorithm } = options
     const alg = resolveAlgorithm(algorithm, 'encryption')
     const dataBytes = toDataBytes(data)
-    const key = await deriveOrImportKey(_crypto, secret, options, alg, ['encrypt', 'decrypt'])
+    const key = await deriveOrImportKey(_crypto, secret, options, alg, ['encrypt', 'decrypt'], undefined, true)
     const decrypted = await _crypto.subtle.decrypt(cipherParams(algorithm, key.iv), key.key, dataBytes)
     return bufferToString(new Uint8Array(decrypted))
   } finally {
@@ -357,12 +373,14 @@ function normalizePassword(raw: unknown, readId: boolean): SnapshottedPassword {
   }
 }
 
-function pickStepOptions<Algorithm extends _Algorithm>(step: SealOptionsSub<Algorithm>): SealOptionsSub<Algorithm> {
+function pickStepOptions<Algorithm extends _Algorithm>(step: SealOptionsSub<Algorithm>): GenerateKeyOptions<Algorithm> {
   return {
     algorithm: step.algorithm,
     saltBits: step.saltBits,
     iterations: step.iterations,
     minPasswordlength: step.minPasswordlength,
+    salt: undefined,
+    iv: undefined,
   }
 }
 
@@ -393,8 +411,9 @@ export const seal = async (
   const ttl = options.ttl ?? 0
   if (!Number.isFinite(ttl) || Math.abs(ttl) >= 1e21) throw new Error('Bad options: ttl')
 
-  // Serialize before password normalization so cyclic objects fail fast.
+  // Serialize before password normalization so cyclic or ill-formed objects fail fast.
   const objectString = JSON.stringify(object)
+  const plaintext = typeof objectString === 'string' ? toDataBytes(objectString) : undefined
 
   const { id, encryption, integrity } = normalizePassword(password, true)
   try {
@@ -415,7 +434,11 @@ export const seal = async (
     ])
 
     const encrypted = new Uint8Array(
-      await _crypto.subtle.encrypt(cipherParams(encOpts.algorithm, encKey.iv), encKey.key, toDataBytes(objectString)),
+      await _crypto.subtle.encrypt(
+        cipherParams(encOpts.algorithm, encKey.iv),
+        encKey.key,
+        plaintext ?? toDataBytes(objectString),
+      ),
     )
 
     const encryptedB64 = base64urlEncode(encrypted)

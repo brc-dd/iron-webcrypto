@@ -315,19 +315,23 @@ function sharedPbkdf2BaseKey(_crypto, a, b) {
 		return shared;
 	};
 }
-async function deriveOrImportKey(_crypto, secret, options, alg, usages, getBaseKey) {
+async function deriveOrImportKey(_crypto, secret, options, alg, usages, getBaseKey, requireParams = false) {
 	let iv;
 	const { iv: optIv } = options;
 	if (optIv != null) {
 		const copiedIv = copyBytes(optIv);
 		if (!copiedIv) throw new Error("Bad options: iv");
 		iv = copiedIv;
-	} else if (alg.ivBits !== void 0) iv = randomBits(_crypto, alg.ivBits);
+	} else if (alg.ivBits !== void 0) {
+		if (requireParams) throw new Error("Missing iv");
+		iv = randomBits(_crypto, alg.ivBits);
+	}
 	if (typeof secret === "string") {
 		const { iterations, minPasswordlength } = validatePasswordStepOptions(options);
 		if (secret.length < minPasswordlength) throw new Error(`Password string too short (min ${minPasswordlength} characters required)`);
 		let { salt = "" } = options;
 		if (!salt) {
+			if (requireParams) throw new Error("Missing salt");
 			const { saltBits = 0 } = options;
 			if (!saltBits) throw new Error("Missing salt and saltBits options");
 			salt = encodeHex(randomBits(_crypto, saltBits));
@@ -373,7 +377,11 @@ function cipherParams(algorithm, iv) {
 	};
 }
 function toDataBytes(data) {
-	const bytes = typeof data === "string" ? encodeUtf8(data) : copyBytes(data);
+	if (typeof data === "string") {
+		if (!isWellFormedString(data)) throw new TypeError("Data must be a well-formed string");
+		return encodeUtf8(data);
+	}
+	const bytes = copyBytes(data);
 	if (!bytes) throw new TypeError("Data must be a string or Uint8Array");
 	return bytes;
 }
@@ -397,7 +405,7 @@ const decrypt = async (_crypto, password, options, data) => {
 		const { algorithm } = options;
 		const alg = resolveAlgorithm(algorithm, "encryption");
 		const dataBytes = toDataBytes(data);
-		const key = await deriveOrImportKey(_crypto, secret, options, alg, ["encrypt", "decrypt"]);
+		const key = await deriveOrImportKey(_crypto, secret, options, alg, ["encrypt", "decrypt"], void 0, true);
 		const decrypted = await _crypto.subtle.decrypt(cipherParams(algorithm, key.iv), key.key, dataBytes);
 		return bufferToString(new Uint8Array(decrypted));
 	} finally {
@@ -457,7 +465,9 @@ function pickStepOptions(step) {
 		algorithm: step.algorithm,
 		saltBits: step.saltBits,
 		iterations: step.iterations,
-		minPasswordlength: step.minPasswordlength
+		minPasswordlength: step.minPasswordlength,
+		salt: void 0,
+		iv: void 0
 	};
 }
 function getNow(offset) {
@@ -473,6 +483,7 @@ const seal = async (_crypto, object, password, options) => {
 	const ttl = (_options$ttl = options.ttl) !== null && _options$ttl !== void 0 ? _options$ttl : 0;
 	if (!Number.isFinite(ttl) || Math.abs(ttl) >= 1e21) throw new Error("Bad options: ttl");
 	const objectString = JSON.stringify(object);
+	const plaintext = typeof objectString === "string" ? toDataBytes(objectString) : void 0;
 	const { id, encryption, integrity } = normalizePassword(password, true);
 	try {
 		if (id && !/^\w+$/.test(id)) throw new Error("Invalid password id");
@@ -484,7 +495,7 @@ const seal = async (_crypto, object, password, options) => {
 		const intAlg = resolveAlgorithm(intOpts.algorithm, "integrity");
 		const getBaseKey = sharedPbkdf2BaseKey(_crypto, encryption, integrity);
 		const [encKey, intKey] = await Promise.all([deriveOrImportKey(_crypto, encryption, encOpts, encAlg, ["encrypt"], getBaseKey), deriveOrImportKey(_crypto, integrity, intOpts, intAlg, ["sign"], getBaseKey)]);
-		const encrypted = new Uint8Array(await _crypto.subtle.encrypt(cipherParams(encOpts.algorithm, encKey.iv), encKey.key, toDataBytes(objectString)));
+		const encrypted = new Uint8Array(await _crypto.subtle.encrypt(cipherParams(encOpts.algorithm, encKey.iv), encKey.key, plaintext !== null && plaintext !== void 0 ? plaintext : toDataBytes(objectString)));
 		const encryptedB64 = base64urlEncode(encrypted);
 		const iv = base64urlEncode(encKey.iv);
 		const expiration = ttl ? Math.floor(now + ttl) : "";
