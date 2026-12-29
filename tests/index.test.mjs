@@ -148,6 +148,13 @@ describe('Iron', () => {
     const sparse = [1, , 3]
     const withSymbol = { [Symbol('k')]: 1 }
     const withNonEnum = Object.defineProperty({}, 'a', { value: 1, enumerable: false })
+    const arrayWithToJson = Object.assign(['original'], { toJSON: () => ['transformed'] })
+    class ToJsonArray extends Array {
+      toJSON() {
+        return ['transformed']
+      }
+    }
+    class NullProtoClass extends null {}
 
     for (const bad of [
       Number.NaN,
@@ -162,10 +169,24 @@ describe('Iron', () => {
       sparse,
       withSymbol,
       withNonEnum,
+      arrayWithToJson,
+      new ToJsonArray(),
+      Object.create(NullProtoClass.prototype),
+      runInNewContext('new (class A {})()'),
+      runInNewContext('Object.create({})'),
       [undefined],
     ]) {
       await assertRejects(Iron.seal(bad, password, Iron.defaults), 'Data is not JSON serializable')
     }
+
+    const foreign = runInNewContext(
+      '({ id: 7, roles: ["admin"], nullProto: Object.assign(Object.create(null), { k: 1 }) })',
+    )
+    assert.deepEqual(await Iron.unseal(await Iron.seal(foreign, password, Iron.defaults), password, Iron.defaults), {
+      id: 7,
+      roles: ['admin'],
+      nullProto: { k: 1 },
+    })
 
     const shared = { x: 1 }
     const nullProto = Object.assign(Object.create(null), { k: 'v' })
@@ -598,7 +619,7 @@ describe('Iron', () => {
       badIdParts[1] = 'x\nFAKE LOG \u001b[2K<b>'
       await assert.rejects(Iron.unseal(badIdParts.join('*'), { default: password }, Iron.defaults), (err) => {
         assert.ok(err instanceof Error)
-        assert.equal(err.message, 'Invalid password id')
+        assert.equal(err.message, 'Cannot find password: [invalid]')
         return true
       })
 
@@ -753,6 +774,60 @@ describe('Iron', () => {
       const mac = await Iron.hmacWithPassword(password, options, macBaseString)
       const ticket = `${macBaseString}*${mac.salt}*${mac.digest}`
       await assertRejects(Iron.unseal(ticket, password, Iron.defaults), 'Invalid expiration')
+    })
+
+    it('snapshots data and algorithm before awaiting in encrypt and decrypt', async () => {
+      const plain = new Uint8Array([65])
+      const encOpts = { ...Iron.defaults.encryption }
+      const encPromise = Iron.encrypt(password, encOpts, plain)
+      plain[0] = 66
+      encOpts.algorithm = 'aes-128-ctr'
+      const { encrypted, key } = await encPromise
+
+      const ct = new Uint8Array(encrypted)
+      const decOpts = { ...Iron.defaults.encryption, salt: key.salt, iv: key.iv }
+      const decPromise = Iron.decrypt(password, decOpts, ct)
+      ct.fill(0)
+      decOpts.algorithm = 'aes-128-ctr'
+      assert.equal(await decPromise, 'A')
+    })
+
+    it('accepts Uint8Array secrets, iv, and data from another realm', async () => {
+      const rawKey = runInNewContext('new Uint8Array(32).fill(7)')
+      const sealed = await Iron.seal({ ok: true }, { id: 'f', secret: rawKey }, Iron.defaults)
+      assert.deepEqual(await Iron.unseal(sealed, { f: { secret: rawKey } }, Iron.defaults), { ok: true })
+
+      const directSealed = await Iron.seal({ ok: true }, rawKey, Iron.defaults)
+      assert.deepEqual(await Iron.unseal(directSealed, rawKey, Iron.defaults), { ok: true })
+
+      const iv = runInNewContext('new Uint8Array(16).fill(3)')
+      const foreignPlain = runInNewContext('Uint8Array.from([104, 105])')
+      const { encrypted, key } = await Iron.encrypt(rawKey, { ...Iron.defaults.encryption, iv }, foreignPlain)
+      const foreignCt = runInNewContext('Uint8Array.from(bytes)', { bytes: Array.from(encrypted) })
+      assert.equal(await Iron.decrypt(rawKey, { ...Iron.defaults.encryption, iv: key.iv }, foreignCt), 'hi')
+
+      const foreignAb = runInNewContext('new ArrayBuffer(32)')
+      await assertRejects(Iron.seal({ ok: true }, foreignAb, Iron.defaults), 'Empty password')
+    })
+
+    it('matches pure-JS base64url and hex fallbacks when native Uint8Array helpers are absent', async () => {
+      const proto = Uint8Array.prototype
+      const toBase64 = Object.getOwnPropertyDescriptor(proto, 'toBase64')
+      const toHex = Object.getOwnPropertyDescriptor(proto, 'toHex')
+      const fromBase64 = Object.getOwnPropertyDescriptor(Uint8Array, 'fromBase64')
+      const hide = { value: undefined, configurable: true, writable: true }
+      if (toBase64) Object.defineProperty(proto, 'toBase64', hide)
+      if (toHex) Object.defineProperty(proto, 'toHex', hide)
+      if (fromBase64) Object.defineProperty(Uint8Array, 'fromBase64', hide)
+      try {
+        const opts = { ...Iron.defaults, encode: undefined, decode: undefined }
+        const sealed = await Iron.seal(obj, password, opts)
+        assert.deepEqual(await Iron.unseal(sealed, password, opts), obj)
+      } finally {
+        if (toBase64) Object.defineProperty(proto, 'toBase64', toBase64)
+        if (toHex) Object.defineProperty(proto, 'toHex', toHex)
+        if (fromBase64) Object.defineProperty(Uint8Array, 'fromBase64', fromBase64)
+      }
     })
   })
 })

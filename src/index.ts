@@ -21,7 +21,7 @@ import type {
   SealOptions,
   SealOptionsSub,
 } from './types.ts'
-import { assertWebCrypto, copyBytes, isObject, jsonParse, losslessJsonStringify } from './utils.ts'
+import { assertWebCrypto, copyBytes, isObject, isUint8Array, jsonParse, losslessJsonStringify } from './utils.ts'
 
 export type * from './types.ts'
 
@@ -43,15 +43,15 @@ const MAX_UINT32 = 0xffff_ffff
 /** The default encryption and integrity settings. */
 export const defaults: SealOptions = /* @__PURE__ */ Object.freeze({
   encryption: /* @__PURE__ */ Object.freeze({
-    algorithm: 'aes-256-cbc',
     saltBits: 256,
+    algorithm: 'aes-256-cbc',
     iterations: 1,
     minPasswordlength: 32,
   }),
 
   integrity: /* @__PURE__ */ Object.freeze({
-    algorithm: 'sha256',
     saltBits: 256,
+    algorithm: 'sha256',
     iterations: 1,
     minPasswordlength: 32,
   }),
@@ -91,6 +91,13 @@ export const macFormatVersion = '2'
 /** MAC normalization prefix. */
 export const macPrefix = 'Fe26.2'
 
+function randomBytes(bits: number): Bytes {
+  if (!Number.isFinite(bits) || bits < 1) {
+    throw new Error('Invalid random bits count')
+  }
+  return crypto.getRandomValues(new Uint8Array(Math.ceil(bits / 8)))
+}
+
 /**
  * Generates cryptographically strong pseudorandom bits (rounded up to whole bytes).
  * @param bits Finite number >= 1.
@@ -99,10 +106,7 @@ export const macPrefix = 'Fe26.2'
  */
 export function randomBits(bits: number): Uint8Array<ArrayBuffer> {
   assertWebCrypto()
-  if (!Number.isFinite(bits) || bits < 1) {
-    throw new Error('Invalid random bits count')
-  }
-  return crypto.getRandomValues(new Uint8Array(Math.ceil(bits / 8)))
+  return randomBytes(bits)
 }
 
 interface ResolvedAlgorithm {
@@ -114,12 +118,12 @@ interface ResolvedAlgorithm {
 
 function resolveAlgorithm(name: unknown, expected?: 'encryption' | 'integrity'): ResolvedAlgorithm {
   if (typeof name !== 'string' || !Object.hasOwn(algorithms, name)) {
-    throw new Error('Unknown algorithm: ' + String(name))
+    throw new Error(`Unknown algorithm: ${String(name)}`)
   }
   const spec = algorithms[name as _Algorithm]
   const isHmac = spec.ivBits === undefined
   if ((expected === 'encryption' && isHmac) || (expected === 'integrity' && !isHmac)) {
-    throw new Error('Unknown algorithm: ' + name)
+    throw new Error(`Unknown algorithm: ${name}`)
   }
   return { ...spec, isHmac }
 }
@@ -158,6 +162,12 @@ function importPbkdf2BaseKey(password: string): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', encodeUtf8(password), 'PBKDF2', false, ['deriveKey'])
 }
 
+function sharedPbkdf2BaseKey(a: SecretMaterial, b: SecretMaterial): (() => Promise<CryptoKey>) | undefined {
+  if (typeof a !== 'string' || a !== b) return undefined
+  let shared: Promise<CryptoKey> | undefined
+  return () => (shared ??= importPbkdf2BaseKey(a))
+}
+
 async function deriveOrImportKey(
   secret: SecretMaterial,
   options: GenerateKeyOptions,
@@ -170,25 +180,26 @@ async function deriveOrImportKey(
     : { name: alg.name, length: alg.keyBits }
 
   let iv: Bytes | undefined
-  if (options.iv != null) {
-    const copiedIv = copyBytes(options.iv)
+  const { iv: optIv } = options
+  if (optIv != null) {
+    const copiedIv = copyBytes(optIv)
     if (!copiedIv) throw new Error('Bad options: iv')
     iv = copiedIv
   } else if (alg.ivBits !== undefined) {
-    iv = crypto.getRandomValues(new Uint8Array(Math.ceil(alg.ivBits / 8)))
+    iv = randomBytes(alg.ivBits)
   }
 
   if (typeof secret === 'string') {
     const { iterations, minPasswordlength } = validatePasswordStepOptions(options)
     if (secret.length < minPasswordlength) {
-      throw new Error('Password string too short (min ' + minPasswordlength + ' characters required)')
+      throw new Error(`Password string too short (min ${minPasswordlength} characters required)`)
     }
 
-    let salt = options.salt
+    let { salt = '' } = options
     if (!salt) {
-      if (!options.saltBits) throw new Error('Missing salt and saltBits options')
-      if (!Number.isFinite(options.saltBits) || options.saltBits < 1) throw new Error('Invalid random bits count')
-      salt = encodeHex(crypto.getRandomValues(new Uint8Array(Math.ceil(options.saltBits / 8))))
+      const { saltBits = 0 } = options
+      if (!saltBits) throw new Error('Missing salt and saltBits options')
+      salt = encodeHex(randomBytes(saltBits))
     }
 
     const baseKey = await (getBaseKey ? getBaseKey() : importPbkdf2BaseKey(secret))
@@ -244,9 +255,11 @@ export async function encrypt(
   // Do not zero `secret`: the returned `key` may retain a view of it on runtimes like webcrypto-core 1.7.x.
   const secret = snapshotSecret(password)
   if (!isObject(options)) throw new Error('Bad options')
-  const alg = resolveAlgorithm(options.algorithm, 'encryption')
+  const { algorithm } = options
+  const alg = resolveAlgorithm(algorithm, 'encryption')
+  const dataBytes = toDataBytes(data)
   const key = (await deriveOrImportKey(secret, options, alg, ['encrypt', 'decrypt'])) as Key<EncryptionAlgorithm>
-  const encrypted = await crypto.subtle.encrypt(cipherParams(options.algorithm, key.iv), key.key, toDataBytes(data))
+  const encrypted = await crypto.subtle.encrypt(cipherParams(algorithm, key.iv), key.key, dataBytes)
   return { encrypted: new Uint8Array(encrypted), key }
 }
 
@@ -263,9 +276,11 @@ export async function decrypt(
   const secret = snapshotSecret(password)
   try {
     if (!isObject(options)) throw new Error('Bad options')
-    const alg = resolveAlgorithm(options.algorithm, 'encryption')
+    const { algorithm } = options
+    const alg = resolveAlgorithm(algorithm, 'encryption')
+    const dataBytes = toDataBytes(data)
     const key = (await deriveOrImportKey(secret, options, alg, ['encrypt', 'decrypt'])) as Key<EncryptionAlgorithm>
-    const decrypted = await crypto.subtle.decrypt(cipherParams(options.algorithm, key.iv), key.key, toDataBytes(data))
+    const decrypted = await crypto.subtle.decrypt(cipherParams(algorithm, key.iv), key.key, dataBytes)
     return lossyDecodeUtf8(decrypted)
   } finally {
     zeroSecret(secret)
@@ -289,7 +304,7 @@ export async function hmacWithPassword(
     const alg = resolveAlgorithm(options.algorithm, 'integrity')
     const key = (await deriveOrImportKey(secret, options, alg, ['sign', 'verify'])) as Key<IntegrityAlgorithm>
     const signed = await crypto.subtle.sign('HMAC', key.key, encodeUtf8(data))
-    return { digest: encodeBase64url(signed), salt: key.salt }
+    return { digest: encodeBase64url(new Uint8Array(signed)), salt: key.salt }
   } finally {
     zeroSecret(secret)
   }
@@ -302,7 +317,7 @@ interface SnapshottedPassword {
 }
 
 function normalizePassword(raw: unknown, readId: boolean): SnapshottedPassword {
-  if (typeof raw === 'string' || raw instanceof Uint8Array) {
+  if (typeof raw === 'string' || isUint8Array(raw)) {
     const single = snapshotSecret(raw)
     return { id: '', encryption: single, integrity: single }
   }
@@ -311,8 +326,9 @@ function normalizePassword(raw: unknown, readId: boolean): SnapshottedPassword {
   const id = readId ? raw.id : undefined
   if (id !== undefined && typeof id !== 'string') throw new Error('Invalid password id')
 
-  if (raw.secret != null) {
-    const single = snapshotSecret(raw.secret)
+  const { secret } = raw
+  if (secret != null) {
+    const single = snapshotSecret(secret)
     return { id: id ?? '', encryption: single, integrity: single }
   }
 
@@ -354,9 +370,10 @@ export async function seal(object: unknown, password: password.Hash[string], opt
   const { id, encryption, integrity } = normalizePassword(password, true)
   try {
     if (id && !/^\w+$/.test(id)) throw new Error('Invalid password id')
-    if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error('Bad options')
-    const encOpts = pickStepOptions(options.encryption)
-    const intOpts = pickStepOptions(options.integrity)
+    const { encryption: encStep, integrity: intStep } = options
+    if (!isObject(encStep) || !isObject(intStep)) throw new Error('Bad options')
+    const encOpts = pickStepOptions(encStep)
+    const intOpts = pickStepOptions(intStep)
 
     // Serialize before running crypto so unserializable payloads fail fast.
     const objectString = (encode ?? losslessJsonStringify)(object)
@@ -365,11 +382,7 @@ export async function seal(object: unknown, password: password.Hash[string], opt
     const intAlg = resolveAlgorithm(intOpts.algorithm, 'integrity')
 
     // Share one PBKDF2 base key when both steps use the same string password, and derive both keys concurrently.
-    let sharedBaseKey: Promise<CryptoKey> | undefined
-    const getBaseKey =
-      typeof encryption === 'string' && encryption === integrity
-        ? () => (sharedBaseKey ??= importPbkdf2BaseKey(encryption))
-        : undefined
+    const getBaseKey = sharedPbkdf2BaseKey(encryption, integrity)
 
     const [encKey, intKey] = await Promise.all([
       deriveOrImportKey(encryption, encOpts, encAlg, ['encrypt'], getBaseKey) as Promise<Key<EncryptionAlgorithm>>,
@@ -381,21 +394,10 @@ export async function seal(object: unknown, password: password.Hash[string], opt
     )
 
     const expiration = ttl ? Math.floor(now + ttl) : ''
-    const macBaseString =
-      macPrefix +
-      '*' +
-      id +
-      '*' +
-      encKey.salt +
-      '*' +
-      encodeBase64url(encKey.iv) +
-      '*' +
-      encodeBase64url(encrypted) +
-      '*' +
-      expiration
+    const macBaseString = `${macPrefix}*${id}*${encKey.salt}*${encodeBase64url(encKey.iv)}*${encodeBase64url(encrypted)}*${expiration}`
 
     const signed = await crypto.subtle.sign('HMAC', intKey.key, encodeUtf8(macBaseString))
-    return macBaseString + '*' + intKey.salt + '*' + encodeBase64url(signed)
+    return `${macBaseString}*${intKey.salt}*${encodeBase64url(new Uint8Array(signed))}`
   } finally {
     zeroSecret(encryption)
     zeroSecret(integrity)
@@ -434,23 +436,25 @@ export async function unseal(
   }
 
   let rawPass: password.Hash[string] | undefined
-  if (typeof password === 'string' || password instanceof Uint8Array) {
+  if (typeof password === 'string' || isUint8Array(password)) {
     rawPass = password
   } else if (isObject(password)) {
     const passwordIdKey = passwordId || 'default'
-    if (!Object.hasOwn(password, passwordIdKey) || !password[passwordIdKey]) {
-      if (!/^\w+$/.test(passwordIdKey)) throw new Error('Invalid password id')
-      const label = passwordIdKey.length > 64 ? passwordIdKey.slice(0, 64) + '...' : passwordIdKey
-      throw new Error('Cannot find password: ' + label)
+    const entry = Object.hasOwn(password, passwordIdKey) ? password[passwordIdKey] : undefined
+    if (!entry) {
+      if (!/^\w+$/.test(passwordIdKey)) throw new Error('Cannot find password: [invalid]')
+      const label = passwordIdKey.length > 64 ? `${passwordIdKey.slice(0, 64)}...` : passwordIdKey
+      throw new Error(`Cannot find password: ${label}`)
     }
-    rawPass = password[passwordIdKey]
+    rawPass = entry
   }
 
   const { encryption, integrity } = normalizePassword(rawPass, false)
   try {
-    if (!isObject(options.encryption) || !isObject(options.integrity)) throw new Error('Bad options')
-    const encOpts = pickStepOptions(options.encryption)
-    const intOpts = pickStepOptions(options.integrity)
+    const { encryption: encStep, integrity: intStep } = options
+    if (!isObject(encStep) || !isObject(intStep)) throw new Error('Bad options')
+    const encOpts = pickStepOptions(encStep)
+    const intOpts = pickStepOptions(intStep)
     const intAlg = resolveAlgorithm(intOpts.algorithm, 'integrity')
     const encAlg = resolveAlgorithm(encOpts.algorithm, 'encryption')
 
@@ -460,11 +464,7 @@ export async function unseal(
     const tag = decodeCanonicalBase64url(hmacDigestB64)
     if (!tag || tag.length !== 32) throw new Error('Bad hmac value')
 
-    let sharedBaseKey: Promise<CryptoKey> | undefined
-    const getBaseKey =
-      typeof integrity === 'string' && integrity === encryption
-        ? () => (sharedBaseKey ??= importPbkdf2BaseKey(integrity))
-        : undefined
+    const getBaseKey = sharedPbkdf2BaseKey(integrity, encryption)
 
     const macKey = (await deriveOrImportKey(
       integrity,
@@ -474,8 +474,7 @@ export async function unseal(
       getBaseKey,
     )) as Key<IntegrityAlgorithm>
 
-    const macBaseString =
-      prefix + '*' + passwordId + '*' + encryptionSalt + '*' + ivB64 + '*' + encryptedB64 + '*' + expiration
+    const macBaseString = `${prefix}*${passwordId}*${encryptionSalt}*${ivB64}*${encryptedB64}*${expiration}`
 
     const valid = await crypto.subtle.verify('HMAC', macKey.key, tag, encodeUtf8(macBaseString))
     if (!valid) throw new Error('Bad hmac value')
