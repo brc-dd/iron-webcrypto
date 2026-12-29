@@ -10,7 +10,7 @@ export type Usage = 'encrypt' | 'decrypt' | 'sign' | 'verify'
 
 export interface _Crypto<K = object> {
   readonly subtle: _SubtleCrypto<K>
-  getRandomValues<T extends U8>(array: T): T
+  getRandomValues(array: U8): unknown
 }
 
 export interface _SubtleCrypto<K = object> {

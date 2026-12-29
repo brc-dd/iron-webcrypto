@@ -35,7 +35,7 @@ type Mac = {
 type Usage = 'encrypt' | 'decrypt' | 'sign' | 'verify';
 interface _Crypto<K = object> {
   readonly subtle: _SubtleCrypto<K>;
-  getRandomValues<T extends U8>(array: T): T;
+  getRandomValues(array: U8): unknown;
 }
 interface _SubtleCrypto<K = object> {
   importKey(format: 'raw', data: Bytes, algorithm: Password$1 | Aes | Hmac, extractable: false, usages: (Usage | 'deriveKey')[]): Promise<K>;
@@ -88,6 +88,7 @@ type GenerateKeyOptions<Algorithm extends _Algorithm = _Algorithm> = Pick<SealOp
 interface Key {
   key: CryptoKey;
   salt: string;
+  /** Initialization vector; `undefined` at runtime for `'sha256'` unless explicitly provided in `options`. */
   iv: Uint8Array;
 }
 /** Base64url HMAC digest and salt returned by `hmacWithPassword()`. */

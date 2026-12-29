@@ -160,7 +160,8 @@ const arrayBufferByteLengthDesc = /* @__PURE__ */ Object.getOwnPropertyDescripto
 
 function isArrayBuffer(value: unknown): boolean {
   if (value instanceof ArrayBuffer) return true
-  if (Object.prototype.toString.call(value) !== '[object ArrayBuffer]') return false
+  const proto = Object.getPrototypeOf(value) as object | null
+  if (proto === Object.prototype || proto === null) return false
   try {
     arrayBufferByteLengthDesc?.get?.call(value)
     return true

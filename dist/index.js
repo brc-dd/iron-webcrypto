@@ -124,7 +124,8 @@ const typedArrayTagDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(/* @__
 const arrayBufferByteLengthDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength");
 function isArrayBuffer(value) {
 	if (value instanceof ArrayBuffer) return true;
-	if (Object.prototype.toString.call(value) !== "[object ArrayBuffer]") return false;
+	const proto = Object.getPrototypeOf(value);
+	if (proto === Object.prototype || proto === null) return false;
 	try {
 		var _arrayBufferByteLengt;
 		arrayBufferByteLengthDesc === null || arrayBufferByteLengthDesc === void 0 || (_arrayBufferByteLengt = arrayBufferByteLengthDesc.get) === null || _arrayBufferByteLengt === void 0 || _arrayBufferByteLengt.call(value);
