@@ -456,7 +456,9 @@ function encodePayload(encode: (value: unknown) => string, value: unknown): Byte
   } catch (cause) {
     throw new IronError('ENCODE', 'Data is not JSON serializable', { cause })
   }
-  if (typeof text !== 'string') throw new IronError('ENCODE', 'Data is not JSON serializable')
+  if (typeof text !== 'string' || !text.isWellFormed()) {
+    throw new IronError('ENCODE', 'Data is not JSON serializable')
+  }
   return encodeUtf8(text)
 }
 

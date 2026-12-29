@@ -104,7 +104,10 @@ function serializeValue(value: unknown, ancestors?: object[]): string {
 
 function serializeObject(value: object, ancestors?: object[]): string {
   const proto = Object.getPrototypeOf(value) as object | null
-  if (proto === null && isRawJSON?.(value)) return value.rawJSON
+  if (proto === null && isRawJSON?.(value)) {
+    if (!value.rawJSON.isWellFormed()) throw new TypeError('Value is not JSON-serializable')
+    return value.rawJSON
+  }
   if (ancestors?.includes(value)) throw new TypeError('Value contains a circular reference')
 
   if (Array.isArray(value)) {

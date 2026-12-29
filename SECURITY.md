@@ -46,7 +46,7 @@ The host process, caller configuration, and WebCrypto runtime are trusted:
 
 - **Caller configuration:** Keys, options, codecs, and clocks are assumed to originate from trusted application code. Arguments are read and validated once before the first `await` using standard property access. Defense against a polluted `Object.prototype` is out of scope. In `iron-webcrypto/legacy` password maps, only the key-ID lookup restricts to own properties; the resolved entry itself uses standard property access for `@hapi/iron` compatibility.
 - **Custom hooks:** Return values from `codec.decode` are passed back to the caller unchecked. Callers are responsible for schema validation and sanitizing `__proto__` properties before deep-merging decoded objects.
-- **Realm boundary:** `Uint8Array` values (inputs and custom `codec.encode` return values), `CryptoKey` secrets, and plain objects and arrays serialized by the default JSON codec must come from the current JavaScript realm (`Object.prototype` or `null` for plain objects, `Array.prototype` for arrays); cross-realm instances are rejected.
+- **Realm boundary:** Cross-realm `Uint8Array` values and plain objects/arrays (`Object.prototype` or `null`, `Array.prototype` from any realm) are accepted; non-plain objects, array subclasses, and forged null-prototype classes from any realm are rejected by the default JSON codec. `CryptoKey` secrets are validated by the host WebCrypto runtime.
 - **WebCrypto:** The runtime's `crypto.subtle` and `crypto.getRandomValues` implementations are trusted for primitive correctness, constant-time MAC and AEAD verification, and CSPRNG quality.
 
 ### Non-Goals and Limitations
@@ -61,7 +61,7 @@ The host process, caller configuration, and WebCrypto runtime are trusted:
 
 - **Pre-authentication errors:** `MALFORMED` and `UNRECOGNIZED` occur before authentication and can disclose whether a `<key-id>` or `<alg-code>` is configured. Applications should return uniform responses to untrusted clients regardless of error code.
 - **Authentication errors:** All authentication, check-value, MAC, padding, and WebCrypto errors during `unseal` collapse into `IronError('INTEGRITY')` with no `cause`.
-- **Redaction:** Package-generated error messages never include secrets, passwords, salts, `aad`, payloads, or ticket bodies. Untrusted ticket identifiers echoed in `Fe26.3` `UNRECOGNIZED` messages are JSON-escaped and truncated to 40 characters. In `iron-webcrypto/legacy`, `Cannot find password: <id>` echoes the raw ticket ID for `@hapi/iron` compatibility, so escape legacy messages before logging.
+- **Redaction:** Package-generated error messages never include secrets, passwords, salts, `aad`, payloads, or ticket bodies. Untrusted ticket identifiers echoed in `Fe26.3` `UNRECOGNIZED` messages are JSON-escaped and truncated to 40 characters. In `iron-webcrypto/legacy`, `Cannot find password: <id>` sanitizes IDs outside `\w+` to `[invalid]` and truncates long IDs to 64 characters.
 - **Codec `cause`:** `ENCODE` and `DECODE` errors preserve what the codec threw on `error.cause`. Never expose `cause` to clients; the built-in `json` codec throws a static `SyntaxError` without quoting payload bytes.
 - **Check-value timing:** In AEAD suites, a mismatched 32-byte `check` value aborts before AEAD decryption. Because producing a valid `check` value already requires the per-ticket HKDF output (which directly yields the AEAD key and IV), this short-circuit discloses no secret information.
 
