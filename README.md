@@ -51,7 +51,7 @@ const sealed = await Iron.seal(crypto, { userId: 123 }, password, Iron.defaults)
 const unsealed = await Iron.unseal(crypto, sealed, password, Iron.defaults)
 ```
 
-Pass `globalThis.crypto` in Node.js 19+, Deno, Bun, and edge runtimes, `require('crypto').webcrypto` in Node.js 15–18, [`@peculiar/webcrypto`](https://github.com/PeculiarVentures/webcrypto) v1 on Node.js 14, or [`uncrypto`](https://github.com/unjs/uncrypto).
+Pass `globalThis.crypto` in Node.js 19+, Deno, Bun, and edge runtimes, `require('crypto').webcrypto` in Node.js 15–18, [`@peculiar/webcrypto`](https://github.com/PeculiarVentures/webcrypto) v1 on Node.js 14 (pin/override `webcrypto-core@1.8.1`, as `webcrypto-core@1.9.x` uses syntax unsupported on Node.js 14), or [`uncrypto`](https://github.com/unjs/uncrypto).
 
 > **Important:** `unseal()` treats every plain object as a `{ [id]: password }` map (`default` handles tickets without an ID). Never pass a `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal()` — wrap it in a map such as `{ [key.id]: key }`.
 

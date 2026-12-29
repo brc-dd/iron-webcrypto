@@ -59,6 +59,7 @@ export type GenerateKeyOptions<Algorithm extends _Algorithm = _Algorithm> = Pick
 export interface Key {
   key: CryptoKey
   salt: string
+  /** Initialization vector; `undefined` at runtime for `'sha256'` unless explicitly provided in `options`. */
   iv: Uint8Array
 }
 

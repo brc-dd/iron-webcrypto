@@ -942,6 +942,20 @@ export function registerTests(Iron, webCrypto, harness) {
         decOpts.algorithm = 'aes-128-ctr'
         assert.equal(await decPromise, 'A')
       })
+
+      it('accepts a Proxy with a string-only get trap as key map', async () => {
+        const sealed = await Iron.seal(webCrypto, obj, { id: 'k', secret: password }, Iron.defaults)
+        const proxyMap = new Proxy(
+          { k: password },
+          {
+            get(target, prop, receiver) {
+              if (typeof prop !== 'string') throw new TypeError('string keys only')
+              return Reflect.get(target, prop, receiver)
+            },
+          },
+        )
+        assert.deepEqual(await Iron.unseal(webCrypto, sealed, proxyMap, Iron.defaults), obj)
+      })
     })
   })
 }
