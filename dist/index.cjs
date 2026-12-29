@@ -4,9 +4,7 @@ let utf8Encoder;
 let utf8Decoder;
 let utf8FatalDecoder;
 const B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-const B64_CODES = /* @__PURE__ */ Uint8Array.from(B64_ALPHABET, (ch) => ch.charCodeAt(0));
 const B64_VALUES = /* @__PURE__ */ Uint8Array.from({ length: 128 }, (_, code) => B64_ALPHABET.indexOf(String.fromCharCode(code)));
-const HEX_TABLE = /* @__PURE__ */ Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, "0"));
 function hasOwn(obj, key) {
 	return Object.prototype.hasOwnProperty.call(obj, key);
 }
@@ -49,7 +47,7 @@ function timingSafeEqual(a, b) {
 function encodeHex(bytes) {
 	if (bytes.toHex) return bytes.toHex();
 	let out = "";
-	for (let i = 0; i < bytes.length; i++) out += HEX_TABLE[bytes[i]];
+	for (let i = 0; i < bytes.length; i++) out += bytes[i].toString(16).padStart(2, "0");
 	return out;
 }
 function decodeBase64urlBody(body) {
@@ -119,13 +117,10 @@ const base64urlDecode = (input) => {
 		end--;
 		if (end > 0 && input.charCodeAt(end - 1) === 61) end--;
 	}
-	const len = end;
-	if (len % 4 === 1) throw new TypeError("Invalid base64 string length.");
+	if (end % 4 === 1) throw new TypeError("Invalid base64 string length.");
 	const body = end === input.length ? input : input.slice(0, end);
-	for (let i = 0; i < len; i++) {
-		const code = body.charCodeAt(i);
-		if (code > 127 || B64_VALUES[code] > 63) throw new TypeError(`Invalid character ${body[i]} in base64 string.`);
-	}
+	const bad = /[^A-Za-z0-9_-]/.exec(body);
+	if (bad) throw new TypeError(`Invalid character ${bad[0]} in base64 string.`);
 	return decodeBase64urlBody(body);
 };
 const base64urlEncode = (input) => {
@@ -135,23 +130,14 @@ const base64urlEncode = (input) => {
 		omitPadding: true
 	});
 	const len = bytes.length;
-	const out = new Uint8Array(Math.ceil(len * 4 / 3));
-	let i = 0;
-	let j = 0;
-	for (; i + 2 < len; i += 3) {
-		const n = bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2];
-		out[j++] = B64_CODES[n >> 18];
-		out[j++] = B64_CODES[n >> 12 & 63];
-		out[j++] = B64_CODES[n >> 6 & 63];
-		out[j++] = B64_CODES[n & 63];
+	let out = "";
+	for (let i = 0; i < len; i += 3) {
+		const n = bytes[i] << 16 | (i + 1 < len ? bytes[i + 1] << 8 : 0) | (i + 2 < len ? bytes[i + 2] : 0);
+		out += B64_ALPHABET[n >> 18] + B64_ALPHABET[n >> 12 & 63];
+		if (i + 1 < len) out += B64_ALPHABET[n >> 6 & 63];
+		if (i + 2 < len) out += B64_ALPHABET[n & 63];
 	}
-	if (i < len) {
-		const n = bytes[i] << 16 | (i + 1 < len ? bytes[i + 1] << 8 : 0);
-		out[j++] = B64_CODES[n >> 18];
-		out[j++] = B64_CODES[n >> 12 & 63];
-		if (i + 1 < len) out[j] = B64_CODES[n >> 6 & 63];
-	}
-	return bufferToString(out);
+	return out;
 };
 // src/index.ts
 const MAX_UINT32 = 0xffffffff;
