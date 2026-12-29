@@ -280,7 +280,7 @@ export async function unseal(
     let valid = false
     if (tag && tag.length === mac.keyLength && (typeof mac.password === 'string' || macSalt === '')) {
       try {
-        const base = fields.slice(0, 6).join('*')
+        const base = ticket.slice(0, ticket.length - macSalt.length - hmac.length - 2)
         const macKey = await deriveLegacyKey(mac, macSalt, 'verify', getBaseKey)
         valid = await crypto.subtle.verify('HMAC', macKey, tag, encodeUtf8(base))
       } catch (cause) {

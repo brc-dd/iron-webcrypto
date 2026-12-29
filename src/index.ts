@@ -22,10 +22,10 @@
 
 import { type Algorithm, probeSuite, resolveSuite, type Suite } from './algorithms.ts'
 import { type Codec, json } from './codec.ts'
-import { type Bytes, decodeBase64url, decodeCanonicalBase64url, encodeBase64url } from './encoding.ts'
+import { type Bytes, decodeCanonicalBase64url, encodeBase64url } from './encoding.ts'
 import { assertWebCrypto, IronError } from './errors.ts'
 import { deriveKeyMaterial, importKeys, type Key, type MasterKey, NONCE_BYTES } from './keys.ts'
-import { assertInt, assertNonNegativeInt, copyBytes, formatValue, isObject, toBytes, toList } from './validate.ts'
+import { argError, assertNonNegativeInt, copyBytes, formatValue, isObject, toBytes, toList } from './validate.ts'
 
 export type { Aead, Algorithm, Cipher, Hash, Mac } from './algorithms.ts'
 export { type Codec, json } from './codec.ts'
@@ -126,11 +126,10 @@ export interface Sealer {
   readonly needsReseal: (ticket: string) => boolean
 }
 
-type TicketFields = [prefix: string, keyId: string, code: string, expiration: string, nonce: string, body: string]
-
-// Fe26.3*<key id>*<algorithm code>*<expiration>*<nonce>*<body>
-const TICKET_RE =
-  /^Fe26\.3\*[A-Za-z0-9_-]{0,32}\*[A-Za-z0-9._-]+\*(?:[1-9]\d{0,15})?\*[A-Za-z0-9_-]{32}\*[A-Za-z0-9_-]+$/
+// Header field formats: Fe26.3*<key id>*<algorithm code>*<expiration>*<nonce>*<body>
+const KEY_ID_RE = /^[A-Za-z0-9_-]{0,32}$/
+const CODE_RE = /^[A-Za-z0-9._-]+$/
+const EXPIRATION_RE = /^[1-9]\d{0,15}$/
 const NONCE_B64_LENGTH = (NONCE_BYTES * 4) / 3
 const MAX_AAD_PART_BYTES = 2 ** 32
 
@@ -196,18 +195,32 @@ export async function createSealer(keys: Key | readonly [Key, ...Key[]], options
 
   const isDefaultJson = codec === json
   const masterKeys = await importKeys(keys)
-  for (const suite of suites.values()) await probeSuite(suite)
+  if (suites.size === 1) {
+    await probeSuite(sealingSuite)
+  } else {
+    const results = await Promise.allSettled([...suites.values()].map(probeSuite))
+    for (const result of results) {
+      if (result.status === 'rejected') throw result.reason
+    }
+  }
 
   const sealingKey = masterKeys[0]!
   const keyMap = new Map(masterKeys.map((key) => [key.id, key]))
   const sealingPrefix = `Fe26.3*${sealingKey.id}*${sealingSuite.code}*`
 
   return {
-    async seal(value, callOptions = {}) {
-      if (!isObject(callOptions)) throw new TypeError('options must be an object')
-      const { ttl: lifetime = ttl, aad: callAad } = callOptions
-      assertNonNegativeInt(lifetime, 'ttl')
-      const callAadParts = callAad === undefined ? EMPTY_BYTES_LIST : parseAad(callAad)
+    async seal(value, callOptions) {
+      let lifetime = ttl
+      let callAadParts = EMPTY_BYTES_LIST
+      if (callOptions !== undefined) {
+        if (!isObject(callOptions)) throw new TypeError('options must be an object')
+        const { ttl: optTtl, aad: callAad } = callOptions
+        if (optTtl !== undefined) {
+          assertNonNegativeInt(optTtl, 'ttl')
+          lifetime = optTtl
+        }
+        if (callAad !== undefined) callAadParts = parseAad(callAad)
+      }
       const payload = encodePayload(codec, encode, value, isDefaultJson)
 
       let expiration = ''
@@ -226,7 +239,7 @@ export async function createSealer(keys: Key | readonly [Key, ...Key[]], options
       try {
         const nonceBytes = crypto.getRandomValues(new Uint8Array(NONCE_BYTES))
         const header = `${sealingPrefix}${expiration}*${encodeBase64url(nonceBytes)}`
-        const associatedData = buildAssociatedData(header, sealerAadFramed, callAadParts)
+        const associatedData = buildAssociatedData(header, header.length, sealerAadFramed, callAadParts)
         const body = await runSuite('encrypt', sealingSuite, sealingKey, nonceBytes, payload, associatedData)
         return `${header}*${encodeBase64url(body)}`
       } catch (cause) {
@@ -234,40 +247,60 @@ export async function createSealer(keys: Key | readonly [Key, ...Key[]], options
       }
     },
 
-    async unseal(ticket, callOptions = {}) {
-      if (!isObject(callOptions)) throw new TypeError('options must be an object')
-      const { aad: callAad } = callOptions
-      const callAadParts = callAad === undefined ? EMPTY_BYTES_LIST : parseAad(callAad)
+    async unseal(ticket, callOptions) {
+      let callAadParts = EMPTY_BYTES_LIST
+      if (callOptions !== undefined) {
+        if (!isObject(callOptions)) throw new TypeError('options must be an object')
+        const { aad: callAad } = callOptions
+        if (callAad !== undefined) callAadParts = parseAad(callAad)
+      }
 
       if (typeof ticket !== 'string') throw new IronError('MALFORMED', 'Malformed Fe26.3 ticket')
       if (ticket.length > maxLength) throw new IronError('MALFORMED', 'Ticket length exceeds maxLength')
-      if (!TICKET_RE.test(ticket)) throw new IronError('MALFORMED', 'Malformed Fe26.3 ticket')
+      if (!ticket.startsWith('Fe26.3*')) throw new IronError('MALFORMED', 'Malformed Fe26.3 ticket')
 
-      const [, keyId, code, expiration, encodedNonce, encodedBody] = ticket.split('*') as TicketFields
-      if (expiration !== '' && !Number.isSafeInteger(Number(expiration))) {
+      const i1 = ticket.indexOf('*', 7)
+      const i2 = i1 === -1 ? -1 : ticket.indexOf('*', i1 + 1)
+      const i3 = i2 === -1 ? -1 : ticket.indexOf('*', i2 + 1)
+      const i4 = i3 === -1 ? -1 : ticket.indexOf('*', i3 + 1)
+      if (i4 === -1 || i4 - i3 !== NONCE_B64_LENGTH + 1 || i4 + 1 >= ticket.length) {
         throw new IronError('MALFORMED', 'Malformed Fe26.3 ticket')
       }
 
-      // Reject non-canonical base64url so each authentic ticket has a single textual representation.
-      const body = decodeCanonicalBase64url(encodedBody)
-      if (!body) throw new IronError('MALFORMED', 'Malformed Fe26.3 ticket')
+      const keyId = ticket.slice(7, i1)
+      const code = ticket.slice(i1 + 1, i2)
+      const expiration = ticket.slice(i2 + 1, i3)
 
       const suite = suites.get(code)
-      if (!suite) throw new IronError('UNRECOGNIZED', `Unrecognized algorithm code ${formatValue(code)}`)
-
       const key = keyMap.get(keyId)
+      if ((!key && !KEY_ID_RE.test(keyId)) || (!suite && !CODE_RE.test(code))) {
+        throw new IronError('MALFORMED', 'Malformed Fe26.3 ticket')
+      }
+
+      let expiresAt = 0
+      if (expiration !== '') {
+        if (!EXPIRATION_RE.test(expiration) || !Number.isSafeInteger((expiresAt = Number(expiration)))) {
+          throw new IronError('MALFORMED', 'Malformed Fe26.3 ticket')
+        }
+      }
+
+      // Reject non-canonical base64url so each authentic ticket has a single textual representation.
+      const nonceBytes = decodeCanonicalBase64url(ticket.slice(i3 + 1, i4))
+      const body = nonceBytes ? decodeCanonicalBase64url(ticket.slice(i4 + 1)) : undefined
+      if (!nonceBytes || !body) throw new IronError('MALFORMED', 'Malformed Fe26.3 ticket')
+
+      if (!suite) throw new IronError('UNRECOGNIZED', `Unrecognized algorithm code ${formatValue(code)}`)
       if (!key) {
         throw new IronError(
           'UNRECOGNIZED',
           keyId ? `Unrecognized key id ${formatValue(keyId)}` : 'Unrecognized ticket without key id',
         )
       }
+      if (body.length < suite.bodyLength(0)) throw new IronError('INTEGRITY', 'Ticket failed authentication')
 
       let payload: Bytes
       try {
-        const nonceBytes = decodeBase64url(encodedNonce)
-        const header = ticket.slice(0, ticket.lastIndexOf('*'))
-        const associatedData = buildAssociatedData(header, sealerAadFramed, callAadParts)
+        const associatedData = buildAssociatedData(ticket, i4, sealerAadFramed, callAadParts)
         payload = await runSuite('decrypt', suite, key, nonceBytes, body, associatedData)
       } catch {
         // Omit cause so authentication failures never leak oracle details.
@@ -275,7 +308,7 @@ export async function createSealer(keys: Key | readonly [Key, ...Key[]], options
       }
 
       // Check expiration only after authentication so forged tickets cannot probe server time.
-      if (expiration !== '' && Number(expiration) <= readClock(now) - clockTolerance) {
+      if (expiresAt !== 0 && expiresAt <= readClock(now) - clockTolerance) {
         throw new IronError('EXPIRED', 'Ticket has expired')
       }
 
@@ -304,9 +337,8 @@ function frameAadParts(parts: Bytes[]): Bytes {
 }
 
 /** Encodes `UTF8(header) || 0x00 || framedSealerAad || (BE32(part.length) || part)*` in a single allocation. */
-function buildAssociatedData(header: string, sealerAadFramed: Bytes, callAadParts: Bytes[]): Bytes {
-  // Header is strictly ASCII ([A-Za-z0-9._*-]), so header.length equals its UTF-8 byte length.
-  const headerLen = header.length
+function buildAssociatedData(header: string, headerLen: number, sealerAadFramed: Bytes, callAadParts: Bytes[]): Bytes {
+  // Header is strictly ASCII ([A-Za-z0-9._*-]), so headerLen equals its UTF-8 byte length.
   const out = new Uint8Array(headerLen + 1 + sealerAadFramed.length + aadPartsLength(callAadParts))
   for (let i = 0; i < headerLen; i++) out[i] = header.charCodeAt(i)
   let offset = headerLen + 1 // out[headerLen] is 0x00
@@ -325,11 +357,14 @@ function aadPartsLength(parts: Bytes[]): number {
 }
 
 function writeAadParts(out: Bytes, offset: number, parts: Bytes[]): void {
-  const view = new DataView(out.buffer)
   for (const part of parts) {
-    view.setUint32(offset, part.length)
+    const len = part.length
+    out[offset] = len >>> 24
+    out[offset + 1] = len >>> 16
+    out[offset + 2] = len >>> 8
+    out[offset + 3] = len
     out.set(part, offset + 4)
-    offset += 4 + part.length
+    offset += 4 + len
   }
 }
 
@@ -374,8 +409,8 @@ function readClock(now: () => number): number {
   } catch (cause) {
     throw new TypeError('now threw an error', { cause })
   }
-  assertInt(time, 0, Number.MAX_SAFE_INTEGER, `now must return a non-negative safe integer, got ${formatValue(time)}`)
-  return time
+  if (typeof time === 'number' && Number.isSafeInteger(time) && time >= 0) return time
+  throw argError(typeof time === 'number', `now must return a non-negative safe integer, got ${formatValue(time)}`)
 }
 
 function parseAad(aad: unknown): Bytes[] {

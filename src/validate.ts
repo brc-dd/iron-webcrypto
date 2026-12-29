@@ -87,9 +87,14 @@ export function assertInt(value: unknown, min: number, max: number, message: str
 }
 
 export function assertNonNegativeInt(value: unknown, name: string): asserts value is number {
-  assertInt(value, 0, Number.MAX_SAFE_INTEGER, `${name} must be a non-negative integer, got ${formatValue(value)}`)
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return
+  throw argError(typeof value === 'number', `${name} must be a non-negative integer, got ${formatValue(value)}`)
 }
 
 export function assertRangeInt(value: unknown, min: number, max: number, name: string): asserts value is number {
-  assertInt(value, min, max, `${name} must be an integer between ${min} and ${max}, got ${formatValue(value)}`)
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max) return
+  throw argError(
+    typeof value === 'number',
+    `${name} must be an integer between ${min} and ${max}, got ${formatValue(value)}`,
+  )
 }

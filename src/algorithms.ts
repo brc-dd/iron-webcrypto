@@ -242,9 +242,17 @@ function buildMacInput(associatedData: Bytes, ciphertext: Bytes): Bytes {
   const out = new Uint8Array(adLen + ciphertext.length + 8)
   out.set(associatedData, 0)
   out.set(ciphertext, adLen)
-  const view = new DataView(out.buffer)
-  view.setUint32(out.length - 8, Math.floor(adLen / 0x2000_0000))
-  view.setUint32(out.length - 4, (adLen * 8) >>> 0)
+  const hi = Math.floor(adLen / 0x2000_0000)
+  const lo = (adLen * 8) >>> 0
+  const tail = out.length - 8
+  out[tail] = hi >>> 24
+  out[tail + 1] = hi >>> 16
+  out[tail + 2] = hi >>> 8
+  out[tail + 3] = hi
+  out[tail + 4] = lo >>> 24
+  out[tail + 5] = lo >>> 16
+  out[tail + 6] = lo >>> 8
+  out[tail + 7] = lo
   return out
 }
 
