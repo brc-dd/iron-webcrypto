@@ -5,7 +5,8 @@
  * `iron-webcrypto`. Error messages stay aligned with `@hapi/iron` 7.0.1 for consumers matching on message strings,
  * with these deliberate exceptions:
  *
- * - Missing `default` entry for an ID-less ticket reports `Cannot find password: default` (not `Cannot find password: `).
+ * - Missing `default` entry for an ID-less ticket reports `Cannot find password: default` (not `Cannot find password: `),
+ *   and missing IDs containing non-`\w` characters or exceeding 64 characters are sanitized (`[invalid]` or truncated).
  * - `Failed parsing sealed object JSON` omits the parser suffix (avoiding payload leaks); `cause` holds a generic
  *   `SyntaxError`, a `TypeError` on invalid UTF-8, or the error thrown by a custom `decode`.
  * - Any `encode` failure (or non-string return) reports `Data is not JSON serializable`; invalid UTF-8 payloads report
@@ -198,11 +199,7 @@ export async function seal(
       const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES))
       const macSalt = generateSalt(mac)
 
-      let sharedBaseKey: Promise<CryptoKey> | undefined
-      const getBaseKey =
-        typeof cipher.password === 'string' && cipher.password === mac.password
-          ? () => (sharedBaseKey ??= importPbkdf2BaseKey(cipher.password as string))
-          : undefined
+      const getBaseKey = sharedPbkdf2BaseKey(cipher.password, mac.password)
 
       const [cipherKey, macKey] = await Promise.all([
         deriveLegacyKey(cipher, cipherSalt, 'encrypt', getBaseKey),
@@ -276,11 +273,7 @@ export async function unseal(
     const mac = parseStep('unseal', steps.integrity, integrity, MACS)
     const cipher = parseStep('unseal', steps.encryption, encryption, CIPHERS)
 
-    let sharedBaseKey: Promise<CryptoKey> | undefined
-    const getBaseKey =
-      typeof mac.password === 'string' && mac.password === cipher.password
-        ? () => (sharedBaseKey ??= importPbkdf2BaseKey(mac.password as string))
-        : undefined
+    const getBaseKey = sharedPbkdf2BaseKey(mac.password, cipher.password)
 
     // Enforce canonical 32-byte HMAC encoding and an empty macSalt for raw key buffers (macSalt is outside the HMAC).
     const tag = decodeCanonicalBase64url(hmac)
@@ -316,7 +309,7 @@ export async function unseal(
     }
 
     try {
-      return await decode(decodeUtf8(new Uint8Array(plaintext)))
+      return await decode(decodeUtf8(plaintext))
     } catch (cause) {
       throw new IronError('DECODE', 'Failed parsing sealed object JSON', { cause })
     }
@@ -343,7 +336,11 @@ function lookupPassword(password: Password | password.Hash, id: string): unknown
   if (!isObject(password)) return password
   const name = id || 'default'
   const entry = Object.hasOwn(password, name) ? password[name] : undefined
-  if (!entry) throw new IronError('UNRECOGNIZED', `Cannot find password: ${name}`)
+  if (!entry) {
+    if (!LEGACY_ID_RE.test(name)) throw new IronError('UNRECOGNIZED', 'Cannot find password: [invalid]')
+    const label = name.length > 64 ? `${name.slice(0, 64)}...` : name
+    throw new IronError('UNRECOGNIZED', `Cannot find password: ${label}`)
+  }
   return entry
 }
 
@@ -428,6 +425,12 @@ function importPbkdf2BaseKey(password: string): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', encodeUtf8(password), 'PBKDF2', false, ['deriveKey'])
 }
 
+function sharedPbkdf2BaseKey(a: string | Bytes, b: string | Bytes): (() => Promise<CryptoKey>) | undefined {
+  if (typeof a !== 'string' || a !== b) return undefined
+  let shared: Promise<CryptoKey> | undefined
+  return () => (shared ??= importPbkdf2BaseKey(a))
+}
+
 async function deriveLegacyKey(
   step: ParsedStep,
   salt: string,
@@ -458,5 +461,5 @@ function encodePayload(encode: (value: unknown) => string, value: unknown): Byte
 }
 
 function clearPassword(value: string | Bytes): void {
-  if (value instanceof Uint8Array) value.fill(0)
+  if (typeof value !== 'string') value.fill(0)
 }

@@ -399,7 +399,7 @@ Key differences compared to `createSealer`:
 - Tickets do not embed cipher or iteration settings; `unseal` must receive the same options used to `seal`.
 - Raw `Uint8Array` encryption key buffers must match the exact cipher key length (32 bytes for `aes-256-cbc`, 16 bytes for `aes-128-ctr`); integrity buffers must be at least 32 bytes.
 - Error messages keep `@hapi/iron` 7.0.1 wording for consumers matching on message strings, while also exposing `IronError.code`. The deliberate exceptions are:
-  - A missing `default` entry for an ID-less ticket gives `Cannot find password: default` (instead of `` `Cannot find password: ` ``).
+  - A missing `default` entry for an ID-less ticket gives `Cannot find password: default` (instead of `` `Cannot find password: ` ``), and missing IDs with non-`\w` characters or length over 64 are sanitized (`Cannot find password: [invalid]` or truncated with `...`).
   - `Failed parsing sealed object JSON` omits the parser suffix so payload bytes never leak (`cause` holds a generic `SyntaxError`, a `TypeError` on invalid UTF-8, or the error thrown by a custom `decode`).
   - Any `encode` failure (or non-string return) gives `Data is not JSON serializable`; invalid UTF-8 payloads give `DECODE` (`Failed parsing sealed object JSON`); leading-zero expirations give `Invalid expiration`; non-string tickets give `Incorrect number of sealed components`.
   - Decryption failures under a valid HMAC (including malformed IVs or ciphertexts) give `Bad encrypted value`, unsupported crypto in `seal`/`unseal` gives `UNSUPPORTED`, and invalid arguments throw `TypeError`/`RangeError` (such as `Key buffer (password) too large` or `Bad options: <field>`).

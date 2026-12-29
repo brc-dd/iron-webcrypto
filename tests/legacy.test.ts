@@ -651,6 +651,28 @@ describe('legacy unseal', () => {
       () => unseal(sealedWithoutId, Object.create({ default: PASSWORD }), defaults),
     ],
     [
+      'missing id with non-word characters',
+      'UNRECOGNIZED',
+      'Cannot find password: [invalid]',
+      () =>
+        unseal(
+          replaceField(sealed, 1, () => 'x\nFAKE LOG \u001b[2K<b>'),
+          { default: PASSWORD },
+          defaults,
+        ),
+    ],
+    [
+      'missing id exceeding 64 characters',
+      'UNRECOGNIZED',
+      `Cannot find password: ${'a'.repeat(64)}...`,
+      () =>
+        unseal(
+          replaceField(sealed, 1, () => 'a'.repeat(1000)),
+          { default: PASSWORD },
+          defaults,
+        ),
+    ],
+    [
       'undefined password',
       TypeError,
       'Empty password',
