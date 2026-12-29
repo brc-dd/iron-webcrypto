@@ -38,14 +38,18 @@ export class IronError extends Error {
   /** Machine-readable failure category. */
   readonly code: IronErrorCode
 
-  constructor(code: IronErrorCode, message: string, options?: ErrorOptions) {
+  constructor(code: IronErrorCode, message: string, options?: { cause?: unknown }) {
     super(message, options)
     this.code = code
   }
 }
 
 export function assertWebCrypto(): void {
-  if (!globalThis.crypto?.subtle || !globalThis.crypto.getRandomValues || !globalThis.CryptoKey) {
+  if (
+    typeof globalThis.crypto?.subtle?.importKey !== 'function' ||
+    typeof globalThis.crypto?.getRandomValues !== 'function' ||
+    typeof globalThis.CryptoKey !== 'function'
+  ) {
     throw new IronError('UNSUPPORTED', 'WebCrypto API is not available')
   }
 }

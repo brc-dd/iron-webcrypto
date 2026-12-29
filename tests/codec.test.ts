@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { type Codec, createSealer, json } from 'iron-webcrypto'
 
@@ -73,6 +74,32 @@ describe('json codec', () => {
   it('round-trips null-prototype object as a plain object', async () => {
     const input = Object.assign(Object.create(null), { a: 1 })
     assert.deepEqual(await sealer.unseal(await sealer.seal(input)), { a: 1 })
+  })
+
+  it('round-trips plain objects and arrays created in another realm', async () => {
+    const foreign = runInNewContext(
+      '({ id: 7, roles: ["admin", { nested: true }], nullProto: Object.assign(Object.create(null), { k: 1 }) })',
+    )
+    assert.deepEqual(await sealer.unseal(await sealer.seal(foreign)), {
+      id: 7,
+      roles: ['admin', { nested: true }],
+      nullProto: { k: 1 },
+    })
+  })
+
+  it('rejects non-plain objects and arrays from another realm or with forged null-prototype classes', async () => {
+    class NullProtoClass extends null {}
+    for (const bad of [
+      Object.create(NullProtoClass.prototype),
+      Object.setPrototypeOf([1], []),
+      Object.setPrototypeOf([1], Object.setPrototypeOf([], null)),
+      runInNewContext('new (class A {})()'),
+      runInNewContext('new (class X extends Array {})()'),
+      runInNewContext('Object.create({})'),
+      runInNewContext('new Date()'),
+    ]) {
+      await assertIronError(sealer.seal(bad), 'ENCODE')
+    }
   })
 
   it('preserves __proto__ as an ordinary own property on encode and decode', async () => {
@@ -178,6 +205,12 @@ describe('custom codecs', () => {
     view.set([4, 5, 6])
     const custom = await createSealer(KEY, { ...OPTIONS, codec: { encode: () => view, decode: (p) => p } })
     assert.deepEqual(await custom.unseal(await custom.seal(null)), new Uint8Array([4, 5, 6]))
+  })
+
+  it('copies a cross-realm Uint8Array returned by encode', async () => {
+    const foreignBytes = runInNewContext('Uint8Array.from([7, 8, 9])')
+    const custom = await createSealer(KEY, { ...OPTIONS, codec: { encode: () => foreignBytes, decode: (p) => p } })
+    assert.deepEqual(await custom.unseal(await custom.seal(null)), new Uint8Array([7, 8, 9]))
   })
 
   it('can reuse a single encode buffer across concurrent calls', async () => {

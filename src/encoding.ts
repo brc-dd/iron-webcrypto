@@ -18,7 +18,7 @@ export function encodeUtf8(text: string): Bytes {
 }
 
 /** Decodes UTF-8 bytes without stripping a leading BOM. Throws `TypeError` on invalid UTF-8. */
-export function decodeUtf8(bytes: Uint8Array): string {
+export function decodeUtf8(bytes: Uint8Array | ArrayBuffer): string {
   return utf8Decoder.decode(bytes)
 }
 
