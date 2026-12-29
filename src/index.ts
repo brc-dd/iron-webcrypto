@@ -474,7 +474,7 @@ export async function unseal(
       getBaseKey,
     )) as Key<IntegrityAlgorithm>
 
-    const macBaseString = `${prefix}*${passwordId}*${encryptionSalt}*${ivB64}*${encryptedB64}*${expiration}`
+    const macBaseString = sealed.slice(0, sealed.length - hmacSalt.length - hmacDigestB64.length - 2)
 
     const valid = await crypto.subtle.verify('HMAC', macKey.key, tag, encodeUtf8(macBaseString))
     if (!valid) throw new Error('Bad hmac value')
