@@ -47,9 +47,10 @@ export type SealOptions = Readonly<{
   localtimeOffsetMsec: number
 
   /**
-   * Custom encoder for serializing data to a UTF-8 string before encryption. Defaults to lossless JSON stringify.
-   * For permissive serialization, pass `JSON.stringify`. For binary formats such as CBOR or MessagePack, wrap the
-   * output in a reversible text encoding such as base64url.
+   * Custom encoder for serializing data to a UTF-8 string before encryption. Defaults to recursive lossless JSON
+   * stringify (payloads nested thousands of levels deep can hit the runtime call-stack limit). For permissive
+   * serialization, pass `JSON.stringify`. For binary formats such as CBOR or MessagePack, wrap the output in a
+   * reversible text encoding such as base64url.
    */
   encode?: (data: unknown) => string
 

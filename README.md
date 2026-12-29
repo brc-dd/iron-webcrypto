@@ -184,7 +184,7 @@ async function unseal(sealed: string): Promise<unknown> {
   ```
 
 - The package is ESM-only.
-- The default encoder uses lossless JSON serialization and rejects circular references, non-plain objects, symbol or non-enumerable properties, sparse arrays, arrays with a `toJSON` property, `undefined` array elements, non-finite numbers, and non-JSON types (`BigInt`, `Map`, `Set`, `Date`, `RegExp`, etc.). `undefined` object properties are omitted, `-0` serializes as `0`, and `Array` subclasses or arrays with extra properties (without `toJSON`) serialize their elements as plain JSON arrays. Pass `{ ...Iron.defaults, encode: JSON.stringify }` to restore permissive serialization.
+- The default encoder uses lossless JSON serialization and rejects circular references, non-plain objects, symbol or non-enumerable properties, sparse arrays, arrays with a `toJSON` property, `undefined` array elements, non-finite numbers, and non-JSON types (`BigInt`, `Map`, `Set`, `Date`, `RegExp`, etc.). `undefined` object properties are omitted, `-0` serializes as `0`, `JSON.rawJSON()` values are emitted verbatim, and `Array` subclasses or arrays with extra properties (without `toJSON`) serialize their elements as plain JSON arrays. Because serialization is recursive, payloads nested thousands of levels deep can hit the runtime call-stack limit. Pass `{ ...Iron.defaults, encode: JSON.stringify }` to restore permissive serialization.
 
 ## Security Considerations
 

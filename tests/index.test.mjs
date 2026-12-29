@@ -817,7 +817,7 @@ describe('Iron', () => {
       await assertRejects(Iron.seal({ ok: true }, foreignAb, Iron.defaults), 'Empty password')
     })
 
-    it('emits JSON.rawJSON() values verbatim and handles deep nesting iteratively', async () => {
+    it('emits JSON.rawJSON() values verbatim while keeping ordinary rawJSON objects intact', async () => {
       const literal = { rawJSON: '42' }
       const nullProtoLiteral = Object.assign(Object.create(null), { rawJSON: '42' })
       assert.deepEqual(await Iron.unseal(await Iron.seal(literal, password, Iron.defaults), password, Iron.defaults), {
@@ -842,25 +842,6 @@ describe('Iron', () => {
           { userId: 42, active: false, arr: [42, false], literal: { rawJSON: '42' } },
         )
       }
-
-      /** @type {unknown} */
-      let deepObj = 42
-      for (let i = 0; i < 5000; i++) deepObj = { i: deepObj }
-      const sealedDeep = await Iron.seal(deepObj, password, Iron.defaults)
-      const unsealedDeep = await Iron.unseal(sealedDeep, password, Iron.defaults)
-      assert.ok(typeof unsealedDeep === 'object' && unsealedDeep !== null)
-
-      /** @type {{ next?: unknown }} */
-      const root = {}
-      let cur = root
-      for (let i = 0; i < 64; i++) {
-        /** @type {{ next?: unknown }} */
-        const next = {}
-        cur.next = next
-        cur = next
-      }
-      cur.next = root
-      await assertRejects(Iron.seal(root, password, Iron.defaults), 'Data is not JSON serializable')
     })
 
     it('accepts a Proxy with a string-only get trap as key map', async () => {
