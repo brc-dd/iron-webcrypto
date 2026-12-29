@@ -4,14 +4,23 @@
 
 ### Bug Fixes
 
-- cross-realm objects/keys, KMAC Node 24 compat, TypeScript fixes, and migration docs ([#39](https://github.com/brc-dd/iron-webcrypto/issues/39)) ([e0161aa](https://github.com/brc-dd/iron-webcrypto/commit/e0161aa6836fa9e67da5e514a4ef92e578e06813))
-- rawJSON codec support, proxy safety, legacy unseal types, and docs ([#49](https://github.com/brc-dd/iron-webcrypto/issues/49)) ([49c8b15](https://github.com/brc-dd/iron-webcrypto/commit/49c8b1541334dd05063c1ef9e4b933c94d459de7))
-- reject ill-formed rawJSON and legacy encode strings, update SECURITY.md ([#52](https://github.com/brc-dd/iron-webcrypto/issues/52)) ([f18b209](https://github.com/brc-dd/iron-webcrypto/commit/f18b209e859ad6cf31833dfdb1c606d0bb680045))
+- **Cross-realm plain objects, arrays, and `Uint8Array` keys:** Accept plain objects, plain arrays, and `Uint8Array` values created in other JavaScript realms (e.g., Next.js edge routes, `node:vm`, Jest ESM) across both `Fe26.3` and `iron-webcrypto/legacy`, while continuing to reject non-plain objects, array subclasses, and forged null-prototype classes.
+- **`JSON.rawJSON()` support & lone-surrogate rejection:** Emit well-formed `JSON.rawJSON()` values verbatim in the strict `json` codec instead of serializing them as `{ rawJSON }` objects, and reject ill-formed UTF-16 lone surrogates in `JSON.rawJSON()` and legacy custom `encode` outputs with `IronError('ENCODE')`.
+- **KMAC compatibility on Node.js 24.8–24.14:** Pass both `outputLength` and `length` in KMAC parameters so `kmac128`/`kmac256` work on Node.js 24.8+ (not just 24.15+).
+- **Proxy compatibility:** Avoid reading `Symbol.toStringTag` in `isArrayBuffer()` so `Proxy` objects with string-only `get` traps work as `createSealer` options and legacy key maps, and handle proxied arrays whose `ownKeys` trap returns `'length'` in a non-trailing position.
+- **Legacy unknown key ID sanitization:** Sanitize unknown non-`\w+` key IDs to `[invalid]` and truncate long IDs to 64 characters in `iron-webcrypto/legacy` `'Cannot find password: ...'` errors.
+- **WebCrypto validation:** Tighten `assertWebCrypto()` to check `typeof ... === 'function'` and widen `decodeUtf8()` to accept `Uint8Array | ArrayBuffer`.
 
 ### Performance Improvements
 
-- **encoding:** optimize base64url decoding and hoist native options ([#43](https://github.com/brc-dd/iron-webcrypto/issues/43)) ([eaf1647](https://github.com/brc-dd/iron-webcrypto/commit/eaf1647787dc94a5f137358a8dde260a30d65fe6))
-- optimize Fe26.3 ticket parsing, short-body rejection, algorithm probing, and framing ([#46](https://github.com/brc-dd/iron-webcrypto/issues/46)) ([924bf2b](https://github.com/brc-dd/iron-webcrypto/commit/924bf2b3500bb61566c0484f91c462ee50041904))
+- **Faster strict JSON serialization:** Optimized `stringifyStrict` with regex escape fast paths, `Object.getOwnPropertyNames`/`Symbols` checks, and lazy ancestor stack allocation.
+- **Faster base64url decoding & hoisted native options:** Replaced negated character-class regex scans with disallowed-character checks, hoisted `Uint8Array` base64url option objects, and introduced a fast single-pass `tryDecodeBase64url` with a native threshold above 96 characters.
+- **Faster `Fe26.3` hot paths:** Single-pass `indexOf('*')` header parsing and `decodeCanonicalBase64url` in `unseal()`, early short-body length rejection before hashing/HKDF, concurrent `probeSuite` startup probing via `Promise.allSettled`, direct big-endian byte framing instead of `DataView`, lazy error formatting, and direct `ticket.slice()` for legacy `macBaseString`.
+
+### Types & Documentation
+
+- **TypeScript fixes:** Typed `IronError` constructor options as `{ cause?: unknown }` (compiling against `lib: ["es2020", "dom"]` without `skipLibCheck`), narrowed `json.encode()` return type to `Uint8Array<ArrayBuffer>`, removed `| undefined` from legacy `password.Hash`, and widened legacy `unseal()`'s key-map parameter to accept maps containing optional `undefined` entries.
+- **Documentation:** Updated `README.md` (TypeScript `5.8+` for CommonJS `require()`, `exports`-aware `moduleResolution`, Node.js `24.8+` full support, hardened key-rotation and Step 2 migration examples covering `localtimeOffsetMsec`, `try/catch` re-sealing, `ttl: 0` retirement cutoffs, and size guidance, plus recursive nesting-depth note) and `SECURITY.md` (cross-realm support and legacy ID redaction).
 
 ## [3.0.0](https://github.com/brc-dd/iron-webcrypto/compare/v2.0.0...v3.0.0) (2026-12-28)
 
