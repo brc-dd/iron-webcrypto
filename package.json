@@ -47,8 +47,8 @@
     "lint:fix": "oxlint --type-check --fix",
     "test": "node --test",
     "test:all": "pnpm run --no-bail '/^test(:(bun|deno))?$/'",
-    "test:bun": "bun test",
-    "test:deno": "deno test",
+    "test:bun": "bun test --randomize",
+    "test:deno": "deno test --shuffle",
     "test:watch": "node --test --watch"
   },
   "devDependencies": {

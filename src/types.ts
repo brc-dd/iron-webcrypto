@@ -50,13 +50,13 @@ export type SealOptions = Readonly<{
    * Custom encoder for serializing data before encryption. Defaults to lossless JSON stringify.
    * For permissive serialization, pass `JSON.stringify`. For richer types, use CBOR or MessagePack encoders.
    */
-  encode?: (data: unknown) => string
+  encode?: ((data: unknown) => string) | undefined
 
   /**
    * Custom decoder for deserializing data after decryption. Defaults to `JSON.parse`.
    * To reject `__proto__` keys like `@hapi/iron`, pass `@hapi/bourne`'s `parse`.
    */
-  decode?: (data: string) => unknown
+  decode?: ((data: string) => unknown) | undefined
 }>
 
 /** Options for `generateKey()`, `encrypt()`, `decrypt()`, and `hmacWithPassword()`. */

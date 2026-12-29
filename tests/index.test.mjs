@@ -809,6 +809,26 @@ describe('Iron', () => {
       const foreignAb = runInNewContext('new ArrayBuffer(32)')
       await assertRejects(Iron.seal({ ok: true }, foreignAb, Iron.defaults), 'Empty password')
     })
+
+    it('matches pure-JS base64url and hex fallbacks when native Uint8Array helpers are absent', async () => {
+      const proto = Uint8Array.prototype
+      const toBase64 = Object.getOwnPropertyDescriptor(proto, 'toBase64')
+      const toHex = Object.getOwnPropertyDescriptor(proto, 'toHex')
+      const fromBase64 = Object.getOwnPropertyDescriptor(Uint8Array, 'fromBase64')
+      const hide = { value: undefined, configurable: true, writable: true }
+      if (toBase64) Object.defineProperty(proto, 'toBase64', hide)
+      if (toHex) Object.defineProperty(proto, 'toHex', hide)
+      if (fromBase64) Object.defineProperty(Uint8Array, 'fromBase64', hide)
+      try {
+        const opts = { ...Iron.defaults, encode: undefined, decode: undefined }
+        const sealed = await Iron.seal(obj, password, opts)
+        assert.deepEqual(await Iron.unseal(sealed, password, opts), obj)
+      } finally {
+        if (toBase64) Object.defineProperty(proto, 'toBase64', toBase64)
+        if (toHex) Object.defineProperty(proto, 'toHex', toHex)
+        if (fromBase64) Object.defineProperty(Uint8Array, 'fromBase64', fromBase64)
+      }
+    })
   })
 })
 

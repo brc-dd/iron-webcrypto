@@ -14,12 +14,11 @@ const B64_VALUES = /* @__PURE__ */ Uint8Array.from({ length: 128 }, (_, code) =>
 )
 const HEX_TABLE = /* @__PURE__ */ Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, '0'))
 
-/** Encodes a string as UTF-8 bytes. */
 export function encodeUtf8(text: string): Bytes {
   return utf8Encoder.encode(text)
 }
 
-/** Decodes UTF-8 bytes. Throws `TypeError` on invalid UTF-8. */
+/** Decodes UTF-8 bytes without stripping a leading BOM. Throws `TypeError` on invalid UTF-8. */
 export function decodeUtf8(bytes: Uint8Array | ArrayBuffer): string {
   return utf8Decoder.decode(bytes)
 }
@@ -30,8 +29,7 @@ export function lossyDecodeUtf8(bytes: ArrayBuffer): string {
 }
 
 /** Encodes bytes as unpadded base64url (RFC 4648 §5). */
-export function encodeBase64url(input: Uint8Array | ArrayBuffer): string {
-  const bytes = ArrayBuffer.isView(input) ? input : new Uint8Array(input)
+export function encodeBase64url(bytes: Uint8Array): string {
   if (bytes.toBase64) return bytes.toBase64({ alphabet: 'base64url', omitPadding: true })
 
   const len = bytes.length
