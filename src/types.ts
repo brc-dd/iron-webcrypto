@@ -47,16 +47,17 @@ export type SealOptions = Readonly<{
   localtimeOffsetMsec: number
 
   /**
-   * Custom encoder for serializing data before encryption. Defaults to lossless JSON stringify.
-   * For permissive serialization, pass `JSON.stringify`. For richer types, use CBOR or MessagePack encoders.
+   * Custom encoder for serializing data to a UTF-8 string before encryption. Defaults to lossless JSON stringify.
+   * For permissive serialization, pass `JSON.stringify`. For binary formats such as CBOR or MessagePack, wrap the
+   * output in a reversible text encoding such as base64url.
    */
-  encode?: ((data: unknown) => string) | undefined
+  encode?: (data: unknown) => string
 
   /**
-   * Custom decoder for deserializing data after decryption. Defaults to `JSON.parse`.
+   * Custom decoder for deserializing the decrypted UTF-8 string. Defaults to `JSON.parse`.
    * To reject `__proto__` keys like `@hapi/iron`, pass `@hapi/bourne`'s `parse`.
    */
-  decode?: ((data: string) => unknown) | undefined
+  decode?: (data: string) => unknown
 }>
 
 /** Options for `generateKey()`, `encrypt()`, `decrypt()`, and `hmacWithPassword()`. */

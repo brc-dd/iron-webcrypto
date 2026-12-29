@@ -99,7 +99,7 @@ Additional seal options:
 
 ### Custom Serialization
 
-Swap the default lossless JSON serializer for MessagePack, CBOR, or permissive `JSON.stringify`:
+Swap the default lossless JSON serializer for permissive `JSON.stringify` or another string-based serializer. Because `Fe26.2` encodes and decodes payloads as UTF-8 text, `encode` must return a `string`; wrap binary formats such as MessagePack or CBOR in a reversible text encoding like base64url:
 
 ```ts
 import * as Iron from 'iron-webcrypto'
@@ -112,6 +112,19 @@ const options: Iron.SealOptions = {
 
 const sealed = await Iron.seal(payload, password, options)
 const unsealed = await Iron.unseal(sealed, password, options)
+```
+
+For binary codecs, encode bytes to base64 and decode them back:
+
+```ts
+import { decode, encode } from '@msgpack/msgpack'
+import * as Iron from 'iron-webcrypto'
+
+const options: Iron.SealOptions = {
+  ...Iron.defaults,
+  encode: (data) => Buffer.from(encode(data)).toString('base64url'),
+  decode: (text) => decode(Buffer.from(text, 'base64url')),
+}
 ```
 
 ### App-Level Versioning
