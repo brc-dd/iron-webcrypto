@@ -2,16 +2,29 @@
 
 ## [1.2.3](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.2...v1.2.3) (2026-12-29)
 
+### Security
+
+- **Reject unpaired UTF-16 surrogates in `encrypt()`, `decrypt()`, and `seal()`:** Check `isWellFormedString()` on string `data` inputs and serialized payloads (covering `JSON.rawJSON()` lone surrogates, matching `hmacWithPassword()`) so unpaired surrogates fail instead of silently turning into `U+FFFD`.
+- **Require explicit `iv` and `salt` in `decrypt()`:** Throw `'Missing iv'` when `options.iv` is omitted and `'Missing salt'` for string passwords when `options.salt` is missing or empty, instead of generating random values and returning garbled plaintext.
+- **Harden `pickStepOptions()` against `Object.prototype` pollution:** Include own `salt: undefined` and `iv: undefined` properties so `seal()` cannot inherit `salt`/`iv` from a polluted prototype.
+
 ### Bug Fixes
 
-- **v1:** cross-realm Uint8Arrays, error prefix compatibility, and input snapshotting ([#37](https://github.com/brc-dd/iron-webcrypto/issues/37)) ([022e3a4](https://github.com/brc-dd/iron-webcrypto/commit/022e3a42b7e0869edc426241c6da6fd55f986ef8))
-- **v1:** proxy-safe isArrayBuffer, widen getRandomValues type, and docs ([#51](https://github.com/brc-dd/iron-webcrypto/issues/51)) ([a427f1e](https://github.com/brc-dd/iron-webcrypto/commit/a427f1e41397842f4fa44e5fbb27fd6dc304e374))
-- **v1:** reject ill-formed strings and missing decrypt iv/salt, harden pickStepOptions, and docs ([#54](https://github.com/brc-dd/iron-webcrypto/issues/54)) ([afff6e0](https://github.com/brc-dd/iron-webcrypto/commit/afff6e0aae38af844c8a3cae8d77ddb51405ee37))
+- **Cross-realm `Uint8Array` keys & input snapshotting:** Accept `Uint8Array` secrets, IVs, and data created in other JavaScript realms (via `%TypedArray%.prototype[Symbol.toStringTag]`), and snapshot `data` and `options.algorithm` before `await` in `encrypt()`/`decrypt()`.
+- **Error prefix & Proxy compatibility:** Return `'Cannot find password: [invalid]'` for unknown non-`\w+` key IDs in `unseal()` (preserving `iron-session` 8 prefix matching without reflecting untrusted input), and avoid `Symbol.toStringTag` reads in `isArrayBuffer()` so `Proxy` key maps with string-only `get` traps work.
 
 ### Performance Improvements
 
-- **v1:** fast-path base64urlDecode, isWellFormedString, and unseal macBaseString ([#48](https://github.com/brc-dd/iron-webcrypto/issues/48)) ([66def84](https://github.com/brc-dd/iron-webcrypto/commit/66def84bbdc5f51e2a8088ad51c12ad8d2ac8561))
-- **v1:** optimize base64url decoding and hoist native options ([#45](https://github.com/brc-dd/iron-webcrypto/issues/45)) ([968662c](https://github.com/brc-dd/iron-webcrypto/commit/968662cdb5f5d2611e68904b5fd49725787f1dfb))
+- **Faster base64url decoding, `isWellFormedString()`, and `unseal()`:** Optimized base64url decoding (hoisted native options, >96-char native threshold, shared single-pass `tryDecodeBase64url` reused by `base64urlDecode()`), added a native `String.prototype.isWellFormed()` fast path in `isWellFormedString()`, and sliced `macBaseString` directly from `sealed` in `unseal()`.
+
+### Types & Documentation
+
+- **Wider `_Crypto` / `_SubtleCrypto` compatibility:** Dropped unused `verify` from `_SubtleCrypto` and widened `_Crypto.getRandomValues(array: U8): unknown` so non-generic `Uint8Array` provider wrappers compile cleanly again.
+- **Documentation:** Documented that `Key.iv` is `undefined` at runtime for `'sha256'` unless explicitly provided, warned that `encrypt()`/`decrypt()` are unauthenticated primitives, noted pinning/overriding `webcrypto-core@1.8.1` for `@peculiar/webcrypto` v1 on Node.js 14, and noted that defense against a polluted `Object.prototype` is out of scope.
+
+### Notes
+
+- `timestampSkewSec: null` (not permitted by TypeScript types) is treated as unset (`60` seconds, matching `1.2.2`) rather than `0` as in `1.2.1`; pass numeric `0` explicitly for zero skew.
 
 ## [1.2.2](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.1...v1.2.2) (2026-12-28)
 
