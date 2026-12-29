@@ -175,7 +175,6 @@ export function registerTests(Iron, webCrypto, harness) {
           encrypt: webCrypto.subtle.encrypt.bind(webCrypto.subtle),
           decrypt: webCrypto.subtle.decrypt.bind(webCrypto.subtle),
           sign: webCrypto.subtle.sign.bind(webCrypto.subtle),
-          verify: webCrypto.subtle.verify.bind(webCrypto.subtle),
         },
       }
       const sealed = await Iron.seal(minimalCrypto, obj, password, Iron.defaults)
@@ -200,7 +199,6 @@ export function registerTests(Iron, webCrypto, harness) {
           encrypt: subtle.encrypt.bind(subtle),
           decrypt: subtle.decrypt.bind(subtle),
           sign: subtle.sign.bind(subtle),
-          verify: subtle.verify.bind(subtle),
         },
       }
       const key = Uint8Array.from({ length: 32 }, (_, i) => i + 1)
@@ -305,6 +303,29 @@ export function registerTests(Iron, webCrypto, harness) {
         assert.throws(() => Iron.base64urlDecode('ab=c'), /Invalid character = in base64 string\./)
         assert.throws(() => Iron.base64urlDecode('ab?c'), /Invalid character \? in base64 string\./)
         assert.throws(() => Iron.base64urlDecode('===='), /Invalid character = in base64 string\./)
+      })
+
+      it('matches pure-JS base64url and hex fallbacks when native Uint8Array helpers are absent', async () => {
+        const proto = Uint8Array.prototype
+        const toBase64 = Object.getOwnPropertyDescriptor(proto, 'toBase64')
+        const toHex = Object.getOwnPropertyDescriptor(proto, 'toHex')
+        const fromBase64 = Object.getOwnPropertyDescriptor(Uint8Array, 'fromBase64')
+        const hide = { value: undefined, configurable: true, writable: true }
+        if (toBase64) Object.defineProperty(proto, 'toBase64', hide)
+        if (toHex) Object.defineProperty(proto, 'toHex', hide)
+        if (fromBase64) Object.defineProperty(Uint8Array, 'fromBase64', hide)
+        try {
+          for (const sample of ['', 'f', 'fo', 'foo', 'foob', 'fooba', 'foobar', 'hello 🌍']) {
+            const encoded = Iron.base64urlEncode(sample)
+            assert.equal(Iron.bufferToString(Iron.base64urlDecode(encoded)), sample)
+          }
+          const sealed = await Iron.seal(webCrypto, obj, password, Iron.defaults)
+          assert.deepEqual(await Iron.unseal(webCrypto, sealed, password, Iron.defaults), obj)
+        } finally {
+          if (toBase64) Object.defineProperty(proto, 'toBase64', toBase64)
+          if (toHex) Object.defineProperty(proto, 'toHex', toHex)
+          if (fromBase64) Object.defineProperty(Uint8Array, 'fromBase64', fromBase64)
+        }
       })
 
       it('rejects non-finite and non-positive randomBits counts', () => {
@@ -688,7 +709,7 @@ export function registerTests(Iron, webCrypto, harness) {
           Iron.unseal(webCrypto, badIdParts.join('*'), { default: password }, Iron.defaults),
           (err) => {
             assert.ok(err instanceof Error)
-            assert.equal(err.message, 'Invalid password id')
+            assert.equal(err.message, 'Cannot find password: [invalid]')
             return true
           },
         )
@@ -813,9 +834,8 @@ export function registerTests(Iron, webCrypto, harness) {
       it('verifies HMAC locally via subtle.sign instead of relying on subtle.verify', async () => {
         const sealed = await Iron.seal(webCrypto, obj, password, Iron.defaults)
         const tampered = sealed.slice(0, -1) + (sealed.endsWith('A') ? 'B' : 'A')
-        /** @type {WebCryptoLike} */
         const noVerifyCrypto = {
-          getRandomValues: (array) => webCrypto.getRandomValues(array),
+          getRandomValues: webCrypto.getRandomValues.bind(webCrypto),
           subtle: {
             importKey: webCrypto.subtle.importKey.bind(webCrypto.subtle),
             deriveKey: webCrypto.subtle.deriveKey.bind(webCrypto.subtle),
@@ -901,6 +921,23 @@ export function registerTests(Iron, webCrypto, harness) {
         const mac = await Iron.hmacWithPassword(webCrypto, password, options, macBaseString)
         const ticket = `${macBaseString}*${mac.salt}*${mac.digest}`
         await checkRejects(Iron.unseal(webCrypto, ticket, password, Iron.defaults), 'Invalid expiration')
+      })
+
+      it('snapshots data and algorithm before awaiting in encrypt and decrypt', async () => {
+        const plain = new Uint8Array([65])
+        const encOpts = { ...Iron.defaults.encryption }
+        // @ts-expect-error testing Uint8Array input passed to encrypt at runtime
+        const encPromise = Iron.encrypt(webCrypto, password, encOpts, plain)
+        plain[0] = 66
+        encOpts.algorithm = 'aes-128-ctr'
+        const { encrypted, key } = await encPromise
+
+        const ct = new Uint8Array(encrypted)
+        const decOpts = { ...Iron.defaults.encryption, salt: key.salt, iv: key.iv }
+        const decPromise = Iron.decrypt(webCrypto, password, decOpts, ct)
+        ct.fill(0)
+        decOpts.algorithm = 'aes-128-ctr'
+        assert.equal(await decPromise, 'A')
       })
     })
   })
