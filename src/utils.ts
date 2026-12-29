@@ -1,4 +1,4 @@
-import { B64_CODES, B64_VALUES, decodeBase64urlBody, decodeUtf8, encodeUtf8 } from './internal.ts'
+import { B64_CODES, B64_VALUES, decodeUtf8, encodeUtf8, tryDecodeBase64url } from './internal.ts'
 
 const B64URL_ENCODE_OPTS = { alphabet: 'base64url', omitPadding: true } as const
 
@@ -29,6 +29,9 @@ export const base64urlDecode = (input: string): Uint8Array => {
   if (len % 4 === 1) throw new TypeError('Invalid base64 string length.')
 
   const body = end === input.length ? input : input.slice(0, end)
+  const out = tryDecodeBase64url(body)
+  if (out) return out
+
   for (let i = 0; i < len; i++) {
     const code = body.charCodeAt(i)
     if (code > 127 || B64_VALUES[code]! > 63) {
@@ -36,7 +39,7 @@ export const base64urlDecode = (input: string): Uint8Array => {
     }
   }
 
-  return decodeBase64urlBody(body)
+  throw new TypeError('Invalid base64 string.')
 }
 
 /**

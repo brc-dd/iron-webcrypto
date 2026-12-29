@@ -47,6 +47,7 @@ export function decodeUtf8Fatal(bytes: Uint8Array | ArrayBuffer): string {
 
 /** Checks that a string contains no unpaired UTF-16 surrogates. */
 export function isWellFormedString(value: string): boolean {
+  if (value.isWellFormed) return value.isWellFormed()
   for (let i = 0; i < value.length; i++) {
     const code = value.charCodeAt(i)
     if (code >= 0xd800 && code <= 0xdfff) {
@@ -75,37 +76,8 @@ export function encodeHex(bytes: Uint8Array): string {
   return out
 }
 
-/** Decodes a validated unpadded base64url string. */
-export function decodeBase64urlBody(body: string): Bytes {
-  const len = body.length
-  if (len > 96 && Uint8Array.fromBase64) return Uint8Array.fromBase64(body, B64URL_DECODE_OPTS)
-
-  const rem = len & 3
-  const mainEnd = len - rem
-  const out = new Uint8Array(Math.floor((len * 3) / 4))
-  let i = 0
-  let j = 0
-  for (; i < mainEnd; i += 4, j += 3) {
-    const v0 = B64_VALUES[body.charCodeAt(i)]!
-    const v1 = B64_VALUES[body.charCodeAt(i + 1)]!
-    const v2 = B64_VALUES[body.charCodeAt(i + 2)]!
-    const v3 = B64_VALUES[body.charCodeAt(i + 3)]!
-    out[j] = (v0 << 2) | (v1 >> 4)
-    out[j + 1] = (v1 << 4) | (v2 >> 2)
-    out[j + 2] = (v2 << 6) | v3
-  }
-  if (rem === 2) {
-    out[j] = (B64_VALUES[body.charCodeAt(i)]! << 2) | (B64_VALUES[body.charCodeAt(i + 1)]! >> 4)
-  } else if (rem === 3) {
-    const v1 = B64_VALUES[body.charCodeAt(i + 1)]!
-    out[j] = (B64_VALUES[body.charCodeAt(i)]! << 2) | (v1 >> 4)
-    out[j + 1] = (v1 << 4) | (B64_VALUES[body.charCodeAt(i + 2)]! >> 2)
-  }
-  return out
-}
-
 /** Decodes unpadded base64url without throwing, or returns `undefined` on invalid input. */
-function tryDecodeBase64url(text: string): Bytes | undefined {
+export function tryDecodeBase64url(text: string): Bytes | undefined {
   const len = text.length
   const rem = len & 3
   if (rem === 1) return undefined

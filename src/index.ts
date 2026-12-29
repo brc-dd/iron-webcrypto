@@ -513,7 +513,7 @@ export const unseal = async (
       getBaseKey,
     )
 
-    const macBaseString = `${prefix}*${rawPasswordId}*${encryptionSalt}*${encryptionIv}*${encryptedB64}*${expiration}`
+    const macBaseString = sealed.slice(0, sealed.length - hmacSalt.length - hmac.length - 2)
     const expected = new Uint8Array(await _crypto.subtle.sign({ name: 'HMAC' }, macKey.key, encodeUtf8(macBaseString)))
     if (!timingSafeEqual(expected, tag)) throw new Error('Bad hmac value')
 
