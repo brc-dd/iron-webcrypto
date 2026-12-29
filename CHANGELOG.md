@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.2.3](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.2...v1.2.3) (2026-12-29)
+
+### Security
+
+- **Reject unpaired UTF-16 surrogates in `encrypt()`, `decrypt()`, and `seal()`:** Check `isWellFormedString()` on string `data` inputs and serialized payloads (covering `JSON.rawJSON()` lone surrogates, matching `hmacWithPassword()`) so unpaired surrogates fail instead of silently turning into `U+FFFD`.
+- **Require explicit `iv` and `salt` in `decrypt()`:** Throw `'Missing iv'` when `options.iv` is omitted and `'Missing salt'` for string passwords when `options.salt` is missing or empty, instead of generating random values and returning garbled plaintext.
+- **Harden `pickStepOptions()` against `Object.prototype` pollution:** Include own `salt: undefined` and `iv: undefined` properties so `seal()` cannot inherit `salt`/`iv` from a polluted prototype.
+
+### Bug Fixes
+
+- **Cross-realm `Uint8Array` keys & input snapshotting:** Accept `Uint8Array` secrets, IVs, and data created in other JavaScript realms (via `%TypedArray%.prototype[Symbol.toStringTag]`), and snapshot `data` and `options.algorithm` before `await` in `encrypt()`/`decrypt()`.
+- **Error prefix & Proxy compatibility:** Return `'Cannot find password: [invalid]'` for unknown non-`\w+` key IDs in `unseal()` (preserving `iron-session` 8 prefix matching without reflecting untrusted input), and avoid `Symbol.toStringTag` reads in `isArrayBuffer()` so `Proxy` key maps with string-only `get` traps work.
+
+### Performance Improvements
+
+- **Faster base64url decoding, `isWellFormedString()`, and `unseal()`:** Optimized base64url decoding (hoisted native options, >96-char native threshold, shared single-pass `tryDecodeBase64url` reused by `base64urlDecode()`), added a native `String.prototype.isWellFormed()` fast path in `isWellFormedString()`, and sliced `macBaseString` directly from `sealed` in `unseal()`.
+
+### Types & Documentation
+
+- **Wider `_Crypto` / `_SubtleCrypto` compatibility:** Dropped unused `verify` from `_SubtleCrypto` and widened `_Crypto.getRandomValues(array: U8): unknown` so non-generic `Uint8Array` provider wrappers compile cleanly again.
+- **Documentation:** Documented that `Key.iv` is `undefined` at runtime for `'sha256'` unless explicitly provided, warned that `encrypt()`/`decrypt()` are unauthenticated primitives, noted pinning/overriding `webcrypto-core@1.8.1` for `@peculiar/webcrypto` v1 on Node.js 14, and noted that defense against a polluted `Object.prototype` is out of scope.
+
+### Notes
+
+- `timestampSkewSec: null` (not permitted by TypeScript types) is treated as unset (`60` seconds, matching `1.2.2`) rather than `0` as in `1.2.1`; pass numeric `0` explicitly for zero skew.
+
 ## [1.2.2](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.1...v1.2.2) (2026-12-28)
 
 ### Security
