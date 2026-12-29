@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.2.3](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.2...v1.2.3) (2026-12-29)
+
+### Bug Fixes
+
+- **v1:** cross-realm Uint8Arrays, error prefix compatibility, and input snapshotting ([#37](https://github.com/brc-dd/iron-webcrypto/issues/37)) ([022e3a4](https://github.com/brc-dd/iron-webcrypto/commit/022e3a42b7e0869edc426241c6da6fd55f986ef8))
+- **v1:** proxy-safe isArrayBuffer, widen getRandomValues type, and docs ([#51](https://github.com/brc-dd/iron-webcrypto/issues/51)) ([a427f1e](https://github.com/brc-dd/iron-webcrypto/commit/a427f1e41397842f4fa44e5fbb27fd6dc304e374))
+- **v1:** reject ill-formed strings and missing decrypt iv/salt, harden pickStepOptions, and docs ([#54](https://github.com/brc-dd/iron-webcrypto/issues/54)) ([afff6e0](https://github.com/brc-dd/iron-webcrypto/commit/afff6e0aae38af844c8a3cae8d77ddb51405ee37))
+
+### Performance Improvements
+
+- **v1:** fast-path base64urlDecode, isWellFormedString, and unseal macBaseString ([#48](https://github.com/brc-dd/iron-webcrypto/issues/48)) ([66def84](https://github.com/brc-dd/iron-webcrypto/commit/66def84bbdc5f51e2a8088ad51c12ad8d2ac8561))
+- **v1:** optimize base64url decoding and hoist native options ([#45](https://github.com/brc-dd/iron-webcrypto/issues/45)) ([968662c](https://github.com/brc-dd/iron-webcrypto/commit/968662cdb5f5d2611e68904b5fd49725787f1dfb))
+
 ## [1.2.2](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.1...v1.2.2) (2026-12-28)
 
 ### Security
