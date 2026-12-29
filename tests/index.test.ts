@@ -626,4 +626,15 @@ describe('IronError codes', () => {
       assert.ok(error.cause instanceof Error)
     }
   })
+
+  it('accepts a Proxy with a string-only get trap as createSealer options', async () => {
+    const proxyOpts = new Proxy(OPTIONS, {
+      get(target, prop, receiver) {
+        if (typeof prop !== 'string') throw new TypeError('string keys only')
+        return Reflect.get(target, prop, receiver)
+      },
+    })
+    const proxied = await createSealer(K1, proxyOpts)
+    assert.deepEqual(await proxied.unseal(await proxied.seal(SAMPLE_VALUE)), SAMPLE_VALUE)
+  })
 })

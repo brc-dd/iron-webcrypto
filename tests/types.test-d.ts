@@ -72,10 +72,14 @@ expectType<Codec>(json)
 expectType<unknown>(json.decode(json.encode({ user: 42 })))
 expectType<IronError>(new IronError('ENCODE', 'failed', { cause: new Error('boom') }))
 
-// Legacy password.Hash value type matches seal's password parameter without an explicit `| undefined`.
+// Legacy password.Hash value type matches seal's password parameter without an explicit `| undefined`,
+// while unseal also accepts key maps containing optional `undefined` entries.
 declare const legacyPassword: password.Hash[string]
 declare const legacySeal: typeof seal
+declare const legacyUnseal: typeof unseal
+declare const maybePrevious: string | undefined
 expectType<Promise<string>>(legacySeal({}, legacyPassword, defaults))
+expectType<Promise<unknown>>(legacyUnseal('', { current: PASSWORD, previous: maybePrevious }, defaults))
 
 // Legacy localtimeOffsetMsec is optional on SealOptions and required as number on defaults.
 const { localtimeOffsetMsec: _offset, ...withoutOffset } = defaults

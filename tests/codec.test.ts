@@ -76,6 +76,35 @@ describe('json codec', () => {
     assert.deepEqual(await sealer.unseal(await sealer.seal(input)), { a: 1 })
   })
 
+  it('emits JSON.rawJSON() values verbatim while keeping ordinary rawJSON objects intact', async () => {
+    const rawJSON = (JSON as { rawJSON?: (text: string) => unknown }).rawJSON
+    const literal = { rawJSON: '42' }
+    const nullProtoLiteral = Object.assign(Object.create(null), { rawJSON: '42' })
+    assert.deepEqual(await sealer.unseal(await sealer.seal(literal)), { rawJSON: '42' })
+    assert.deepEqual(await sealer.unseal(await sealer.seal(nullProtoLiteral)), { rawJSON: '42' })
+
+    if (typeof rawJSON === 'function') {
+      const num = rawJSON('42')
+      const flag = rawJSON('false')
+      assert.deepEqual(await sealer.unseal(await sealer.seal(num)), 42)
+      assert.deepEqual(
+        await sealer.unseal(await sealer.seal({ userId: num, active: flag, arr: [num, flag], literal })),
+        { userId: 42, active: false, arr: [42, false], literal: { rawJSON: '42' } },
+      )
+    }
+  })
+
+  it('handles proxied arrays with non-trailing length in ownKeys and rejects malformed ones', async () => {
+    const reordered = new Proxy([1, 2], { ownKeys: () => ['length', '0', '1'] })
+    assert.deepEqual(await sealer.unseal(await sealer.seal(reordered)), [1, 2])
+
+    const extraProp = new Proxy(Object.assign([1], { extra: 2 }), { ownKeys: () => ['length', '0', 'extra'] })
+    await assertIronError(sealer.seal(extraProp), 'ENCODE')
+
+    const sparseWithProp = new Proxy(Object.assign([, 2], { extra: 1 }), { ownKeys: () => ['length', '1', 'extra'] })
+    await assertIronError(sealer.seal(sparseWithProp), 'ENCODE')
+  })
+
   it('round-trips plain objects and arrays created in another realm', async () => {
     const foreign = runInNewContext(
       '({ id: 7, roles: ["admin", { nested: true }], nullProto: Object.assign(Object.create(null), { k: 1 }) })',

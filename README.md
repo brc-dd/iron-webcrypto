@@ -45,7 +45,7 @@ npx jsr add @brc-dd/iron
 When installed from JSR, import from `@brc-dd/iron` and `@brc-dd/iron/legacy`.
 
 - **Runtimes:** Tested on Node.js 22, 24, 26, and 27, Deno, and Bun.
-- **TypeScript:** Requires TypeScript 5.7+ (5.9+ for CommonJS `require()` with `module: "nodenext"`) and an `exports`-aware `moduleResolution` (`"bundler"`, `"nodenext"`, or `"node16"`). If you use `@types/node` 24 or older (which omits the global `CryptoKey` type), add `"dom"` to your `tsconfig.json` `lib` array.
+- **TypeScript:** Requires TypeScript 5.7+ (5.8+ for CommonJS `require()` with `module: "nodenext"`) and an `exports`-aware `moduleResolution` (`"bundler"`, `"nodenext"`, or `"node16"`). If you use `@types/node` 24 or older (which omits the global `CryptoKey` type), add `"dom"` to your `tsconfig.json` `lib` array.
 - **Server-side only:** Keep secrets on the server. Any secret shipped to a browser can be extracted and used to forge tickets.
 
 ## Usage
@@ -142,24 +142,33 @@ const sealer = await createSealer(
 ```
 
 - Key IDs are public, case-sensitive strings of up to 32 characters (`[A-Za-z0-9_-]`). At most one key can omit `id`. Never rename an active key's `id`, or its existing tickets will fail with `UNRECOGNIZED`.
-- Once your longest `ttl` plus `clockTolerance` has elapsed, remove the old key.
+- Once your longest `ttl` plus `clockTolerance` has elapsed, remove the old key. For non-expiring (`ttl: 0`) tickets, set an explicit retirement cutoff since they never time out.
 - If a secret leaks, remove it immediately. Do **not** silently re-seal its tickets onto a new key, or forged tickets would be upgraded into valid ones.
 - Every ticket derives fresh keys from a 24-byte random nonce, so normal ticket volume alone does not require rotating a key.
 
-To migrate valid tickets to the primary key or algorithm before they expire, check `needsReseal(ticket)` **after** `unseal` succeeds:
+To migrate valid tickets to the primary key or algorithm before they expire, check `needsReseal(ticket)` **after** `unseal` succeeds. Treat replacement as optional so a re-seal failure (for example, `ENCODE` when a longer key ID pushes a ticket over `maxLength`) does not fail a valid read:
 
 ```ts
 const value = await sealer.unseal(ticket)
 
 if (sealer.needsReseal(ticket)) {
   const expiration = ticket.split('*')[3] // '' for non-expiring tickets
-  const remaining = Number(expiration) - Date.now() - 1000
-  if (!expiration) ticket = await sealer.seal(value, { ttl: 0 })
-  else if (remaining > 0) ticket = await sealer.seal(value, { ttl: remaining })
+  const remaining = Number(expiration) - Date.now() - 1000 // use the sealer's `now()` if customized
+  if (!expiration || remaining > 0) {
+    try {
+      // Passing `ttl: 0` keeps non-expiring tickets permanent (overriding a finite sealer default).
+      ticket = await sealer.seal(value, { ttl: expiration ? remaining : 0 })
+    } catch (error) {
+      console.warn(
+        'Skipped ticket re-seal:',
+        error instanceof Error ? error.message : error,
+      )
+    }
+  }
 }
 ```
 
-If the ticket was sealed with per-call `aad`, pass that same `aad` when re-sealing.
+If the ticket was sealed with per-call `aad`, pass that same `aad` when re-sealing. Never log the raw ticket.
 
 ### Binding Context with `aad`
 
@@ -182,7 +191,7 @@ await sealer.unseal(ticket, { aad: 'team-8' }) // rejects with IronError('INTEGR
 
 ### Custom Codecs
 
-By default, `iron-webcrypto` uses its built-in strict JSON codec (`json`). It accepts only values that round-trip cleanly through JSON: `null`, booleans, finite numbers, strings, dense plain arrays, and plain objects (`undefined` object properties are omitted and `-0` becomes `0`). Values that `JSON.stringify` would silently coerce or drop (`NaN`, `Infinity`, `Date`, `Map`, class instances, sparse arrays, symbol keys, or objects with a `toJSON` method) are rejected with `ENCODE`.
+By default, `iron-webcrypto` uses its built-in strict JSON codec (`json`). It accepts only values that round-trip cleanly through JSON: `null`, booleans, finite numbers, strings, dense plain arrays, plain objects, and `JSON.rawJSON()` values (`undefined` object properties are omitted and `-0` becomes `0`). Values that `JSON.stringify` would silently coerce or drop (`NaN`, `Infinity`, `Date`, `Map`, class instances, sparse arrays, symbol keys, or objects with a `toJSON` method) are rejected with `ENCODE`. Because serialization is recursive, payloads nested thousands of levels deep can hit the runtime call-stack limit.
 
 To seal custom types or binary formats like CBOR or MessagePack, pass a `codec`:
 
@@ -350,7 +359,7 @@ Because `createSealer` probes every configured KDF and algorithm at startup, uns
 
 | Runtime | Unsupported Primitives |
 | --- | --- |
-| Node.js 24, 26 & 27 | None (full support) |
+| Node.js 24.8+, 26 & 27 | None (full support) |
 | Deno 2.9 | HKDF and PBKDF2 with SHA-3 hashes |
 | Bun 1.4 | AES-OCB, KMAC, and Argon2 |
 | LLRT 0.10.0-beta | AES-OCB, KMAC, Argon2, and all SHA-3 primitives |
@@ -429,20 +438,23 @@ Run an `Fe26.3` sealer alongside legacy `unseal`, routing incoming tickets by pr
 ```ts
 import { defaults, unseal as unsealLegacy } from 'iron-webcrypto/legacy'
 
+const legacyOptions = defaults
 let value: unknown
 
 if (ticket.length <= 65_536 && ticket.startsWith('Fe26.2*')) {
-  value = await unsealLegacy(ticket, legacyPasswords, defaults)
+  value = await unsealLegacy(ticket, legacyPasswords, legacyOptions)
 
   // Opportunistic re-seal: keep the valid legacy session if re-sealing fails.
+  // Compute remaining lifetime with the legacy reader's clock (including `localtimeOffsetMsec`).
   const expiration = ticket.split('*')[5]
-  const now = Date.now()
-  const remaining = expiration ? Number(expiration) - now - 1000 : 0
+  const sourceNow = Math.floor(Date.now() + (legacyOptions.localtimeOffsetMsec ?? 0))
+  const remaining = expiration ? Number(expiration) - sourceNow - 1000 : 0
+  const destNow = Date.now() // use the sealer's `now()` if customized
   const canReseal =
     !expiration ||
     (Number.isSafeInteger(remaining) &&
       remaining > 0 &&
-      Number.isSafeInteger(now + remaining))
+      Number.isSafeInteger(destNow + remaining))
 
   if (canReseal) {
     try {
@@ -461,7 +473,7 @@ if (ticket.length <= 65_536 && ticket.startsWith('Fe26.2*')) {
 ```
 
 - **Keep authentication separate from migration:** Always validate `value` for both paths. Treat a re-seal failure (for example, `ENCODE` near `maxLength`, or an out-of-range legacy `ttl`) as keeping the old ticket rather than failing the request, and never log the raw ticket.
-- **Size and expiration policy:** String-password `Fe26.3` tickets are shorter than `Fe26.2` (no per-ticket salts), but raw-key `Fe26.3` tickets add slightly more overhead than raw-key `Fe26.2` — budget for that when using a tight `maxLength` such as `4000`. Decide explicitly whether non-expiring legacy tickets should stay permanent (`ttl: 0`) or adopt the new sealer's default TTL (omit `ttl`), and cap or skip re-sealing if a legacy ticket has a non-safe-integer expiration.
+- **Size, clock, and expiration policy:** `Fe26.3` ticket overhead varies by cipher, MAC, key-ID length, and KDF (for example, `aes-256-cbc+hmac-sha512` with a long key ID or raw-key `Fe26.3` can exceed `Fe26.2` sizes)—measure your actual configuration against `maxLength` and cookie size limits (including cookie name and attributes). Preserve clock tolerance units when migrating (`timestampSkewSec` is in seconds; `clockTolerance` is in milliseconds). Decide explicitly whether non-expiring legacy tickets should stay permanent (`ttl: 0`) or adopt the new sealer's default TTL (omit `ttl`), and cap or skip re-sealing if a legacy ticket has a non-safe-integer expiration.
 
 In multi-server deployments, roll out in two steps: first deploy dual-format unsealing without the re-seal block so every server can read both formats while new tickets stay on `Fe26.2`; once all servers are updated, enable re-sealing and switch sealing to `sealer.seal`.
 

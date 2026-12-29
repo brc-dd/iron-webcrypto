@@ -37,13 +37,15 @@ export interface Codec {
  * Default strict JSON UTF-8 codec.
  *
  * Accepts only values that round-trip cleanly through JSON: `null`, booleans, finite numbers, strings, dense plain
- * arrays, and plain objects (`Object.create(null)` is accepted but decodes as an ordinary object). Undefined own
- * object properties are omitted, and `-0` serializes as `0`. Values that `JSON.stringify` would silently coerce or
- * drop (`NaN`, `Infinity`, `Date`, `Map`, class instances, sparse arrays, symbol keys, non-enumerable object
- * properties, or objects with a `toJSON` method) are rejected with a `TypeError`.
+ * arrays, plain objects (`Object.create(null)` is accepted but decodes as an ordinary object), and `JSON.rawJSON()`
+ * values (emitted verbatim). Undefined own object properties are omitted, and `-0` serializes as `0`. Values that
+ * `JSON.stringify` would silently coerce or drop (`NaN`, `Infinity`, `Date`, `Map`, class instances, sparse arrays,
+ * symbol keys, non-enumerable object properties, or objects with a `toJSON` method) are rejected with a `TypeError`.
  *
  * `decode` requires valid UTF-8 without a leading BOM and valid JSON. Any failure throws a generic `SyntaxError`
  * without quoting payload bytes. Properties named `__proto__` are preserved as ordinary own properties.
+ *
+ * Serialization is recursive, so payloads nested thousands of levels deep can hit the runtime call-stack limit.
  */
 export const json: Readonly<{
   encode(value: unknown): Uint8Array<ArrayBuffer>
@@ -62,6 +64,8 @@ export const json: Readonly<{
 // Characters that `JSON.stringify` escapes: `"`, `\`, control chars U+0000–U+001F, and surrogates U+D800–U+DFFF.
 // oxlint-disable-next-line no-control-regex
 const NEEDS_ESCAPE = /["\\\x00-\x1f\ud800-\udfff]/
+
+const isRawJSON = (JSON as { isRawJSON?: (value: unknown) => value is { rawJSON: string } }).isRawJSON
 
 /** Parses JSON without leaking payload content in the thrown `SyntaxError`. */
 export function parseJson(text: string): unknown {
@@ -99,9 +103,10 @@ function serializeValue(value: unknown, ancestors?: object[]): string {
 }
 
 function serializeObject(value: object, ancestors?: object[]): string {
+  const proto = Object.getPrototypeOf(value) as object | null
+  if (proto === null && isRawJSON?.(value)) return value.rawJSON
   if (ancestors?.includes(value)) throw new TypeError('Value contains a circular reference')
 
-  const proto = Object.getPrototypeOf(value) as object | null
   if (Array.isArray(value)) {
     if (!isPlainArrayProto(proto)) throw new TypeError('Value is not JSON-serializable')
     return serializeArray(value, ancestors)
@@ -113,17 +118,14 @@ function serializeObject(value: object, ancestors?: object[]): string {
 
 function serializeArray(value: unknown[], ancestors?: object[]): string {
   const len = value.length
-  const ownKeys = Reflect.ownKeys(value)
-  // Per ECMA-262 §10.1.11.1, a dense array with no extra properties has own keys `['0', ..., len - 1, 'length']`.
-  if (ownKeys.length !== len + 1 || ownKeys[len] !== 'length') {
-    throw new TypeError('Value is not JSON-serializable')
-  }
+  if (!hasDenseOwnArrayKeys(value, len)) throw new TypeError('Value is not JSON-serializable')
 
   let stack = ancestors
   let pushed = false
   try {
     let out = '['
     for (let i = 0; i < len; i++) {
+      if (!Object.hasOwn(value, i)) throw new TypeError('Value is not JSON-serializable')
       if (i > 0) out += ','
       const el = value[i]
       if (typeof el === 'object' && el !== null) {
@@ -175,6 +177,28 @@ function serializePlainObject(value: Record<string, unknown>, ancestors?: object
   } finally {
     if (pushed) stack?.pop()
   }
+}
+
+function hasDenseOwnArrayKeys(value: unknown[], len: number): boolean {
+  const ownKeys = Reflect.ownKeys(value)
+  if (ownKeys.length !== len + 1) return false
+  // Per ECMA-262 §10.1.11.1, a dense ordinary array has own keys `['0', ..., len - 1, 'length']`.
+  if (ownKeys[len] === 'length') return true
+  // Fallback for Proxy traps returning `'length'` in a non-trailing position.
+  let sawLength = false
+  for (let i = 0; i <= len; i++) {
+    const key = ownKeys[i]
+    if (key === 'length') {
+      if (sawLength) return false
+      sawLength = true
+    } else if (typeof key !== 'string') {
+      return false
+    } else {
+      const idx = Number(key)
+      if (!Number.isInteger(idx) || idx < 0 || idx >= len || String(idx) !== key) return false
+    }
+  }
+  return sawLength
 }
 
 function isPlainObjectProto(proto: object | null): boolean {
