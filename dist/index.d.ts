@@ -175,11 +175,15 @@ export declare const randomBits: (_crypto: _Crypto, bits: number) => Uint8Array;
  */
 export declare const generateKey: (_crypto: _Crypto, password: Password, options: GenerateKeyOptions) => Promise<Key>;
 /**
- * Encrypts a UTF-8 string.
+ * Low-level unauthenticated encryption of a well-formed UTF-16 string.
+ *
+ * Warning: provides no integrity protection. Pair with an HMAC over IV and ciphertext (verify before decrypting), or
+ * use {@link seal} / {@link unseal}.
+ *
  * @param _crypto WebCrypto implementation
  * @param password Password string or raw key `Uint8Array`
  * @param options Encryption algorithm and key-derivation options
- * @param data String to encrypt
+ * @param data Well-formed UTF-16 string to encrypt
  * @returns Object containing `encrypted` bytes and `key`
  */
 export declare const encrypt: (_crypto: _Crypto, password: Password, options: GenerateKeyOptions<EncryptionAlgorithm>, data: string) => Promise<{
@@ -187,7 +191,12 @@ export declare const encrypt: (_crypto: _Crypto, password: Password, options: Ge
   key: Key;
 }>;
 /**
- * Decrypts ciphertext bytes and decodes the plaintext as UTF-8 (replacing invalid sequences with U+FFFD).
+ * Low-level unauthenticated decryption of ciphertext bytes; decodes plaintext as UTF-8 (replacing invalid sequences
+ * with U+FFFD).
+ *
+ * Warning: unauthenticated AES-CBC/CTR is malleable and vulnerable to padding-oracle attacks on untrusted ciphertext.
+ * Always verify an HMAC over IV and ciphertext before calling `decrypt()`, or use {@link seal} / {@link unseal}.
+ *
  * @param _crypto WebCrypto implementation
  * @param password Password string or raw key `Uint8Array`
  * @param options Encryption algorithm and key-derivation options (must include `iv`, and `salt` for string passwords)
