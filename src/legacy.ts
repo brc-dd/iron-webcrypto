@@ -250,7 +250,7 @@ export async function seal(
  */
 export async function unseal(
   ticket: string,
-  password: Password | password.Hash,
+  password: Password | Readonly<Record<string, Password | password.Secret | password.Specific | undefined>>,
   options: SealOptions,
 ): Promise<unknown> {
   assertWebCrypto()
@@ -332,7 +332,7 @@ function readClock(offset = 0): number {
   throw argError(typeof offset === 'number', 'Bad options: localtimeOffsetMsec')
 }
 
-function lookupPassword(password: Password | password.Hash, id: string): unknown {
+function lookupPassword(password: unknown, id: string): unknown {
   if (!isObject(password)) return password
   const name = id || 'default'
   const entry = Object.hasOwn(password, name) ? password[name] : undefined

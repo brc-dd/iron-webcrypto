@@ -82,7 +82,7 @@ const CIPHERS: Record<Cipher, CipherSpec> = {
   'aes-256-cbc': { code: 'A256CBC', name: 'AES-CBC', keyLength: 32 },
 }
 
-// Pass both `outputLength` (Node.js 24.15+, Deno) and `length` (Node.js 24.7–24.14) for KmacParams compatibility.
+// Pass both `outputLength` (Node.js 24.15+, Deno) and `length` (Node.js 24.8–24.14) for KmacParams compatibility.
 const KMAC_PARAMS = { length: 256, outputLength: 256, customization: /* @__PURE__ */ encodeUtf8('Fe26.3') }
 
 const hmacSpec = (code: string, hash: Hash, length: number): MacSpec => ({

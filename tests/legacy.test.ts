@@ -908,4 +908,18 @@ describe('legacy unseal', () => {
     const foreignAb = runInNewContext('new ArrayBuffer(32)')
     await assertArgError(seal(SAMPLE_VALUE, foreignAb, defaults), [TypeError, 'Empty password'])
   })
+
+  it('accepts a Proxy with a string-only get trap as key map', async () => {
+    const ticket = await seal(SAMPLE_VALUE, { id: 'k', secret: PASSWORD }, defaults)
+    const proxyMap = new Proxy(
+      { k: PASSWORD },
+      {
+        get(target, prop, receiver) {
+          if (typeof prop !== 'string') throw new TypeError('string keys only')
+          return Reflect.get(target, prop, receiver)
+        },
+      },
+    )
+    assert.deepEqual(await unseal(ticket, proxyMap, defaults), SAMPLE_VALUE)
+  })
 })

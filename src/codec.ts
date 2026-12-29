@@ -37,10 +37,10 @@ export interface Codec {
  * Default strict JSON UTF-8 codec.
  *
  * Accepts only values that round-trip cleanly through JSON: `null`, booleans, finite numbers, strings, dense plain
- * arrays, and plain objects (`Object.create(null)` is accepted but decodes as an ordinary object). Undefined own
- * object properties are omitted, and `-0` serializes as `0`. Values that `JSON.stringify` would silently coerce or
- * drop (`NaN`, `Infinity`, `Date`, `Map`, class instances, sparse arrays, symbol keys, non-enumerable object
- * properties, or objects with a `toJSON` method) are rejected with a `TypeError`.
+ * arrays, plain objects (`Object.create(null)` is accepted but decodes as an ordinary object), and `JSON.rawJSON()`
+ * values (emitted verbatim). Undefined own object properties are omitted, and `-0` serializes as `0`. Values that
+ * `JSON.stringify` would silently coerce or drop (`NaN`, `Infinity`, `Date`, `Map`, class instances, sparse arrays,
+ * symbol keys, non-enumerable object properties, or objects with a `toJSON` method) are rejected with a `TypeError`.
  *
  * `decode` requires valid UTF-8 without a leading BOM and valid JSON. Any failure throws a generic `SyntaxError`
  * without quoting payload bytes. Properties named `__proto__` are preserved as ordinary own properties.
@@ -63,6 +63,8 @@ export const json: Readonly<{
 // oxlint-disable-next-line no-control-regex
 const NEEDS_ESCAPE = /["\\\x00-\x1f\ud800-\udfff]/
 
+const isRawJSON = (JSON as { isRawJSON?: (value: unknown) => value is { rawJSON: string } }).isRawJSON
+
 /** Parses JSON without leaking payload content in the thrown `SyntaxError`. */
 export function parseJson(text: string): unknown {
   try {
@@ -72,16 +74,110 @@ export function parseJson(text: string): unknown {
   }
 }
 
-/** Single-pass strict JSON serializer that reads each property at most once. */
+/** Single-pass iterative strict JSON serializer that reads each property at most once. */
 export function stringifyStrict(value: unknown): string {
-  return serializeValue(value)
+  if (typeof value !== 'object' || value === null) return serializePrimitive(value)
+
+  const vals: object[] = []
+  const frames: (string[] | number)[] = []
+  const indices: number[] = []
+  const firsts: boolean[] = []
+  let seen: Set<object> | undefined
+
+  const rootFrame = validateContainer(value, vals, seen)
+  if (typeof rootFrame === 'string') return rootFrame
+
+  let curVal: object = value
+  let curFrame: string[] | number = rootFrame
+  let curIdx = 0
+  let curFirst = true
+  vals.push(value)
+  let out = typeof curFrame === 'number' ? '[' : '{'
+
+  outer: while (true) {
+    if (typeof curFrame === 'number') {
+      const arr = curVal as unknown[]
+      const len = curFrame
+      while (curIdx < len) {
+        const i = curIdx++
+        if (!Object.hasOwn(arr, i)) throw new TypeError('Value is not JSON-serializable')
+        if (i > 0) out += ','
+        const el = arr[i]
+        if (typeof el === 'object' && el !== null) {
+          const nextFrame = validateContainer(el, vals, seen)
+          if (typeof nextFrame === 'string') {
+            out += nextFrame
+          } else {
+            frames.push(len)
+            indices.push(curIdx)
+            firsts.push(false)
+            if (!seen && vals.length >= 32) seen = new Set(vals)
+            seen?.add(el)
+            vals.push(el)
+            curVal = el
+            curFrame = nextFrame
+            curIdx = 0
+            curFirst = true
+            out += typeof nextFrame === 'number' ? '[' : '{'
+            continue outer
+          }
+        } else {
+          out += serializePrimitive(el)
+        }
+      }
+      out += ']'
+    } else {
+      const obj = curVal as Record<string, unknown>
+      const keys = curFrame
+      const len = keys.length
+      let local = ''
+      while (curIdx < len) {
+        const key = keys[curIdx++]!
+        const prop = obj[key]
+        if (prop === undefined) continue
+        if (curFirst) curFirst = false
+        else local += ','
+        local += `${quoteString(key)}:`
+        if (typeof prop === 'object' && prop !== null) {
+          const nextFrame = validateContainer(prop, vals, seen)
+          if (typeof nextFrame === 'string') {
+            local += nextFrame
+          } else {
+            out += local + (typeof nextFrame === 'number' ? '[' : '{')
+            frames.push(keys)
+            indices.push(curIdx)
+            firsts.push(curFirst)
+            if (!seen && vals.length >= 32) seen = new Set(vals)
+            seen?.add(prop)
+            vals.push(prop)
+            curVal = prop
+            curFrame = nextFrame
+            curIdx = 0
+            curFirst = true
+            continue outer
+          }
+        } else {
+          local += serializePrimitive(prop)
+        }
+      }
+      out += `${local}}`
+    }
+
+    seen?.delete(curVal)
+    vals.pop()
+    if (vals.length === 0) return out
+    curVal = vals[vals.length - 1]!
+    curFrame = frames.pop()!
+    curIdx = indices.pop()!
+    curFirst = firsts.pop()!
+  }
 }
 
 function quoteString(text: string): string {
   return NEEDS_ESCAPE.test(text) ? JSON.stringify(text) : `"${text}"`
 }
 
-function serializeValue(value: unknown, ancestors?: object[]): string {
+function serializePrimitive(value: unknown): string {
   if (value === null) return 'null'
   switch (typeof value) {
     case 'string':
@@ -91,90 +187,56 @@ function serializeValue(value: unknown, ancestors?: object[]): string {
       return String(value)
     case 'boolean':
       return value ? 'true' : 'false'
-    case 'object':
-      return serializeObject(value, ancestors)
     default:
       throw new TypeError('Value is not JSON-serializable')
   }
 }
 
-function serializeObject(value: object, ancestors?: object[]): string {
-  if (ancestors?.includes(value)) throw new TypeError('Value contains a circular reference')
-
+/** Validates a container and returns its keys (object), snapshotted length (array), or raw JSON text (`JSON.rawJSON`). */
+function validateContainer(value: object, vals: object[], seen: Set<object> | undefined): string[] | number | string {
   const proto = Object.getPrototypeOf(value) as object | null
+  if (proto === null && isRawJSON?.(value)) return value.rawJSON
+
+  if (seen ? seen.has(value) : vals.includes(value)) {
+    throw new TypeError('Value contains a circular reference')
+  }
+
   if (Array.isArray(value)) {
-    if (!isPlainArrayProto(proto)) throw new TypeError('Value is not JSON-serializable')
-    return serializeArray(value, ancestors)
+    const len = value.length
+    if (!isPlainArrayProto(proto) || !hasDenseOwnArrayKeys(value, len)) {
+      throw new TypeError('Value is not JSON-serializable')
+    }
+    return len
   }
 
   if (proto !== null && !isPlainObjectProto(proto)) throw new TypeError('Value is not JSON-serializable')
-  return serializePlainObject(value as Record<string, unknown>, ancestors)
-}
-
-function serializeArray(value: unknown[], ancestors?: object[]): string {
-  const len = value.length
-  const ownKeys = Reflect.ownKeys(value)
-  // Per ECMA-262 §10.1.11.1, a dense array with no extra properties has own keys `['0', ..., len - 1, 'length']`.
-  if (ownKeys.length !== len + 1 || ownKeys[len] !== 'length') {
-    throw new TypeError('Value is not JSON-serializable')
-  }
-
-  let stack = ancestors
-  let pushed = false
-  try {
-    let out = '['
-    for (let i = 0; i < len; i++) {
-      if (i > 0) out += ','
-      const el = value[i]
-      if (typeof el === 'object' && el !== null) {
-        if (!pushed) {
-          stack ??= []
-          stack.push(value)
-          pushed = true
-        }
-        out += serializeObject(el, stack)
-      } else {
-        out += serializeValue(el)
-      }
-    }
-    return `${out}]`
-  } finally {
-    if (pushed) stack?.pop()
-  }
-}
-
-function serializePlainObject(value: Record<string, unknown>, ancestors?: object[]): string {
   const keys = Object.keys(value)
   if (keys.length !== Object.getOwnPropertyNames(value).length || Object.getOwnPropertySymbols(value).length !== 0) {
     throw new TypeError('Value is not JSON-serializable')
   }
+  return keys
+}
 
-  let stack = ancestors
-  let pushed = false
-  try {
-    let out = '{'
-    let first = true
-    for (const key of keys) {
-      const prop = value[key]
-      if (prop === undefined) continue
-      if (first) first = false
-      else out += ','
-      out += `${quoteString(key)}:`
-      if (typeof prop === 'object' && prop !== null) {
-        if (!pushed) {
-          stack ??= []
-          stack.push(value)
-          pushed = true
-        }
-        out += serializeObject(prop, stack)
-      } else {
-        out += serializeValue(prop)
-      }
+function hasDenseOwnArrayKeys(value: unknown[], len: number): boolean {
+  const ownKeys = Reflect.ownKeys(value)
+  if (ownKeys.length !== len + 1) return false
+  // Per ECMA-262 §10.1.11.1, a dense ordinary array has own keys `['0', ..., len - 1, 'length']`.
+  if (ownKeys[len] === 'length') return true
+  // Fallback for Proxy traps returning `'length'` in a non-trailing position.
+  let sawLength = false
+  for (let i = 0; i <= len; i++) {
+    const key = ownKeys[i]
+    if (key === 'length') {
+      if (sawLength) return false
+      sawLength = true
+    } else if (typeof key !== 'string') {
+      return false
+    } else {
+      const idx = Number(key)
+      if (!Number.isInteger(idx) || idx < 0 || idx >= len || String(idx) !== key) return false
     }
-    return `${out}}`
-  } finally {
-    if (pushed) stack?.pop()
   }
+  return sawLength
 }
 
 function isPlainObjectProto(proto: object | null): boolean {
