@@ -124,6 +124,47 @@ describe('decodeBase64url', () => {
       }
     }
   })
+
+  it('validates and decodes long (>96 char) inputs on both native and fallback paths', () => {
+    const prefix = 'Zm9v'.repeat(25) // 100 chars
+    for (const size of [73, 74, 75, 160]) {
+      const input = countingBytes(size)
+      const encoded = encodeBase64url(input)
+      assert.ok(encoded.length > 96)
+      assert.deepEqual(decodeBase64url(encoded), input)
+      assert.deepEqual(decodeCanonicalBase64url(encoded), input)
+      assert.deepEqual(
+        withoutNativeDecoder(() => decodeBase64url(encoded)),
+        input,
+      )
+      assert.deepEqual(
+        withoutNativeDecoder(() => decodeCanonicalBase64url(encoded)),
+        input,
+      )
+    }
+
+    for (const bad of [
+      `${prefix}Zg==`,
+      `${prefix}Zm 9v`,
+      `${prefix}Zm\t9v`,
+      `${prefix}Zm\n9v`,
+      `${prefix}Zm\f9v`,
+      `${prefix}Zm\r9v`,
+      `${prefix}Zm+v`,
+      `${prefix}Zm/v`,
+      `${prefix}Zm.v`,
+      `${prefix}Zmév`,
+      `${prefix}Z`,
+    ]) {
+      assert.throws(() => decodeBase64url(bad), SyntaxError)
+      assert.equal(decodeCanonicalBase64url(bad), undefined)
+      assert.throws(() => withoutNativeDecoder(() => decodeBase64url(bad)), SyntaxError)
+      assert.equal(
+        withoutNativeDecoder(() => decodeCanonicalBase64url(bad)),
+        undefined,
+      )
+    }
+  })
 })
 
 describe('decodeCanonicalBase64url', () => {
