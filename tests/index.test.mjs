@@ -821,12 +821,31 @@ describe('Iron', () => {
       if (fromBase64) Object.defineProperty(Uint8Array, 'fromBase64', hide)
       try {
         const opts = { ...Iron.defaults, encode: undefined, decode: undefined }
-        const sealed = await Iron.seal(obj, password, opts)
-        assert.deepEqual(await Iron.unseal(sealed, password, opts), obj)
+        const large = { data: 'a'.repeat(200) }
+        const sealed = await Iron.seal(large, password, opts)
+        assert.deepEqual(await Iron.unseal(sealed, password, opts), large)
       } finally {
         if (toBase64) Object.defineProperty(proto, 'toBase64', toBase64)
         if (toHex) Object.defineProperty(proto, 'toHex', toHex)
         if (fromBase64) Object.defineProperty(Uint8Array, 'fromBase64', fromBase64)
+      }
+
+      // Exercise native >96-char base64url decode and rejection paths on large ciphertexts.
+      const large = { data: 'b'.repeat(200) }
+      const sealed = await Iron.seal(large, password, Iron.defaults)
+      assert.deepEqual(await Iron.unseal(sealed, password, Iron.defaults), large)
+      const parts = sealed.split('*')
+      const ct = parts[4]
+      assert.ok(ct && ct.length > 96)
+      for (const bad of ['=', ' ', '\n', '+', '/', '.']) {
+        const mutated = [...parts]
+        mutated[4] = `${ct.slice(0, -1)}${bad}`
+        const macBase = mutated.slice(0, 6).join('*')
+        const mac = await Iron.hmacWithPassword(password, Iron.defaults.integrity, macBase)
+        await assertRejects(
+          Iron.unseal(`${macBase}*${mac.salt}*${mac.digest}`, password, Iron.defaults),
+          'Invalid base64url string',
+        )
       }
     })
   })
