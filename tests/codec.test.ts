@@ -91,6 +91,7 @@ describe('json codec', () => {
         await sealer.unseal(await sealer.seal({ userId: num, active: flag, arr: [num, flag], literal })),
         { userId: 42, active: false, arr: [42, false], literal: { rawJSON: '42' } },
       )
+      await assertIronError(sealer.seal({ bad: rawJSON('"a\ud800"') }), 'ENCODE')
     }
   })
 

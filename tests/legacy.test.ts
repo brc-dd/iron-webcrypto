@@ -922,4 +922,20 @@ describe('legacy unseal', () => {
     )
     assert.deepEqual(await unseal(ticket, proxyMap, defaults), SAMPLE_VALUE)
   })
+
+  it('rejects ill-formed Unicode strings from custom encode and JSON.rawJSON()', async () => {
+    await assertIronError(
+      seal(SAMPLE_VALUE, PASSWORD, makeOptions({ encode: () => '"a\ud800"' })),
+      'ENCODE',
+      'Data is not JSON serializable',
+    )
+    const rawJSON = (JSON as { rawJSON?: (text: string) => unknown }).rawJSON
+    if (typeof rawJSON === 'function') {
+      await assertIronError(
+        seal({ bad: rawJSON('"a\ud800"') }, PASSWORD, defaults),
+        'ENCODE',
+        'Data is not JSON serializable',
+      )
+    }
+  })
 })
