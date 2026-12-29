@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.0.1](https://github.com/brc-dd/iron-webcrypto/compare/v3.0.0...v3.0.1) (2026-12-29)
+
+### Bug Fixes
+
+- cross-realm objects/keys, KMAC Node 24 compat, TypeScript fixes, and migration docs ([#39](https://github.com/brc-dd/iron-webcrypto/issues/39)) ([e0161aa](https://github.com/brc-dd/iron-webcrypto/commit/e0161aa6836fa9e67da5e514a4ef92e578e06813))
+- rawJSON codec support, proxy safety, legacy unseal types, and docs ([#49](https://github.com/brc-dd/iron-webcrypto/issues/49)) ([49c8b15](https://github.com/brc-dd/iron-webcrypto/commit/49c8b1541334dd05063c1ef9e4b933c94d459de7))
+- reject ill-formed rawJSON and legacy encode strings, update SECURITY.md ([#52](https://github.com/brc-dd/iron-webcrypto/issues/52)) ([f18b209](https://github.com/brc-dd/iron-webcrypto/commit/f18b209e859ad6cf31833dfdb1c606d0bb680045))
+
+### Performance Improvements
+
+- **encoding:** optimize base64url decoding and hoist native options ([#43](https://github.com/brc-dd/iron-webcrypto/issues/43)) ([eaf1647](https://github.com/brc-dd/iron-webcrypto/commit/eaf1647787dc94a5f137358a8dde260a30d65fe6))
+- optimize Fe26.3 ticket parsing, short-body rejection, algorithm probing, and framing ([#46](https://github.com/brc-dd/iron-webcrypto/issues/46)) ([924bf2b](https://github.com/brc-dd/iron-webcrypto/commit/924bf2b3500bb61566c0484f91c462ee50041904))
+
 ## [3.0.0](https://github.com/brc-dd/iron-webcrypto/compare/v2.0.0...v3.0.0) (2026-12-28)
 
 ### ⚠ BREAKING CHANGES
