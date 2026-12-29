@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.0.2](https://github.com/brc-dd/iron-webcrypto/compare/v2.0.1...v2.0.2) (2026-12-29)
+
+### Bug Fixes
+
+- **v2:** cross-realm objects/keys, main field, array toJSON, and input snapshotting ([#38](https://github.com/brc-dd/iron-webcrypto/issues/38)) ([01777e9](https://github.com/brc-dd/iron-webcrypto/commit/01777e996a97160f46bc4a011735f909f6878eff))
+- **v2:** rawJSON serializer support, encode string check, proxy safety, and types ([#50](https://github.com/brc-dd/iron-webcrypto/issues/50)) ([c414110](https://github.com/brc-dd/iron-webcrypto/commit/c41411001f75a3325843eacd43fb234b4a143c59))
+- **v2:** reject ill-formed strings and missing decrypt iv/salt, harden pickStepOptions, and docs ([#53](https://github.com/brc-dd/iron-webcrypto/issues/53)) ([751fa93](https://github.com/brc-dd/iron-webcrypto/commit/751fa93dc85d7025df8912c4bb804fbda2e31c6c))
+
+### Performance Improvements
+
+- **v2:** optimize base64url decoding and hoist native options ([#44](https://github.com/brc-dd/iron-webcrypto/issues/44)) ([b53de73](https://github.com/brc-dd/iron-webcrypto/commit/b53de732a64d560acb1b395abe7fb6a363a28102))
+- **v2:** slice macBaseString directly from sealed ticket in unseal ([#47](https://github.com/brc-dd/iron-webcrypto/issues/47)) ([d723ebe](https://github.com/brc-dd/iron-webcrypto/commit/d723ebeb7c80bb4c02e8b74cfddf0c3005a86d91))
+
 ## [2.0.1](https://github.com/brc-dd/iron-webcrypto/compare/v2.0.0...v2.0.1) (2026-12-28)
 
 ### Security
