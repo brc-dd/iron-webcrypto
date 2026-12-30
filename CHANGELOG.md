@@ -1,5 +1,7 @@
 # Changelog
 
+## [3.0.2](https://github.com/brc-dd/iron-webcrypto/compare/v3.0.1...v3.0.2) (2026-12-30)
+
 ## [3.0.1](https://github.com/brc-dd/iron-webcrypto/compare/v3.0.0...v3.0.1) (2026-12-29)
 
 ### Bug Fixes
