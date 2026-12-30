@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.0.2](https://github.com/brc-dd/iron-webcrypto/compare/v3.0.1...v3.0.2) (2026-12-30)
+
+> Upgrading from `1.2.1` or `2.0.0`? See the [Upgrade Guide (#61)](https://github.com/brc-dd/iron-webcrypto/issues/61) for a complete breakdown of changes, benchmarks, and migration steps.
+
+### Documentation & Internal
+
+- **Documentation & JSDoc:** Reorganized and aligned `README.md`, `CONTRIBUTING.md`, and public JSDoc across `main`, `v2`, and `v1` (adding error-code troubleshooting, structured `iron-webcrypto/legacy` option/error tables, and updated migration tables).
+- **Internal cleanup:** Aligned internal module boundaries and helpers across `src/` with no runtime or API changes.
+
 ## [3.0.1](https://github.com/brc-dd/iron-webcrypto/compare/v3.0.0...v3.0.1) (2026-12-29)
 
 ### Bug Fixes
