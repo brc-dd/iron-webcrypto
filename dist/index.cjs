@@ -65,6 +65,29 @@ function encodeBase64url(bytes) {
 	}
 	return decodeUtf8Lossy(out);
 }
+function decodeCanonicalBase64url(text) {
+	const rem = text.length & 3;
+	if (rem === 1) return void 0;
+	if (rem !== 0) {
+		const last = text.charCodeAt(text.length - 1);
+		if (last > 127) return void 0;
+		const val = B64_VALUES[last];
+		if (val > 63 || (val & (rem === 2 ? 15 : 3)) !== 0) return void 0;
+	}
+	return tryDecodeBase64url(text);
+}
+function encodeHex(bytes) {
+	if (bytes.toHex) return bytes.toHex();
+	let out = "";
+	for (let i = 0; i < bytes.length; i++) out += HEX_TABLE[bytes[i]];
+	return out;
+}
+function timingSafeEqual(a, b) {
+	if (a.length !== b.length) return false;
+	let diff = 0;
+	for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+	return diff === 0;
+}
 function tryDecodeBase64url(text) {
 	const len = text.length;
 	const rem = len & 3;
@@ -126,29 +149,6 @@ function findInvalidBase64urlIndex(text) {
 		if (code > 127 || B64_VALUES[code] > 63) return i;
 	}
 	return -1;
-}
-function decodeCanonicalBase64url(text) {
-	const rem = text.length & 3;
-	if (rem === 1) return void 0;
-	if (rem !== 0) {
-		const last = text.charCodeAt(text.length - 1);
-		if (last > 127) return void 0;
-		const val = B64_VALUES[last];
-		if (val > 63 || (val & (rem === 2 ? 15 : 3)) !== 0) return void 0;
-	}
-	return tryDecodeBase64url(text);
-}
-function encodeHex(bytes) {
-	if (bytes.toHex) return bytes.toHex();
-	let out = "";
-	for (let i = 0; i < bytes.length; i++) out += HEX_TABLE[bytes[i]];
-	return out;
-}
-function timingSafeEqual(a, b) {
-	if (a.length !== b.length) return false;
-	let diff = 0;
-	for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-	return diff === 0;
 }
 const typedArrayTagDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(/* @__PURE__ */ Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag);
 const arrayBufferByteLengthDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength");

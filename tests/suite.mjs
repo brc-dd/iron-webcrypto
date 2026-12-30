@@ -116,6 +116,21 @@ export function registerTests(Iron, webCrypto, harness) {
       assert.deepEqual(await Iron.unseal(webCrypto, sealedNull, password, nullOffset), obj)
     })
 
+    it('snapshots options before await', async () => {
+      const options = Iron.clone(Iron.defaults)
+      const mutate = () => {
+        options.encryption.algorithm = 'aes-128-ctr'
+        options.encryption.iterations = 2
+      }
+      const sealPromise = Iron.seal(webCrypto, obj, password, options)
+      mutate()
+      const sealed = await sealPromise
+      Object.assign(options, Iron.clone(Iron.defaults))
+      const unsealPromise = Iron.unseal(webCrypto, sealed, password, options)
+      mutate()
+      assert.deepEqual(await unsealPromise, obj)
+    })
+
     it('turns object into a ticket then parses the ticket successfully (password buffer)', async () => {
       const key = Iron.randomBits(webCrypto, 256)
       const sealed = await Iron.seal(webCrypto, obj, key, Iron.defaults)
@@ -139,21 +154,6 @@ export function registerTests(Iron, webCrypto, harness) {
       const unsealKey = new Uint8Array(copy)
       const unsealPromise = Iron.unseal(webCrypto, sealed, unsealKey, Iron.defaults)
       unsealKey.fill(0)
-      assert.deepEqual(await unsealPromise, obj)
-    })
-
-    it('snapshots options before await', async () => {
-      const options = Iron.clone(Iron.defaults)
-      const mutate = () => {
-        options.encryption.algorithm = 'aes-128-ctr'
-        options.encryption.iterations = 2
-      }
-      const sealPromise = Iron.seal(webCrypto, obj, password, options)
-      mutate()
-      const sealed = await sealPromise
-      Object.assign(options, Iron.clone(Iron.defaults))
-      const unsealPromise = Iron.unseal(webCrypto, sealed, password, options)
-      mutate()
       assert.deepEqual(await unsealPromise, obj)
     })
 
@@ -218,17 +218,6 @@ export function registerTests(Iron, webCrypto, harness) {
       assert.deepEqual(await Iron.unseal(webCrypto, sealed, password, Iron.defaults), obj)
     })
 
-    it('preserves v1 permissive JSON serialization (Date, toJSON, empty plaintext -> null)', async () => {
-      const now = new Date('2026-01-01T00:00:00.000Z')
-      const sealed = await Iron.seal(webCrypto, { now }, password, Iron.defaults)
-      assert.deepEqual(await Iron.unseal(webCrypto, sealed, password, Iron.defaults), { now: now.toISOString() })
-
-      const { encrypted, key } = await Iron.encrypt(webCrypto, password, Iron.defaults.encryption, '')
-      const macBase = `${Iron.macPrefix}**${key.salt}*${Iron.base64urlEncode(key.iv)}*${Iron.base64urlEncode(encrypted)}*`
-      const mac = await Iron.hmacWithPassword(webCrypto, password, Iron.defaults.integrity, macBase)
-      assert.equal(await Iron.unseal(webCrypto, `${macBase}*${mac.salt}*${mac.digest}`, password, Iron.defaults), null)
-    })
-
     it('fails to turn object into a ticket (password buffer too short)', async () => {
       const key = Iron.randomBits(webCrypto, 128)
       await checkRejects(Iron.seal(webCrypto, obj, key, Iron.defaults), 'Key buffer (password) too small')
@@ -289,7 +278,23 @@ export function registerTests(Iron, webCrypto, harness) {
       await checkRejects(Iron.unseal(webCrypto, sealed, { '2': password }, Iron.defaults), 'Cannot find password: 1')
     })
 
-    describe('utilities', () => {
+    describe('serialization', () => {
+      it('preserves v1 permissive JSON serialization (Date, toJSON, empty plaintext -> null)', async () => {
+        const now = new Date('2026-01-01T00:00:00.000Z')
+        const sealed = await Iron.seal(webCrypto, { now }, password, Iron.defaults)
+        assert.deepEqual(await Iron.unseal(webCrypto, sealed, password, Iron.defaults), { now: now.toISOString() })
+
+        const { encrypted, key } = await Iron.encrypt(webCrypto, password, Iron.defaults.encryption, '')
+        const macBase = `${Iron.macPrefix}**${key.salt}*${Iron.base64urlEncode(key.iv)}*${Iron.base64urlEncode(encrypted)}*`
+        const mac = await Iron.hmacWithPassword(webCrypto, password, Iron.defaults.integrity, macBase)
+        assert.equal(
+          await Iron.unseal(webCrypto, `${macBase}*${mac.salt}*${mac.digest}`, password, Iron.defaults),
+          null,
+        )
+      })
+    })
+
+    describe('encoding', () => {
       it('round-trips base64urlEncode and base64urlDecode including trailing padding', () => {
         assert.equal(Iron.base64urlEncode(''), '')
         assert.deepEqual(Iron.base64urlDecode(''), new Uint8Array())
@@ -330,8 +335,10 @@ export function registerTests(Iron, webCrypto, harness) {
         const longText = 'y'.repeat(120)
         assert.equal(Iron.bufferToString(Iron.base64urlDecode(Iron.base64urlEncode(longText))), longText)
       })
+    })
 
-      it('rejects non-finite and non-positive randomBits counts', () => {
+    describe('randomBits', () => {
+      it('rounds up non-multiple-of-8 bit counts and rejects invalid counts', () => {
         assert.equal(Iron.randomBits(webCrypto, 1).length, 1)
         assert.equal(Iron.randomBits(webCrypto, 12).length, 2)
         assert.throws(() => Iron.randomBits(webCrypto, 0), /Invalid random bits count/)
@@ -341,7 +348,7 @@ export function registerTests(Iron, webCrypto, harness) {
       })
     })
 
-    describe('generateKey()', () => {
+    describe('generateKey', () => {
       it('generates an integrity key with defaults.integrity without requiring hmac: true', async () => {
         const key = await Iron.generateKey(webCrypto, password, Iron.defaults.integrity)
         assert.equal(key.key.algorithm.name, 'HMAC')
@@ -412,7 +419,7 @@ export function registerTests(Iron, webCrypto, harness) {
       })
     })
 
-    describe('encrypt()', () => {
+    describe('encrypt', () => {
       it('returns an error when password is missing or algorithm is not a cipher', async () => {
         // @ts-expect-error testing missing password and options
         await checkRejects(Iron.encrypt(webCrypto, null, null, 'data'), 'Empty password')
@@ -422,10 +429,27 @@ export function registerTests(Iron, webCrypto, harness) {
           'Unknown algorithm: sha256',
         )
       })
+
+      it('snapshots data and algorithm before awaiting in encrypt and decrypt', async () => {
+        const plain = new Uint8Array([65])
+        const encOpts = { ...Iron.defaults.encryption }
+        // @ts-expect-error testing Uint8Array input passed to encrypt at runtime
+        const encPromise = Iron.encrypt(webCrypto, password, encOpts, plain)
+        plain[0] = 66
+        encOpts.algorithm = 'aes-128-ctr'
+        const { encrypted, key } = await encPromise
+
+        const ct = new Uint8Array(encrypted)
+        const decOpts = { ...Iron.defaults.encryption, salt: key.salt, iv: key.iv }
+        const decPromise = Iron.decrypt(webCrypto, password, decOpts, ct)
+        ct.fill(0)
+        decOpts.algorithm = 'aes-128-ctr'
+        assert.equal(await decPromise, 'A')
+      })
     })
 
-    describe('decrypt()', () => {
-      it('replaces invalid UTF-8 instead of throwing', async () => {
+    describe('decrypt', () => {
+      it('replaces invalid UTF-8 bytes with U+FFFD', async () => {
         const iv = Iron.randomBits(webCrypto, 128)
         const options = { ...Iron.defaults.encryption, iv, salt: 'salt' }
         const { key } = await Iron.generateKey(webCrypto, password, options)
@@ -486,7 +510,7 @@ export function registerTests(Iron, webCrypto, harness) {
       })
     })
 
-    describe('hmacWithPassword()', () => {
+    describe('hmacWithPassword', () => {
       it('returns an error when password is missing or algorithm is not a MAC', async () => {
         // @ts-expect-error testing missing password and options
         await checkRejects(Iron.hmacWithPassword(webCrypto, null, null, 'data'), 'Empty password')
@@ -515,13 +539,13 @@ export function registerTests(Iron, webCrypto, harness) {
           Iron.hmacWithPassword(webCrypto, password, Iron.defaults.integrity, 'a\udfff'),
           new TypeError('Data must be a well-formed string'),
         )
-        // Valid astral characters (properly paired surrogates) remain accepted.
+        // A character outside the BMP is a valid pair of surrogates, and it is still accepted.
         const mac = await Iron.hmacWithPassword(webCrypto, password, Iron.defaults.integrity, 'hello 🌍')
         assert.equal(mac.digest.length, 43)
       })
     })
 
-    describe('seal()', () => {
+    describe('seal', () => {
       it('returns an error when password is missing', async () => {
         // @ts-expect-error testing missing password
         await checkRejects(Iron.seal(webCrypto, 'data', null, Iron.defaults), 'Empty password')
@@ -593,6 +617,33 @@ export function registerTests(Iron, webCrypto, harness) {
         assert.deepEqual(await Iron.unseal(webCrypto, first.join('*'), password, options), obj)
       })
 
+      it('ignores inherited Object.prototype salt and iv during seal', async () => {
+        // oxlint-disable-next-line no-extend-native
+        Object.defineProperty(Object.prototype, 'salt', {
+          value: 'ab'.repeat(32),
+          configurable: true,
+          writable: true,
+          enumerable: false,
+        })
+        // oxlint-disable-next-line no-extend-native
+        Object.defineProperty(Object.prototype, 'iv', {
+          value: new Uint8Array(16),
+          configurable: true,
+          writable: true,
+          enumerable: false,
+        })
+        try {
+          const a = (await Iron.seal(webCrypto, obj, password, Iron.defaults)).split('*')
+          const b = (await Iron.seal(webCrypto, obj, password, Iron.defaults)).split('*')
+          assert.notEqual(a[2], b[2])
+          assert.notEqual(a[3], b[3])
+          assert.notEqual(a[6], b[6])
+        } finally {
+          delete (/** @type {Record<string, unknown>} */ (Object.prototype).salt)
+          delete (/** @type {Record<string, unknown>} */ (Object.prototype).iv)
+        }
+      })
+
       it('returns an error when password.id is invalid', async () => {
         await checkRejects(
           Iron.seal(webCrypto, 'data', { id: 'asd$', secret: 'asd' }, Iron.defaults),
@@ -606,7 +657,7 @@ export function registerTests(Iron, webCrypto, harness) {
       })
     })
 
-    describe('unseal()', () => {
+    describe('unseal', () => {
       it('unseals @hapi/iron 7.0.1 reference tickets', async () => {
         const ticket =
           'Fe26.2**0cdd607945dd1dffb7da0b0bf5f1a7daa6218cbae14cac51dcbd91fb077aeb5b*aOZLCKLhCt0D5IU1qLTtYw*g0ilNDlQ3TsdFUqJCqAm9iL7Wa60H7eYcHL_5oP136TOJREkS3BzheDC1dlxz5oJ**05b8943049af490e913bbc3a2485bee2aaf7b823f4c41d0ff0b7c168371a3772*R8yscVdTBRMdsoVbdDiFmUL8zb-c3PQLGJn4Y8C-AqI'
@@ -668,7 +719,7 @@ export function registerTests(Iron, webCrypto, harness) {
         }
       })
 
-      it('returns an error when any component is modified and the HMAC is well-formed', async () => {
+      it('returns an error when any component after the prefix is modified', async () => {
         const options = { ...Iron.defaults, ttl: 60_000 }
         const sealed = await Iron.seal(webCrypto, obj, { id: 'a', secret: password }, options)
         const parts = sealed.split('*')
@@ -680,21 +731,6 @@ export function registerTests(Iron, webCrypto, harness) {
             i === 1 ? 'b' : i === 5 ? String(Number(part) + 1) : (part[0] === 'c' ? 'd' : 'c') + part.slice(1)
           const forged = parts.map((value, index) => (index === i ? changed : value)).join('*')
           await checkRejects(Iron.unseal(webCrypto, forged, passwords, options), 'Bad hmac value')
-        }
-      })
-
-      it('expires a ticket exactly at the end of the clock skew', async () => {
-        const ticket =
-          'Fe26.2**7f1805541fc84b78f5a4581c2d384a071b2cde069207b4197a2121449a57ee18*nBuqaS1MxnvtrWOnKt2wMA*dy2jUObXoXnp-I9nNlVdR1b9rjrTAwMgFZOe-LF23La80eiTo6D4fynGPWdzGu_F*4102444800000*178743b0e4d4b5bad716fb6b6c36ac9fe2248f12bc34bf1701b8d8a80cd012fa*6SozaeVvAYdGplLKwp5saYY0q3K0pL9vOSCAlKYCrNs'
-        const expiration = 4_102_444_800_000
-        /** @param {number} now @param {number} timestampSkewSec */
-        const unsealAt = (now, timestampSkewSec) =>
-          atTime(now, (localtimeOffsetMsec) =>
-            Iron.unseal(webCrypto, ticket, password, { ...Iron.defaults, timestampSkewSec, localtimeOffsetMsec }),
-          )
-        for (const skew of [0, 60]) {
-          assert.deepEqual(await unsealAt(expiration + skew * 1000 - 1, skew), obj)
-          await checkRejects(unsealAt(expiration + skew * 1000, skew), 'Expired seal')
         }
       })
 
@@ -822,6 +858,24 @@ export function registerTests(Iron, webCrypto, harness) {
         await checkRejects(Iron.unseal(webCrypto, rawParts.join('*'), rawKey, Iron.defaults), 'Bad hmac value')
       })
 
+      it('verifies HMAC locally via subtle.sign instead of relying on subtle.verify', async () => {
+        const sealed = await Iron.seal(webCrypto, obj, password, Iron.defaults)
+        const tampered = sealed.slice(0, -1) + (sealed.endsWith('A') ? 'B' : 'A')
+        const noVerifyCrypto = {
+          getRandomValues: webCrypto.getRandomValues.bind(webCrypto),
+          subtle: {
+            importKey: webCrypto.subtle.importKey.bind(webCrypto.subtle),
+            deriveKey: webCrypto.subtle.deriveKey.bind(webCrypto.subtle),
+            encrypt: webCrypto.subtle.encrypt.bind(webCrypto.subtle),
+            decrypt: webCrypto.subtle.decrypt.bind(webCrypto.subtle),
+            sign: webCrypto.subtle.sign.bind(webCrypto.subtle),
+            verify: () => Promise.reject(new Error('subtle.verify should not be called')),
+          },
+        }
+        assert.deepEqual(await Iron.unseal(noVerifyCrypto, sealed, password, Iron.defaults), obj)
+        await checkRejects(Iron.unseal(noVerifyCrypto, tampered, password, Iron.defaults), 'Bad hmac value')
+      })
+
       it('returns an error when decryption fails', async () => {
         const macBaseString =
           'Fe26.2**a6dc6339e5ea5dfe7a135631cf3b7dcf47ea38246369d45767c928ea81781694*D3DLEoi-Hn3c972TPpZXqw*mCBhmhHhRKk9KtBjwu3h-1lx1MHKkgloQPKRkQZxpnDwYnFkb3RqdVTQRcuhGf4M??*'
@@ -867,24 +921,6 @@ export function registerTests(Iron, webCrypto, harness) {
         ])
       })
 
-      it('verifies HMAC locally via subtle.sign instead of relying on subtle.verify', async () => {
-        const sealed = await Iron.seal(webCrypto, obj, password, Iron.defaults)
-        const tampered = sealed.slice(0, -1) + (sealed.endsWith('A') ? 'B' : 'A')
-        const noVerifyCrypto = {
-          getRandomValues: webCrypto.getRandomValues.bind(webCrypto),
-          subtle: {
-            importKey: webCrypto.subtle.importKey.bind(webCrypto.subtle),
-            deriveKey: webCrypto.subtle.deriveKey.bind(webCrypto.subtle),
-            encrypt: webCrypto.subtle.encrypt.bind(webCrypto.subtle),
-            decrypt: webCrypto.subtle.decrypt.bind(webCrypto.subtle),
-            sign: webCrypto.subtle.sign.bind(webCrypto.subtle),
-            verify: () => Promise.reject(new Error('subtle.verify should not be called')),
-          },
-        }
-        assert.deepEqual(await Iron.unseal(noVerifyCrypto, sealed, password, Iron.defaults), obj)
-        await checkRejects(Iron.unseal(noVerifyCrypto, tampered, password, Iron.defaults), 'Bad hmac value')
-      })
-
       it('rejects BOM-prefixed JSON on unseal', async () => {
         const { encrypted, key } = await Iron.encrypt(webCrypto, password, Iron.defaults.encryption, '\ufeff{"a":1}')
         const macBase = `${Iron.macPrefix}**${key.salt}*${Iron.base64urlEncode(key.iv)}*${Iron.base64urlEncode(encrypted)}*`
@@ -895,7 +931,7 @@ export function registerTests(Iron, webCrypto, harness) {
         )
       })
 
-      it('rejects non-UTF-8 decrypted plaintext on unseal', async () => {
+      it('rejects non-UTF-8 decrypted plaintext', async () => {
         const key = await Iron.generateKey(webCrypto, password, Iron.defaults.encryption)
         const encrypted = new Uint8Array(
           await webCrypto.subtle.encrypt(
@@ -947,7 +983,22 @@ export function registerTests(Iron, webCrypto, harness) {
         }
       })
 
-      it('returns an error when expiration NaN', async () => {
+      it('expires a ticket exactly at the end of the clock skew', async () => {
+        const ticket =
+          'Fe26.2**7f1805541fc84b78f5a4581c2d384a071b2cde069207b4197a2121449a57ee18*nBuqaS1MxnvtrWOnKt2wMA*dy2jUObXoXnp-I9nNlVdR1b9rjrTAwMgFZOe-LF23La80eiTo6D4fynGPWdzGu_F*4102444800000*178743b0e4d4b5bad716fb6b6c36ac9fe2248f12bc34bf1701b8d8a80cd012fa*6SozaeVvAYdGplLKwp5saYY0q3K0pL9vOSCAlKYCrNs'
+        const expiration = 4_102_444_800_000
+        /** @param {number} now @param {number} timestampSkewSec */
+        const unsealAt = (now, timestampSkewSec) =>
+          atTime(now, (localtimeOffsetMsec) =>
+            Iron.unseal(webCrypto, ticket, password, { ...Iron.defaults, timestampSkewSec, localtimeOffsetMsec }),
+          )
+        for (const skew of [0, 60]) {
+          assert.deepEqual(await unsealAt(expiration + skew * 1000 - 1, skew), obj)
+          await checkRejects(unsealAt(expiration + skew * 1000, skew), 'Expired seal')
+        }
+      })
+
+      it('returns an error when expiration is invalid', async () => {
         const macBaseString =
           'Fe26.2**a38dc7a7bf2f8ff650b103d8c669d76ad219527fbfff3d98e3b30bbecbe9bd3b*nTsatb7AQE1t0uMXDx-2aw*uIO5bRFTwEBlPC1Nd_hfSkZfqxkxuY1EO2Be_jJPNQCqFNumRBjQAl8WIKBW1beF*a'
         const options = {
@@ -957,23 +1008,6 @@ export function registerTests(Iron, webCrypto, harness) {
         const mac = await Iron.hmacWithPassword(webCrypto, password, options, macBaseString)
         const ticket = `${macBaseString}*${mac.salt}*${mac.digest}`
         await checkRejects(Iron.unseal(webCrypto, ticket, password, Iron.defaults), 'Invalid expiration')
-      })
-
-      it('snapshots data and algorithm before awaiting in encrypt and decrypt', async () => {
-        const plain = new Uint8Array([65])
-        const encOpts = { ...Iron.defaults.encryption }
-        // @ts-expect-error testing Uint8Array input passed to encrypt at runtime
-        const encPromise = Iron.encrypt(webCrypto, password, encOpts, plain)
-        plain[0] = 66
-        encOpts.algorithm = 'aes-128-ctr'
-        const { encrypted, key } = await encPromise
-
-        const ct = new Uint8Array(encrypted)
-        const decOpts = { ...Iron.defaults.encryption, salt: key.salt, iv: key.iv }
-        const decPromise = Iron.decrypt(webCrypto, password, decOpts, ct)
-        ct.fill(0)
-        decOpts.algorithm = 'aes-128-ctr'
-        assert.equal(await decPromise, 'A')
       })
 
       it('accepts a Proxy with a string-only get trap as key map', async () => {
@@ -988,33 +1022,6 @@ export function registerTests(Iron, webCrypto, harness) {
           },
         )
         assert.deepEqual(await Iron.unseal(webCrypto, sealed, proxyMap, Iron.defaults), obj)
-      })
-
-      it('ignores inherited Object.prototype salt and iv during seal', async () => {
-        // oxlint-disable-next-line no-extend-native
-        Object.defineProperty(Object.prototype, 'salt', {
-          value: 'ab'.repeat(32),
-          configurable: true,
-          writable: true,
-          enumerable: false,
-        })
-        // oxlint-disable-next-line no-extend-native
-        Object.defineProperty(Object.prototype, 'iv', {
-          value: new Uint8Array(16),
-          configurable: true,
-          writable: true,
-          enumerable: false,
-        })
-        try {
-          const a = (await Iron.seal(webCrypto, obj, password, Iron.defaults)).split('*')
-          const b = (await Iron.seal(webCrypto, obj, password, Iron.defaults)).split('*')
-          assert.notEqual(a[2], b[2])
-          assert.notEqual(a[3], b[3])
-          assert.notEqual(a[6], b[6])
-        } finally {
-          delete (/** @type {Record<string, unknown>} */ (Object.prototype).salt)
-          delete (/** @type {Record<string, unknown>} */ (Object.prototype).iv)
-        }
       })
     })
   })

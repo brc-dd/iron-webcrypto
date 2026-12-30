@@ -68,7 +68,7 @@ type SealedParts = [
 
 const EXPIRATION_RE = /^\d+$/
 
-/** The default encryption and integrity settings. */
+/** Default `@hapi/iron`-compatible options (`aes-256-cbc`, `sha256`, 1 PBKDF2 iteration, no TTL, 60s skew). */
 export const defaults: SealOptions = {
   encryption: { saltBits: 256, algorithm: 'aes-256-cbc', iterations: 1, minPasswordlength: 32 },
   integrity: { saltBits: 256, algorithm: 'sha256', iterations: 1, minPasswordlength: 32 },
@@ -77,36 +77,23 @@ export const defaults: SealOptions = {
   localtimeOffsetMsec: 0,
 }
 
-/** MAC normalization format version. */
+/** MAC normalization format version (`'2'`). */
 export const macFormatVersion = '2'
 
-/** MAC normalization prefix. */
+/** Ticket and MAC normalization prefix (`'Fe26.2'`). */
 export const macPrefix = 'Fe26.2'
 
-/** Clones the options object. */
+/** Shallowly clones `options` and its `encryption`/`integrity` steps. */
 export function clone(options: SealOptions): SealOptions {
   return { ...options, encryption: { ...options.encryption }, integrity: { ...options.integrity } }
 }
 
-/**
- * Generates cryptographically strong pseudorandom bits.
- *
- * @param _crypto WebCrypto implementation
- * @param bits Number of bits to generate (finite number >= 1, rounded up to whole bytes)
- * @returns Random bytes as a `Uint8Array`
- */
+/** Generates cryptographically strong random bytes for a finite bit count `>= 1` (rounded up to whole bytes). */
 export function randomBits(_crypto: _Crypto, bits: number): Uint8Array {
   return randomBytes(_crypto, bits)
 }
 
-/**
- * Generates a key from a password string or raw `Uint8Array`.
- *
- * @param _crypto WebCrypto implementation
- * @param password Password string or raw key `Uint8Array`
- * @param options Algorithm and PBKDF2 key-derivation options
- * @returns Object containing `key`, `salt`, and `iv` (`iv` is `undefined` for `'sha256'` unless provided in `options`)
- */
+/** Derives (for string passwords) or imports (for raw `Uint8Array` keys) a `CryptoKey` and associated parameters. */
 export async function generateKey(_crypto: _Crypto, password: Password, options: GenerateKeyOptions): Promise<Key> {
   // Do not zero `secret`: the returned CryptoKey may retain a view of it on runtimes like webcrypto-core 1.7.x.
   const secret = snapshotSecret(password)
@@ -121,12 +108,6 @@ export async function generateKey(_crypto: _Crypto, password: Password, options:
  *
  * Warning: provides no integrity protection. Pair with an HMAC over IV and ciphertext (verify before decrypting), or
  * use {@link seal} / {@link unseal}.
- *
- * @param _crypto WebCrypto implementation
- * @param password Password string or raw key `Uint8Array`
- * @param options Encryption algorithm and key-derivation options
- * @param data Well-formed UTF-16 string to encrypt
- * @returns Object containing `encrypted` bytes and `key`
  */
 export async function encrypt(
   _crypto: _Crypto,
@@ -146,17 +127,11 @@ export async function encrypt(
 }
 
 /**
- * Low-level unauthenticated decryption of ciphertext bytes; decodes plaintext as UTF-8 (replacing invalid sequences
- * with U+FFFD).
+ * Low-level unauthenticated decryption of ciphertext bytes (`options.iv` and, for string passwords, `options.salt` are
+ * required). Plaintext is decoded as UTF-8 (replacing invalid sequences with U+FFFD).
  *
  * Warning: unauthenticated AES-CBC/CTR is malleable and vulnerable to padding-oracle attacks on untrusted ciphertext.
- * Always verify an HMAC over IV and ciphertext before calling `decrypt()`, or use {@link seal} / {@link unseal}.
- *
- * @param _crypto WebCrypto implementation
- * @param password Password string or raw key `Uint8Array`
- * @param options Encryption algorithm and key-derivation options (must include `iv`, and `salt` for string passwords)
- * @param data Ciphertext `Uint8Array` (or string, UTF-8 encoded before decryption)
- * @returns Decrypted string
+ * Always verify an HMAC over IV and ciphertext before calling `decrypt`, or use {@link seal} / {@link unseal}.
  */
 export async function decrypt(
   _crypto: _Crypto,
@@ -178,15 +153,7 @@ export async function decrypt(
   }
 }
 
-/**
- * Calculates an HMAC digest.
- *
- * @param _crypto WebCrypto implementation
- * @param password Password string or raw key `Uint8Array`
- * @param options Integrity algorithm and key-derivation options
- * @param data Well-formed UTF-16 string to calculate the HMAC over
- * @returns Object containing the base64url `digest` and `salt`
- */
+/** Calculates an unpadded base64url HMAC-SHA256 digest and salt over a well-formed UTF-16 string. */
 export async function hmacWithPassword(
   _crypto: _Crypto,
   password: Password,
@@ -208,15 +175,7 @@ export async function hmacWithPassword(
   }
 }
 
-/**
- * Serializes, encrypts, and signs a value into an `Fe26.2` ticket string.
- *
- * @param _crypto WebCrypto implementation
- * @param object Value to seal
- * @param password Password string, raw `Uint8Array`, or `{ id?, secret }` / `{ id?, encryption, integrity }` object
- * @param options Sealing options (algorithms, PBKDF2 settings, `ttl`, and clock offset)
- * @returns Sealed `Fe26.2` ticket string
- */
+/** Serializes (`JSON.stringify`), encrypts, and signs a value into an `Fe26.2` ticket string. */
 export async function seal(
   _crypto: _Crypto,
   object: unknown,
@@ -270,15 +229,7 @@ export async function seal(
   }
 }
 
-/**
- * Verifies, decrypts, and reconstructs an `Fe26.2` ticket string into its original value.
- *
- * @param _crypto WebCrypto implementation
- * @param sealed Sealed ticket string generated by {@link seal}
- * @param password Password string, raw `Uint8Array`, or `{ [id]: password }` map (`default` handles tickets without an ID)
- * @param options Unsealing options (algorithms, PBKDF2 settings, `timestampSkewSec`, and clock offset)
- * @returns Verified decrypted value (or `null` for an empty plaintext)
- */
+/** Verifies, decrypts, and decodes an `Fe26.2` ticket string into its original value (or `null` for empty plaintext). */
 export async function unseal(
   _crypto: _Crypto,
   sealed: string,
