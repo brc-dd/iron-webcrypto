@@ -4,21 +4,21 @@ const NEEDS_ESCAPE = /["\\\x00-\x1f\ud800-\udfff]/
 
 const isRawJSON = (JSON as { isRawJSON?: (value: unknown) => value is { rawJSON: string } }).isRawJSON
 
-/** Single-pass lossless JSON serializer that reads each property at most once. */
-export function stringifyLossless(value: unknown): string {
-  try {
-    return serializeValue(value)
-  } catch {
-    throw new Error('Data is not JSON serializable')
-  }
-}
-
 /** Parses JSON without leaking decrypted payload fragments in the error message. */
 export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text)
   } catch {
     throw new Error('Failed parsing sealed object JSON', { cause: new SyntaxError('Payload is not valid JSON') })
+  }
+}
+
+/** Single-pass lossless JSON serializer that reads each property at most once. */
+export function stringifyLossless(value: unknown): string {
+  try {
+    return serializeValue(value)
+  } catch {
+    throw new Error('Data is not JSON serializable')
   }
 }
 

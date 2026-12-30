@@ -29,6 +29,8 @@ pnpm test:bun         # run all tests on Bun
 pnpm test:deno        # run all tests on Deno
 ```
 
+If you use VS Code, install the [Oxc extension](https://marketplace.visualstudio.com/items?itemName=oxc.oxc-vscode) — `.vscode/settings.json` is already configured for formatting, linting, and `tsrs` type checking.
+
 ## Codebase Overview
 
 Six TypeScript modules under `src/` with zero runtime dependencies:
@@ -47,11 +49,14 @@ tests/
   types.test-d.ts Compile-time type assertions (checked by `pnpm lint`)
 ```
 
-Module dependencies form a strict DAG with `types.ts` and `encoding.ts` at the bottom and `index.ts` at the top. Keep imports acyclic.
+Module dependencies form a strict DAG with `types.ts`, `encoding.ts`, and `codec.ts` at the bottom and `index.ts` at the top. Keep imports acyclic.
+
+Tests are written in JavaScript with `// @ts-check` because CI also runs them on Node.js 20, which does not execute TypeScript natively.
 
 ## Guidelines
 
 - Keep changes strictly backwards-compatible with `iron-webcrypto` v2's public API and exports.
+- Keep error messages aligned with `@hapi/iron` because downstream consumers match on exact strings.
 - Keep `src/` free of runtime dependencies and Node-only globals (`tsconfig.json` sets `"types": []` and enforces `isolatedDeclarations` and `erasableSyntaxOnly`).
 - Annotate top-level pure instantiations (`new TextEncoder()`, `Object.freeze(...)`, lookup tables, property descriptor lookups) with `/* @__PURE__ */`.
 - Formatting and linting are configured in `.oxfmtrc.json` and `.oxlintrc.json` — run `pnpm format` and `pnpm lint` rather than working around rules.

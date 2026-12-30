@@ -158,7 +158,7 @@ export async function deriveOrImportKey(
     }
 
     const baseKey = await (getBaseKey ? getBaseKey() : importPbkdf2BaseKey(secret))
-    const pbkdf2Params = { name: 'PBKDF2', salt: encodeUtf8(salt), iterations, hash: 'SHA-1' }
+    const pbkdf2Params = { name: 'PBKDF2', hash: 'SHA-1', salt: encodeUtf8(salt), iterations }
     const derivedKey = await crypto.subtle.deriveKey(pbkdf2Params, baseKey, keyParams, false, usages)
     return { key: derivedKey, iv, salt }
   }
