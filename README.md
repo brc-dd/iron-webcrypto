@@ -389,7 +389,7 @@ const ticket = await seal({ user: 42 }, { id: 'k2', secret: newPassword }, defau
 const value = await unseal(ticket, { default: oldPassword, k2: newPassword }, defaults)
 ```
 
-> **Important:** `unseal` treats every plain object as a `{ [id]: password }` map. Never pass a `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal`. See [SECURITY.md](SECURITY.md) for why.
+> **Important:** `unseal` treats every plain object as a `{ [id]: password }` map. Never pass a `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal` — wrap it in a map such as `{ [key.id]: key }`. See [SECURITY.md](SECURITY.md) for why.
 
 Customize `defaults` (which is deeply frozen) by spreading both the top-level object and any nested `encryption` or `integrity` step:
 

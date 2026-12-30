@@ -2,6 +2,13 @@ import { type Bytes, encodeUtf8 } from './encoding.ts'
 
 export const MAX_UINT32 = 0xffff_ffff
 
+// Intrinsic getters for cross-realm brand checks without reading `Symbol.toStringTag` on ordinary objects/proxies.
+const typedArrayTagDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(
+  /* @__PURE__ */ Object.getPrototypeOf(Uint8Array.prototype),
+  Symbol.toStringTag,
+)
+const arrayBufferByteLengthDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')
+
 /** Returns `RangeError` when the value has the right JS type but an invalid value, otherwise `TypeError`. */
 export function argError(rightType: boolean, message: string): TypeError | RangeError {
   return new (rightType ? RangeError : TypeError)(message)
@@ -17,29 +24,6 @@ export function formatValue(value: unknown): string {
   if (typeof value === 'number' || typeof value === 'boolean' || value == null) return String(value)
   if (Array.isArray(value)) return 'an array'
   return typeof value === 'object' ? 'an object' : `a ${typeof value}`
-}
-
-const typedArrayTagDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(
-  /* @__PURE__ */ Object.getPrototypeOf(Uint8Array.prototype),
-  Symbol.toStringTag,
-)
-const arrayBufferByteLengthDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')
-
-function isArrayBuffer(value: unknown): boolean {
-  if (value instanceof ArrayBuffer) return true
-  const proto = Object.getPrototypeOf(value) as object | null
-  if (proto === Object.prototype || proto === null) return false
-  try {
-    arrayBufferByteLengthDesc?.get?.call(value)
-    return true
-  } catch {
-    return false
-  }
-}
-
-function isUint8Array(value: unknown): value is Uint8Array {
-  if (value instanceof Uint8Array) return true
-  return ArrayBuffer.isView(value) && typedArrayTagDesc?.get?.call(value) === 'Uint8Array'
 }
 
 export function isObject(value: unknown): value is Record<string, unknown> {
@@ -98,4 +82,22 @@ export function assertRangeInt(value: unknown, min: number, max: number, name: s
     typeof value === 'number',
     `${name} must be an integer between ${min} and ${max}, got ${formatValue(value)}`,
   )
+}
+
+function isUint8Array(value: unknown): value is Uint8Array {
+  if (value instanceof Uint8Array) return true
+  return ArrayBuffer.isView(value) && typedArrayTagDesc?.get?.call(value) === 'Uint8Array'
+}
+
+function isArrayBuffer(value: unknown): boolean {
+  if (value instanceof ArrayBuffer) return true
+  // Skip plain and null-prototype objects so ordinary objects never throw or trigger Proxy traps.
+  const proto = Object.getPrototypeOf(value) as object | null
+  if (proto === Object.prototype || proto === null) return false
+  try {
+    arrayBufferByteLengthDesc?.get?.call(value)
+    return true
+  } catch {
+    return false
+  }
 }

@@ -216,8 +216,8 @@ export async function seal(
       throw new IronError('UNSUPPORTED', 'Failed to seal ticket', { cause })
     }
   } finally {
-    clearPassword(encryption)
-    clearPassword(integrity)
+    zeroSecret(encryption)
+    zeroSecret(integrity)
   }
 }
 
@@ -280,6 +280,7 @@ export async function unseal(
     let valid = false
     if (tag && tag.length === mac.keyLength && (typeof mac.password === 'string' || macSalt === '')) {
       try {
+        // Slice everything before `*<macSalt>*<hmac>` (2 = the two `*` delimiters).
         const base = ticket.slice(0, ticket.length - macSalt.length - hmac.length - 2)
         const macKey = await deriveLegacyKey(mac, macSalt, 'verify', getBaseKey)
         valid = await crypto.subtle.verify('HMAC', macKey, tag, encodeUtf8(base))
@@ -314,8 +315,8 @@ export async function unseal(
       throw new IronError('DECODE', 'Failed parsing sealed object JSON', { cause })
     }
   } finally {
-    clearPassword(encryption)
-    clearPassword(integrity)
+    zeroSecret(encryption)
+    zeroSecret(integrity)
   }
 }
 
@@ -362,7 +363,7 @@ function parsePasswords(
   try {
     return { id, encryption, integrity: parsePasswordValue(password.integrity) }
   } catch (error) {
-    clearPassword(encryption)
+    zeroSecret(encryption)
     throw error
   }
 }
@@ -462,6 +463,6 @@ function encodePayload(encode: (value: unknown) => string, value: unknown): Byte
   return encodeUtf8(text)
 }
 
-function clearPassword(value: string | Bytes): void {
+function zeroSecret(value: string | Bytes): void {
   if (typeof value !== 'string') value.fill(0)
 }

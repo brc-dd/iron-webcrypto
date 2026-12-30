@@ -207,6 +207,7 @@ function hasDenseOwnArrayKeys(value: unknown[], len: number): boolean {
 function isPlainObjectProto(proto: object | null): boolean {
   if (proto === Object.prototype) return true
   if (proto === null || Object.getPrototypeOf(proto) !== null) return false
+  // Accept cross-realm `Object.prototype` while rejecting forged null-prototype classes (`class A extends null {}`).
   const ctor = Object.getOwnPropertyDescriptor(proto, 'constructor')?.value
   return typeof ctor === 'function' && ctor.prototype === proto && ctor instanceof ctor
 }
