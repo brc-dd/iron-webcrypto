@@ -43,7 +43,7 @@ When installed from JSR, import from `@brc-dd/iron`.
 `deno.land/x/iron` is read-only; install updates from npm, JSR, or GitHub raw URLs:
 
 ```ts
-import * as Iron from 'https://raw.githubusercontent.com/brc-dd/iron-webcrypto/v1.2.3/mod.ts'
+import * as Iron from 'https://raw.githubusercontent.com/brc-dd/iron-webcrypto/v1.2.4/mod.ts'
 ```
 
 </details>
@@ -54,7 +54,7 @@ import * as Iron from 'https://raw.githubusercontent.com/brc-dd/iron-webcrypto/v
 
 ## Usage
 
-Full API documentation is generated from the TypeScript types and doc comments on [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/1.2.3), [npmx](https://npmx.dev/package-docs/iron-webcrypto/v/1.2.3), and [JSR](https://jsr.io/@brc-dd/iron@1/doc). Background: [`@hapi/iron` docs](https://hapi.dev/module/iron/).
+Full API documentation is generated from the TypeScript types and doc comments on [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/1.2.4), [npmx](https://npmx.dev/package-docs/iron-webcrypto/v/1.2.4), and [JSR](https://jsr.io/@brc-dd/iron@1/doc). Background: [`@hapi/iron` docs](https://hapi.dev/module/iron/).
 
 ### WebCrypto Provider
 
