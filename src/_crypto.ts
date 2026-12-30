@@ -1,3 +1,4 @@
+// Evaluates to `Uint8Array` on TypeScript <= 5.6 and `Uint8Array<ArrayBuffer>` on TypeScript 5.7+.
 type U8 = ReturnType<Uint8Array['slice']>
 type Bytes = U8 | ArrayBuffer
 type Password = { name: 'PBKDF2' }
@@ -8,11 +9,13 @@ export type Cipher = { name: 'AES-CBC'; iv: U8 } | { name: 'AES-CTR'; counter: U
 type Mac = { name: 'HMAC' }
 export type Usage = 'encrypt' | 'decrypt' | 'sign' | 'verify'
 
+/** Minimal WebCrypto surface required by `iron-webcrypto` v1. */
 export interface _Crypto<K = object> {
   readonly subtle: _SubtleCrypto<K>
   getRandomValues(array: U8): unknown
 }
 
+/** Minimal `SubtleCrypto` surface required by `iron-webcrypto` v1. */
 export interface _SubtleCrypto<K = object> {
   importKey(
     format: 'raw',
