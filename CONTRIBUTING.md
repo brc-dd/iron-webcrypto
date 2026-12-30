@@ -20,7 +20,7 @@ pnpm check            # format:check + lint (with type-check) + test
 pnpm check:only       # format:check + lint
 pnpm format           # auto-format with oxfmt
 pnpm format:check     # check formatting without modifying files
-pnpm lint             # type-aware lint + type-check
+pnpm lint             # type-aware lint + type-check (including types.test-d.ts)
 pnpm lint:fix         # lint with autofix
 pnpm test             # run all tests on Node.js
 pnpm test:all         # run tests on Node.js, Bun, and Deno concurrently
@@ -29,10 +29,31 @@ pnpm test:bun         # run all tests on Bun
 pnpm test:deno        # run all tests on Deno
 ```
 
+## Codebase Overview
+
+Six TypeScript modules under `src/` with zero runtime dependencies:
+
+```text
+src/
+  types.ts        Public TypeScript types (`SealOptions`, `Key`, `password`, etc.)
+  encoding.ts     Bytes type, UTF-8 (strict and lossy), base64url, hex
+  validate.ts     WebCrypto check, cross-realm guards, byte copying, clock reader
+  codec.ts        Lossless JSON serializer and redacted JSON parser
+  keys.ts         `algorithms`, algorithm resolution, password handling, PBKDF2 derivation
+  index.ts        Public Fe26.2 entry (`defaults`, `seal`, `unseal`, helpers, re-exports)
+
+tests/
+  index.test.mjs  Cross-runtime test suite (Node.js, Bun, Deno)
+  types.test-d.ts Compile-time type assertions (checked by `pnpm lint`)
+```
+
+Module dependencies form a strict DAG with `types.ts` and `encoding.ts` at the bottom and `index.ts` at the top. Keep imports acyclic.
+
 ## Guidelines
 
 - Keep changes strictly backwards-compatible with `iron-webcrypto` v2's public API and exports.
 - Keep `src/` free of runtime dependencies and Node-only globals (`tsconfig.json` sets `"types": []` and enforces `isolatedDeclarations` and `erasableSyntaxOnly`).
-- Formatting and linting are configured in `.oxfmtrc.json` and `.oxlintrc.json`.
+- Annotate top-level pure instantiations (`new TextEncoder()`, `Object.freeze(...)`, lookup tables, property descriptor lookups) with `/* @__PURE__ */`.
+- Formatting and linting are configured in `.oxfmtrc.json` and `.oxlintrc.json` — run `pnpm format` and `pnpm lint` rather than working around rules.
 - Use [Conventional Commits](https://www.conventionalcommits.org) so automated changelogs and release PRs stay accurate.
 - If you modify `.github/workflows/`, run `gh actions-lock` to update `.github/workflows/actions.lock`.
