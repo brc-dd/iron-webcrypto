@@ -1,5 +1,7 @@
 # Changelog
 
+## [2.0.3](https://github.com/brc-dd/iron-webcrypto/compare/v2.0.2...v2.0.3) (2026-12-30)
+
 ## [2.0.2](https://github.com/brc-dd/iron-webcrypto/compare/v2.0.1...v2.0.2) (2026-12-29)
 
 ### Security
