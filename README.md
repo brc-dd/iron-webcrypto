@@ -43,7 +43,7 @@ When installed from JSR, import from `@brc-dd/iron`.
 
 ## Usage
 
-Full API documentation is generated from the TypeScript types and doc comments on [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/2.0.2), [npmx](https://npmx.dev/package-docs/iron-webcrypto/v/2.0.2), and [JSR](https://jsr.io/@brc-dd/iron@2/doc). Background: [`@hapi/iron` docs](https://hapi.dev/module/iron/).
+Full API documentation is generated from the TypeScript types and doc comments on [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/2.0.3), [npmx](https://npmx.dev/package-docs/iron-webcrypto/v/2.0.3), and [JSR](https://jsr.io/@brc-dd/iron@2/doc). Background: [`@hapi/iron` docs](https://hapi.dev/module/iron/).
 
 ### Seal and Unseal
 
