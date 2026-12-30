@@ -66,7 +66,10 @@ type SealedParts = [
 
 const EXPIRATION_RE = /^[1-9]\d*$/
 
-/** The default encryption and integrity settings (deeply frozen). */
+/**
+ * Frozen `@hapi/iron`-compatible default options (`aes-256-cbc`, `sha256`, 1 PBKDF2 iteration, no TTL, 60s skew).
+ * Copy with object spread to customize.
+ */
 export const defaults: SealOptions = /* @__PURE__ */ Object.freeze({
   encryption: /* @__PURE__ */ Object.freeze({
     saltBits: 256,
@@ -85,18 +88,14 @@ export const defaults: SealOptions = /* @__PURE__ */ Object.freeze({
   localtimeOffsetMsec: 0,
 })
 
-/**
- * MAC normalization format version.
- * Prevents comparison of MAC values generated with different normalized string formats.
- */
+/** MAC normalization format version (`'2'`). */
 export const macFormatVersion = '2'
 
-/** MAC normalization prefix. */
+/** Ticket and MAC normalization prefix (`'Fe26.2'`). */
 export const macPrefix = 'Fe26.2'
 
 /**
- * Clones the options object into a mutable copy.
- *
+ * Shallowly clones `options` and its `encryption`/`integrity` steps into a mutable copy.
  * @internal
  */
 export function clone(
@@ -109,9 +108,7 @@ export function clone(
 }
 
 /**
- * Generates cryptographically strong pseudorandom bits (rounded up to whole bytes).
- *
- * @param bits Finite number >= 1
+ * Generates cryptographically strong random bytes for a finite bit count `>= 1` (rounded up to whole bytes).
  * @internal
  */
 export function randomBits(bits: number): Uint8Array<ArrayBuffer> {
@@ -166,7 +163,7 @@ export async function encrypt(
  * required). Plaintext is decoded as UTF-8 (replacing invalid sequences with U+FFFD).
  *
  * Warning: unauthenticated AES-CBC/CTR is malleable and vulnerable to padding-oracle attacks on untrusted ciphertext.
- * Always verify an HMAC over IV and ciphertext before calling `decrypt()`, or use {@link seal} / {@link unseal}.
+ * Always verify an HMAC over IV and ciphertext before calling `decrypt`, or use {@link seal} / {@link unseal}.
  */
 export async function decrypt(
   password: Password,
@@ -195,10 +192,7 @@ export async function decrypt(
   }
 }
 
-/**
- * Calculates an unpadded base64url HMAC digest and returns `{ digest, salt }`.
- * `data` must be a well-formed UTF-16 string.
- */
+/** Calculates an unpadded base64url HMAC-SHA256 digest and salt over a well-formed UTF-16 string. */
 export async function hmacWithPassword(
   password: Password,
   options: GenerateKeyOptions<IntegrityAlgorithm>,
