@@ -70,7 +70,10 @@ export interface SealOptions {
   readonly encryption: SealOptionsSub<EncryptionAlgorithm>
   /** HMAC integrity configuration. */
   readonly integrity: SealOptionsSub<IntegrityAlgorithm>
-  /** Ticket lifetime in milliseconds (non-negative finite number; expiration is floored to whole milliseconds; `0` disables expiration). Used by `seal` only. */
+  /**
+   * Ticket lifetime in milliseconds (non-negative finite number; expiration is floored to whole milliseconds; `0`
+   * disables expiration). Used by `seal` only.
+   */
   readonly ttl: number
   /** Clock skew tolerance in seconds (any finite number). Used by `unseal` only. */
   readonly timestampSkewSec: number
@@ -79,7 +82,7 @@ export interface SealOptions {
    * @default 0
    */
   readonly localtimeOffsetMsec?: number | undefined
-  /** Synchronous serializer replacing the default strict JSON encoder. Must return a string. */
+  /** Synchronous serializer replacing the default strict JSON encoder. Must return a well-formed UTF-16 string. */
   readonly encode?: ((data: unknown) => string) | undefined
   /** Deserializer (may be async) replacing the default JSON parser. Runs only after authentication and TTL checks. */
   readonly decode?: ((data: string) => unknown) | undefined
@@ -93,14 +96,14 @@ export interface SealOptions {
  */
 export type Password = Uint8Array | string
 
-/** Structured password forms for rotation and separate encryption/integrity keys. */
+/** Structured password shapes for key rotation and separate encryption/integrity keys. */
 export declare namespace password {
-  /** Single password with an optional `[A-Za-z0-9_]` key ID written into sealed tickets. */
+  /** Single password for both steps, with an optional `[A-Za-z0-9_]` key ID for {@link seal}. */
   type Secret = Readonly<{ id?: string | undefined; secret: Password }>
-  /** Separate encryption and integrity passwords with an optional `[A-Za-z0-9_]` key ID. */
+  /** Separate encryption and integrity passwords, with an optional `[A-Za-z0-9_]` key ID for {@link seal}. */
   type Specific = Readonly<{ id?: string | undefined; encryption: Password; integrity: Password }>
   /**
-   * Map of key IDs to passwords for `unseal` (`default` handles tickets without an ID).
+   * Map of key IDs to passwords for {@link unseal} (`default` handles tickets without an ID).
    * Only own properties are consulted; empty-string or `undefined` entries count as missing at runtime. Never pass a
    * `seal` password object (`{ id, secret }` or `{ encryption, integrity }`) directly to `unseal`.
    */
