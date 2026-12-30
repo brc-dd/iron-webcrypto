@@ -17,9 +17,8 @@ export function bufferToString(value: Uint8Array): string {
 }
 
 /**
- * Decodes an unpadded (or validly `=`-padded) base64url string into a `Uint8Array`.
- *
- * @see https://www.rfc-editor.org/rfc/rfc4648#section-5
+ * Decodes an unpadded (or validly `=`-padded) base64url string into bytes (RFC 4648 §5).
+ * Ignores unused trailing bits, so multiple encoded strings can decode to the same bytes.
  */
 export function base64urlDecode(input: string): Uint8Array {
   // Strip valid trailing padding (at most two `=` when padded to a multiple of 4).
@@ -41,11 +40,7 @@ export function base64urlDecode(input: string): Uint8Array {
   throw new TypeError('Invalid base64 string.')
 }
 
-/**
- * Encodes a `Uint8Array` or UTF-8 string into an unpadded base64url string.
- *
- * @see https://www.rfc-editor.org/rfc/rfc4648#section-5
- */
+/** Encodes a `Uint8Array` or UTF-8 string into an unpadded base64url string (RFC 4648 §5). */
 export function base64urlEncode(input: Uint8Array | string): string {
   return encodeBase64url(typeof input === 'string' ? encodeUtf8(input) : input)
 }

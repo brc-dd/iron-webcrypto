@@ -29,6 +29,8 @@ pnpm test:bun         # run all tests on Bun
 pnpm test:deno        # run all tests on Deno
 ```
 
+If you use VS Code, install the [Oxc extension](https://marketplace.visualstudio.com/items?itemName=oxc.oxc-vscode) — `.vscode/settings.json` is already configured for formatting, linting, and `tsrs` type checking.
+
 ## Codebase Overview
 
 Seven TypeScript modules under `src/` with zero runtime dependencies:
@@ -53,9 +55,12 @@ tests/
 
 Module dependencies form a strict DAG with `_crypto.ts`, `types.ts`, and `encoding.ts` at the bottom and `index.ts` at the top. Keep imports acyclic.
 
+Tests in `tests/suite.mjs` run across three harnesses, so they are written in JavaScript with `// @ts-check` using only syntax and APIs supported by Node.js 14 and Deno 1.
+
 ## Guidelines
 
 - Keep changes strictly backwards-compatible with `iron-webcrypto` v1's public API (including the leading `_crypto` argument, utility exports, TypeScript 5.6+ types, and dual ESM/CJS outputs).
+- Keep error messages aligned with `@hapi/iron` because downstream consumers match on exact strings.
 - `dist/` is committed on `v1` (referenced by `mod.ts` for Deno v1 HTTPS imports). Run `pnpm build` after editing `src/` — CI fails if `git diff --exit-code dist` is non-empty.
 - Keep `src/` free of runtime dependencies and Node-only globals (`tsconfig.json` sets `"types": []` and enforces `isolatedDeclarations` and `erasableSyntaxOnly`).
 - Annotate top-level pure instantiations (`Object.freeze(...)`, lookup tables, property descriptor lookups) with `/* @__PURE__ */`.

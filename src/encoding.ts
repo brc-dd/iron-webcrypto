@@ -84,6 +84,37 @@ export function encodeBase64url(bytes: Uint8Array): string {
   return decodeUtf8Lossy(out)
 }
 
+/** Decodes unpadded base64url strictly in canonical form (no padding, whitespace, or non-zero trailing bits). */
+export function decodeCanonicalBase64url(text: string): Bytes | undefined {
+  const rem = text.length & 3
+  if (rem === 1) return undefined
+  if (rem !== 0) {
+    // 2 trailing chars leave 4 unused low bits (0x0f); 3 trailing chars leave 2 unused low bits (0x03).
+    const last = text.charCodeAt(text.length - 1)
+    if (last > 127) return undefined
+    const val = B64_VALUES[last]!
+    if (val > 63 || (val & (rem === 2 ? 0x0f : 0x03)) !== 0) return undefined
+  }
+  return tryDecodeBase64url(text)
+}
+
+/** Encodes bytes as lowercase hexadecimal. */
+export function encodeHex(bytes: Uint8Array): string {
+  if (bytes.toHex) return bytes.toHex()
+
+  let out = ''
+  for (let i = 0; i < bytes.length; i++) out += HEX_TABLE[bytes[i]!]
+  return out
+}
+
+/** Compares two byte arrays in constant time (after verifying equal lengths). */
+export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!
+  return diff === 0
+}
+
 /** Decodes unpadded base64url without throwing, or returns `undefined` on invalid input. */
 export function tryDecodeBase64url(text: string): Bytes | undefined {
   const len = text.length
@@ -154,35 +185,4 @@ export function findInvalidBase64urlIndex(text: string): number {
     if (code > 127 || B64_VALUES[code]! > 63) return i
   }
   return -1
-}
-
-/** Decodes unpadded base64url strictly in canonical form (no padding, whitespace, or non-zero trailing bits). */
-export function decodeCanonicalBase64url(text: string): Bytes | undefined {
-  const rem = text.length & 3
-  if (rem === 1) return undefined
-  if (rem !== 0) {
-    // 2 trailing chars leave 4 unused low bits (0x0f); 3 trailing chars leave 2 unused low bits (0x03).
-    const last = text.charCodeAt(text.length - 1)
-    if (last > 127) return undefined
-    const val = B64_VALUES[last]!
-    if (val > 63 || (val & (rem === 2 ? 0x0f : 0x03)) !== 0) return undefined
-  }
-  return tryDecodeBase64url(text)
-}
-
-/** Encodes bytes as lowercase hexadecimal. */
-export function encodeHex(bytes: Uint8Array): string {
-  if (bytes.toHex) return bytes.toHex()
-
-  let out = ''
-  for (let i = 0; i < bytes.length; i++) out += HEX_TABLE[bytes[i]!]
-  return out
-}
-
-/** Compares two byte arrays in constant time (after verifying equal lengths). */
-export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false
-  let diff = 0
-  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!
-  return diff === 0
 }
