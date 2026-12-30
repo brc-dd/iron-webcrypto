@@ -2,6 +2,13 @@
 
 ## [1.2.4](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.3...v1.2.4) (2026-12-30)
 
+> Upgrading from `1.2.1` or `2.0.0`? See the [Upgrade Guide (#61)](https://github.com/brc-dd/iron-webcrypto/issues/61) for a complete breakdown of changes, benchmarks, and migration steps.
+
+### Documentation & Internal
+
+- **Documentation & JSDoc:** Rewrote and aligned `README.md`, `CONTRIBUTING.md`, and public JSDoc with `main` and `v2` (including WebCrypto provider, options, passwords, helpers, and error tables).
+- **Internal cleanup:** Reorganized `src/` into aligned modules (`_crypto.ts`, `types.ts`, `encoding.ts`, `validate.ts`, `keys.ts`, `utils.ts`, `index.ts`), rebuilt `dist/`, and grouped `tests/suite.mjs` by domain with no runtime or API changes.
+
 ## [1.2.3](https://github.com/brc-dd/iron-webcrypto/compare/v1.2.2...v1.2.3) (2026-12-29)
 
 ### Security
