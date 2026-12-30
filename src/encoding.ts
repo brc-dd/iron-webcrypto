@@ -4,14 +4,15 @@ export type Bytes = Uint8Array<ArrayBuffer>
 const utf8Encoder = /* @__PURE__ */ new TextEncoder()
 const utf8Decoder = /* @__PURE__ */ new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
-// Lookup tables used by the trailing-bit canonical check and pure-JS fallbacks (e.g. Node.js 22 and 24).
+// Lookup tables for the canonical trailing-bit check and pure-JS fallbacks (Node.js 22/24).
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 const B64_CODES = /* @__PURE__ */ Uint8Array.from(B64_ALPHABET, (ch) => ch.charCodeAt(0))
-// Characters outside the alphabet map to -1 (stored as 255), detected via bit 6/7 in decodeBase64url.
+// Disallowed ASCII chars map to -1 (255 in Uint8Array), caught branchlessly via `invalid < 64`.
 const B64_VALUES = /* @__PURE__ */ Uint8Array.from({ length: 128 }, (_, code) =>
   B64_ALPHABET.indexOf(String.fromCharCode(code)),
 )
 const HEX_TABLE = /* @__PURE__ */ Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, '0'))
+
 const B64URL_ENCODE_OPTS = { alphabet: 'base64url', omitPadding: true } as const
 const B64URL_DECODE_OPTS = { alphabet: 'base64url' } as const
 // `Uint8Array.fromBase64` allows ASCII whitespace and `=`; rejecting them leaves exact unpadded base64url.
@@ -53,13 +54,50 @@ export function encodeBase64url(bytes: Uint8Array): string {
   return decodeUtf8(out)
 }
 
-/** Decodes unpadded base64url without throwing, or returns `undefined` on invalid input. */
+/** Decodes unpadded base64url, ignoring unused trailing bits. Throws `SyntaxError` on invalid input. */
+export function decodeBase64url(text: string): Bytes {
+  const out = tryDecodeBase64url(text)
+  if (!out) throw new SyntaxError('Invalid base64url string')
+  return out
+}
+
+/** Decodes unpadded base64url strictly in canonical form (no padding, whitespace, or non-zero trailing bits). */
+export function decodeCanonicalBase64url(text: string): Bytes | undefined {
+  const rem = text.length & 3
+  if (rem === 1) return undefined
+  if (rem !== 0) {
+    // 2 trailing chars leave 4 unused low bits (0x0f); 3 trailing chars leave 2 unused low bits (0x03).
+    const last = text.charCodeAt(text.length - 1)
+    if (last > 127) return undefined
+    const val = B64_VALUES[last]!
+    if (val > 63 || (val & (rem === 2 ? 0x0f : 0x03)) !== 0) return undefined
+  }
+  return tryDecodeBase64url(text)
+}
+
+/** Encodes bytes as lowercase hexadecimal. */
+export function encodeHex(bytes: Uint8Array): string {
+  if (bytes.toHex) return bytes.toHex()
+
+  let out = ''
+  for (let i = 0; i < bytes.length; i++) out += HEX_TABLE[bytes[i]!]
+  return out
+}
+
+/** Compares two byte arrays in constant time (after verifying equal lengths). */
+export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!
+  return diff === 0
+}
+
 function tryDecodeBase64url(text: string): Bytes | undefined {
   const len = text.length
   const rem = len & 3
   if (rem === 1) return undefined
 
-  // Short strings (nonces, IVs, tags) decode faster in JS than crossing into `Uint8Array.fromBase64`.
+  // Short strings (nonces, IVs, tags) decode faster in JS than crossing into native `Uint8Array.fromBase64`.
   if (len > 96 && Uint8Array.fromBase64) {
     if (B64URL_DISALLOWED.test(text)) return undefined
     try {
@@ -71,6 +109,7 @@ function tryDecodeBase64url(text: string): Bytes | undefined {
 
   const out = new Uint8Array(Math.floor((len * 3) / 4))
   const mainEnd = len - rem
+  // `highBits < 128` catches non-ASCII chars whose low 7 bits alias ASCII; `invalid < 64` catches disallowed ASCII.
   let highBits = 0
   let invalid = 0
   let i = 0
@@ -114,42 +153,4 @@ function tryDecodeBase64url(text: string): Bytes | undefined {
   }
 
   return invalid < 64 && highBits < 128 ? out : undefined
-}
-
-/** Decodes unpadded base64url, ignoring unused trailing bits. Throws `SyntaxError` on invalid input. */
-export function decodeBase64url(text: string): Bytes {
-  const out = tryDecodeBase64url(text)
-  if (!out) throw new SyntaxError('Invalid base64url string')
-  return out
-}
-
-/** Decodes unpadded base64url strictly in canonical form (no padding, whitespace, or non-zero trailing bits). */
-export function decodeCanonicalBase64url(text: string): Bytes | undefined {
-  const rem = text.length & 3
-  if (rem === 1) return undefined
-  if (rem !== 0) {
-    // 2 trailing chars leave 4 unused low bits (mask 0x0f); 3 trailing chars leave 2 unused low bits (mask 0x03).
-    const last = text.charCodeAt(text.length - 1)
-    if (last > 127) return undefined
-    const val = B64_VALUES[last]!
-    if (val > 63 || (val & (rem === 2 ? 0x0f : 0x03)) !== 0) return undefined
-  }
-  return tryDecodeBase64url(text)
-}
-
-/** Encodes bytes as lowercase hexadecimal. */
-export function encodeHex(bytes: Uint8Array): string {
-  if (bytes.toHex) return bytes.toHex()
-
-  let out = ''
-  for (let i = 0; i < bytes.length; i++) out += HEX_TABLE[bytes[i]!]
-  return out
-}
-
-/** Compares two byte arrays in constant time (after verifying equal lengths). */
-export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false
-  let diff = 0
-  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!
-  return diff === 0
 }

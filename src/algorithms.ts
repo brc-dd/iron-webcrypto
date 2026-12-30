@@ -242,6 +242,7 @@ function buildMacInput(associatedData: Bytes, ciphertext: Bytes): Bytes {
   const out = new Uint8Array(adLen + ciphertext.length + 8)
   out.set(associatedData, 0)
   out.set(ciphertext, adLen)
+  // 64-bit bit length `(adLen * 8)` without BigInt: upper 32 bits = floor(adLen / 2^29).
   const hi = Math.floor(adLen / 0x2000_0000)
   const lo = (adLen * 8) >>> 0
   const tail = out.length - 8

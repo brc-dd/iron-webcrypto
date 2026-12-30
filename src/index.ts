@@ -126,12 +126,14 @@ export interface Sealer {
   readonly needsReseal: (ticket: string) => boolean
 }
 
-// Header field formats: Fe26.3*<key id>*<algorithm code>*<expiration>*<nonce>*<body>
+// Wire format: `Fe26.3*<key-id>*<alg-code>*<expiration>*<nonce>*<body>`
 const KEY_ID_RE = /^[A-Za-z0-9_-]{0,32}$/
 const CODE_RE = /^[A-Za-z0-9._-]+$/
 const EXPIRATION_RE = /^[1-9]\d{0,15}$/
 const NONCE_B64_LENGTH = (NONCE_BYTES * 4) / 3
 const MAX_AAD_PART_BYTES = 2 ** 32
+const EMPTY_BYTES = /* @__PURE__ */ new Uint8Array(0)
+const EMPTY_BYTES_LIST: Bytes[] = []
 
 /**
  * Creates a stateless {@link Sealer}.
@@ -259,17 +261,17 @@ export async function createSealer(keys: Key | readonly [Key, ...Key[]], options
       if (ticket.length > maxLength) throw new IronError('MALFORMED', 'Ticket length exceeds maxLength')
       if (!ticket.startsWith('Fe26.3*')) throw new IronError('MALFORMED', 'Malformed Fe26.3 ticket')
 
-      const i1 = ticket.indexOf('*', 7)
-      const i2 = i1 === -1 ? -1 : ticket.indexOf('*', i1 + 1)
-      const i3 = i2 === -1 ? -1 : ticket.indexOf('*', i2 + 1)
-      const i4 = i3 === -1 ? -1 : ticket.indexOf('*', i3 + 1)
-      if (i4 === -1 || i4 - i3 !== NONCE_B64_LENGTH + 1 || i4 + 1 >= ticket.length) {
+      const keyIdEnd = ticket.indexOf('*', 7)
+      const codeEnd = keyIdEnd === -1 ? -1 : ticket.indexOf('*', keyIdEnd + 1)
+      const expEnd = codeEnd === -1 ? -1 : ticket.indexOf('*', codeEnd + 1)
+      const nonceEnd = expEnd === -1 ? -1 : ticket.indexOf('*', expEnd + 1)
+      if (nonceEnd === -1 || nonceEnd - expEnd !== NONCE_B64_LENGTH + 1 || nonceEnd + 1 >= ticket.length) {
         throw new IronError('MALFORMED', 'Malformed Fe26.3 ticket')
       }
 
-      const keyId = ticket.slice(7, i1)
-      const code = ticket.slice(i1 + 1, i2)
-      const expiration = ticket.slice(i2 + 1, i3)
+      const keyId = ticket.slice(7, keyIdEnd)
+      const code = ticket.slice(keyIdEnd + 1, codeEnd)
+      const expiration = ticket.slice(codeEnd + 1, expEnd)
 
       const suite = suites.get(code)
       const key = keyMap.get(keyId)
@@ -285,8 +287,8 @@ export async function createSealer(keys: Key | readonly [Key, ...Key[]], options
       }
 
       // Reject non-canonical base64url so each authentic ticket has a single textual representation.
-      const nonceBytes = decodeCanonicalBase64url(ticket.slice(i3 + 1, i4))
-      const body = nonceBytes ? decodeCanonicalBase64url(ticket.slice(i4 + 1)) : undefined
+      const nonceBytes = decodeCanonicalBase64url(ticket.slice(expEnd + 1, nonceEnd))
+      const body = nonceBytes ? decodeCanonicalBase64url(ticket.slice(nonceEnd + 1)) : undefined
       if (!nonceBytes || !body) throw new IronError('MALFORMED', 'Malformed Fe26.3 ticket')
 
       if (!suite) throw new IronError('UNRECOGNIZED', `Unrecognized algorithm code ${formatValue(code)}`)
@@ -300,7 +302,7 @@ export async function createSealer(keys: Key | readonly [Key, ...Key[]], options
 
       let payload: Bytes
       try {
-        const associatedData = buildAssociatedData(ticket, i4, sealerAadFramed, callAadParts)
+        const associatedData = buildAssociatedData(ticket, nonceEnd, sealerAadFramed, callAadParts)
         payload = await runSuite('decrypt', suite, key, nonceBytes, body, associatedData)
       } catch {
         // Omit cause so authentication failures never leak oracle details.
@@ -324,9 +326,6 @@ export async function createSealer(keys: Key | readonly [Key, ...Key[]], options
     },
   }
 }
-
-const EMPTY_BYTES = /* @__PURE__ */ new Uint8Array(0)
-const EMPTY_BYTES_LIST: Bytes[] = []
 
 /** Length-prefixes a list of AAD parts into `(BE32(part.length) || part)*`. */
 function frameAadParts(parts: Bytes[]): Bytes {
