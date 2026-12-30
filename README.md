@@ -2,18 +2,27 @@
 
 [![version](https://npmx.dev/api/registry/badge/version/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![license](https://npmx.dev/api/registry/badge/license/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![install size](https://npmx.dev/api/registry/badge/size/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto) [![monthly downloads](https://npmx.dev/api/registry/badge/downloads-month/iron-webcrypto)](https://npmx.dev/package/iron-webcrypto)
 
-WebCrypto-based implementation of `@hapi/iron` (`Fe26.2`). It seals JSON-like data using symmetric encryption, signs it for integrity, and returns a compact, URL-safe string that can later be unsealed with the same password.
+Encrypt and authenticate stateless JSON-like data into compact, URL-safe `Fe26.2` tickets using WebCrypto.
+
+`iron-webcrypto` v2 is a WebCrypto-based implementation of [`@hapi/iron`](https://github.com/hapijs/iron) (`Fe26.2`). It seals values with symmetric encryption and HMAC integrity using the global WebCrypto API with zero runtime dependencies, returning compact URL-safe strings that can later be unsealed with the same password.
+
+```ts
+import * as Iron from 'iron-webcrypto'
+
+const password = process.env.SESSION_SECRET! // at least 32 high-entropy characters
+
+const ticket = await Iron.seal({ user: 42 }, password, Iron.defaults)
+// 'Fe26.2**...'
+
+const value = await Iron.unseal(ticket, password, Iron.defaults)
+// { user: 42 }
+```
 
 > **Maintenance branch (`v2`):** For new projects, prefer `iron-webcrypto` v3 on the `main` branch (`Fe26.3` with AEAD, HKDF, `aad`, and `iron-webcrypto/legacy` for `Fe26.2` migration). This branch receives non-breaking security and bug fixes for existing v2 users.
 
-Works anywhere `crypto.subtle` is available: Node.js 20+, Deno, Bun, Cloudflare Workers, etc. Requires TypeScript 5.7+ (if using `@types/node` 24 or older, which omits the global `CryptoKey` type, add `"dom"` to your `tsconfig.json` `lib` array).
-
-- Stateless, tamper-evident tickets for session-like data
-- Zero runtime dependencies; relies strictly on standard WebCrypto
-- Compatible wire format and API with `@hapi/iron`
-- ESM-only; typed TypeScript surface
-
 ## Installation
+
+`iron-webcrypto` v2 is an ESM-only package with zero dependencies.
 
 ```sh
 # npm / pnpm / yarn / bun
@@ -21,81 +30,53 @@ npm install iron-webcrypto@^2
 
 # Deno
 deno add npm:iron-webcrypto@^2
-```
 
-<details>
-<summary>JSR package</summary>
-
-```sh
+# JSR
 npx jsr add @brc-dd/iron@^2
-pnpm add jsr:@brc-dd/iron@^2
-yarn add jsr:@brc-dd/iron@^2
-deno add jsr:@brc-dd/iron@^2
-bunx jsr add @brc-dd/iron@^2
 ```
 
-```ts
-import * as Iron from '@brc-dd/iron'
-```
+When installed from JSR, import from `@brc-dd/iron`.
 
-</details>
+- **Runtimes:** Node.js 20+, Deno, Bun, Cloudflare Workers, and any runtime providing `globalThis.crypto.subtle`.
+- **TypeScript:** Requires TypeScript 5.7+. If you use `@types/node` 24 or older (which omits the global `CryptoKey` type), add `"dom"` to your `tsconfig.json` `lib` array.
+- **Server-side only:** Keep secrets on the server. Any secret shipped to a browser can be extracted and used to forge tickets.
 
-## Quick Start
+## Usage
 
-```ts
-import * as Iron from 'iron-webcrypto'
+Full API documentation is generated from the TypeScript types and doc comments on [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/2.0.2), [npmx](https://npmx.dev/package-docs/iron-webcrypto/v/2.0.2), and [JSR](https://jsr.io/@brc-dd/iron@2/doc). Background: [`@hapi/iron` docs](https://hapi.dev/module/iron/).
 
-const password = 'a_long_random_secret_please_change_me'
-const payload = { userId: 123, scope: ['user'] }
+### API
 
-const sealed = await Iron.seal(payload, password, Iron.defaults)
-// => 'Fe26.2**...'
-
-// later or elsewhere
-const unsealed = await Iron.unseal(sealed, password, Iron.defaults)
-// => { userId: 123, scope: ['user'] }
-```
-
-- Store secrets in environment variables or a secrets manager; avoid hardcoding keys.
-- Keep secrets on the server. Any secret shipped to a browser can be extracted and used to forge tickets.
-
-## API
-
-Reference: [jsDocs](https://www.jsdocs.io/package/iron-webcrypto/v/2.0.2) · [npmx](https://npmx.dev/package-docs/iron-webcrypto/v/2.0.2)\
-Background: [@hapi/iron docs](https://hapi.dev/module/iron/)
-
-- `defaults`: Frozen default `SealOptions` (AES-256-CBC + SHA-256, 256-bit salts, 1 PBKDF2 iteration, no TTL).
+- `defaults`: Deeply frozen default `SealOptions` (AES-256-CBC + SHA-256, 256-bit salts, 1 PBKDF2 iteration, no TTL, 60 s clock skew).
 - `seal(object, password, options)`: Serializes, encrypts, and signs a value into an `Fe26.2` ticket string.
-- `unseal(sealed, password, options)`: Verifies, decrypts, and parses a sealed `Fe26.2` ticket string (strict UTF-8 decoding).
+- `unseal(sealed, password, options)`: Verifies, decrypts, and parses an `Fe26.2` ticket string (strict UTF-8 decoding).
 - `encrypt(password, options, data)` / `decrypt(password, options, data)`: Low-level symmetric encryption helpers (`decrypt` requires `options.iv` and, for string passwords, `options.salt`; string `data` is UTF-8 encoded, and plaintext is decoded leniently with `U+FFFD` replacement).
 - `hmacWithPassword(password, options, data)`: Produces an unpadded base64url HMAC digest and salt.
 - `generateKey(password, options)`: Derives (for string passwords, returning `salt`) or imports (for raw `Uint8Array` keys) a `CryptoKey`, plus `iv` for encryption algorithms.
 
 ### Options
 
-`SealOptions` has two parts, `encryption` and `integrity`, each with:
+`SealOptions` has `encryption` and `integrity` sections, each with:
 
 - `algorithm`: Encryption is `'aes-256-cbc'` (default) or `'aes-128-ctr'`; integrity is `'sha256'`.
-- `saltBits`: Length of the randomly generated PBKDF2 salt in bits (default `256`).
+- `saltBits`: Random PBKDF2 salt length in bits (default `256`).
 - `iterations`: PBKDF2 iterations for string passwords (default `1`).
 - `minPasswordlength`: Minimum string password length in UTF-16 code units (default `32`).
 
-Additional seal options:
+Top-level options:
 
-- `ttl`: Expiration in milliseconds (`0` disables expiry; default `0`).
-- `timestampSkewSec`: Allowed clock skew in seconds when validating expiry (default `60`).
-- `localtimeOffsetMsec`: Adjust local clock in milliseconds when sealing/unsealing (default `0`).
+- `ttl`: Ticket lifetime in milliseconds (`0` disables expiration; default `0`).
+- `timestampSkewSec`: Allowed clock skew in seconds when validating expirations (default `60`).
+- `localtimeOffsetMsec`: Local clock offset in milliseconds (default `0`).
 - `encode` / `decode`: Custom serializers (defaults to lossless JSON stringify and `JSON.parse`).
 
 ### Password Shapes
 
-- Simple (`Password`): `string` or `Uint8Array`.
-- Object with optional ID (for `seal`): `password.Secret` (`{ id?, secret }`) or `password.Specific` (`{ id?, encryption, integrity }`).
-- Key-ID map (for `unseal`, `password.Hash`): `{ [id]: Password | password.Secret | password.Specific }` (key `'default'` handles tickets without an ID).
+- **Single (`Password`):** `string` or `Uint8Array`.
+- **With optional ID (for `seal`):** `password.Secret` (`{ id?, secret }`) or `password.Specific` (`{ id?, encryption, integrity }`).
+- **Key-ID map (for `unseal`, `password.Hash`):** `{ [id]: Password | password.Secret | password.Specific }` (key `'default'` handles tickets without an ID).
 
 > **Important:** `unseal()` treats every plain object as a `{ [id]: password }` map. Never pass a `{ id, secret }` or `{ encryption, integrity }` object directly to `unseal()` — wrap it in a map such as `{ [key.id]: key }`.
-
-## Advanced Usage
 
 ### Custom Serialization
 
@@ -110,11 +91,11 @@ const options: Iron.SealOptions = {
   decode: JSON.parse,
 }
 
-const sealed = await Iron.seal(payload, password, options)
-const unsealed = await Iron.unseal(sealed, password, options)
+const ticket = await Iron.seal(payload, password, options)
+const value = await Iron.unseal(ticket, password, options)
 ```
 
-For binary codecs, encode bytes to base64 and decode them back:
+For binary codecs, encode bytes to base64url and decode them back:
 
 ```ts
 import { decode, encode } from '@msgpack/msgpack'
@@ -129,7 +110,7 @@ const options: Iron.SealOptions = {
 
 ### App-Level Versioning
 
-Manage evolving data formats and encryption parameters by embedding version prefixes in the sealed ticket:
+Manage evolving data formats and encryption parameters by embedding version prefixes in the ticket:
 
 ```ts
 import * as Iron from 'iron-webcrypto'
@@ -149,15 +130,15 @@ const options = {
 } as const
 
 async function seal(payload: unknown): Promise<string> {
-  const sealed = await Iron.seal(payload, password, options.v2)
-  return `v2.${sealed}`
+  const ticket = await Iron.seal(payload, password, options.v2)
+  return `v2.${ticket}`
 }
 
-async function unseal(sealed: string): Promise<unknown> {
-  if (sealed.startsWith('v2.'))
-    return Iron.unseal(sealed.slice(3), password, options.v2)
-  if (sealed.startsWith('v1.'))
-    return Iron.unseal(sealed.slice(3), password, options.v1)
+async function unseal(ticket: string): Promise<unknown> {
+  if (ticket.startsWith('v2.'))
+    return Iron.unseal(ticket.slice(3), password, options.v2)
+  if (ticket.startsWith('v1.'))
+    return Iron.unseal(ticket.slice(3), password, options.v1)
   throw new Error('Unknown version')
 }
 ```
@@ -173,14 +154,14 @@ async function unseal(sealed: string): Promise<unknown> {
 
 ### From `iron-webcrypto` v1 to v2
 
-- v2 uses the global `crypto` implementation by default, removing the leading `crypto` parameter:
+- v2 uses `globalThis.crypto` directly, removing the leading `crypto` parameter:
 
   ```diff
-  - const sealed = await Iron.seal(crypto, payload, password, Iron.defaults)
-  + const sealed = await Iron.seal(payload, password, Iron.defaults)
+  - const ticket = await Iron.seal(crypto, payload, password, Iron.defaults)
+  + const ticket = await Iron.seal(payload, password, Iron.defaults)
 
-  - const unsealed = await Iron.unseal(crypto, sealed, password, Iron.defaults)
-  + const unsealed = await Iron.unseal(sealed, password, Iron.defaults)
+  - const value = await Iron.unseal(crypto, ticket, password, Iron.defaults)
+  + const value = await Iron.unseal(ticket, password, Iron.defaults)
   ```
 
 - The package is ESM-only.
@@ -188,22 +169,17 @@ async function unseal(sealed: string): Promise<unknown> {
 
 ## Security Considerations
 
-- **High-entropy secrets:** `defaults` uses 1 PBKDF2 iteration, so string passwords must be high-entropy random strings (e.g., `openssl rand -base64 32`). Because `Fe26.2` runs `integrity.iterations` of PBKDF2 before verifying the HMAC, high `integrity.iterations` increases CPU cost per forged ticket—prefer high-entropy secrets with low `iterations`, or rate-limit untrusted requests.
+- **High-entropy secrets:** `defaults` uses 1 PBKDF2 iteration, so string passwords must be high-entropy random strings (e.g. `openssl rand -base64 32`). Because `Fe26.2` runs `integrity.iterations` of PBKDF2 before verifying the HMAC, high `integrity.iterations` increases CPU cost per forged ticket — prefer high-entropy secrets with low `iterations`, or rate-limit untrusted requests.
 - **Bound untrusted ticket length:** `Fe26.2` has no built-in `maxLength`. Reject oversized input strings before calling `unseal()`.
 - **Raw `Uint8Array` keys with `aes-128-ctr`:** Always use a 16-byte encryption `Uint8Array` (separate from a 32-byte integrity `Uint8Array`) when using `aes-128-ctr` with raw keys. WebCrypto infers AES key size from byte length, so a 32-byte `Uint8Array` silently uses AES-256-CTR (incompatible with `@hapi/iron` and `iron-webcrypto` v3).
 - **Unauthenticated low-level helpers:** `encrypt()` and `decrypt()` provide confidentiality only (no MAC and no padding-oracle protection). Always verify an HMAC over IV and ciphertext before calling `decrypt()` on untrusted input, or use `seal()` / `unseal()`.
 - **Prototype pollution:** `JSON.parse` keeps `__proto__` as an own property. Pass a custom `decode` (such as `@hapi/bourne`) if you deep-merge unsealed values. Defense against a pre-existing polluted `Object.prototype` in host code is out of scope.
 - **Replay and revocation:** Tickets are stateless bearer tokens until expiration. Track revoked ticket hashes or token IDs on the server if you need immediate revocation.
 
-## Development
+## Further Reading
 
-```sh
-pnpm check            # format:check + lint (with type-check) + test
-pnpm test:all         # run tests on Node.js, Bun, and Deno concurrently
-pnpm build            # bundle ESM + .d.ts into dist/ and run publint
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for full contributor details.
+- [CONTRIBUTING.md](CONTRIBUTING.md): Codebase layout, testing commands, and contributor guidelines.
+- [CHANGELOG.md](CHANGELOG.md): Release history.
 
 ## Sponsors
 

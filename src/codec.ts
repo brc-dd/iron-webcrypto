@@ -1,60 +1,3 @@
-import type { Bytes } from './encoding.ts'
-
-/** Ensures global WebCrypto primitives are available. */
-export function assertWebCrypto(): void {
-  if (
-    typeof globalThis.crypto?.subtle?.importKey !== 'function' ||
-    typeof globalThis.crypto?.getRandomValues !== 'function'
-  ) {
-    throw new Error('WebCrypto API is not available in this runtime')
-  }
-}
-
-const typedArrayTagDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(
-  /* @__PURE__ */ Object.getPrototypeOf(Uint8Array.prototype),
-  Symbol.toStringTag,
-)
-const arrayBufferByteLengthDesc = /* @__PURE__ */ Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')
-
-function isArrayBuffer(value: unknown): boolean {
-  if (value instanceof ArrayBuffer) return true
-  const proto = Object.getPrototypeOf(value) as object | null
-  if (proto === Object.prototype || proto === null) return false
-  try {
-    arrayBufferByteLengthDesc?.get?.call(value)
-    return true
-  } catch {
-    return false
-  }
-}
-
-/** Realm-independent `Uint8Array` check. */
-export function isUint8Array(value: unknown): value is Uint8Array {
-  if (value instanceof Uint8Array) return true
-  return ArrayBuffer.isView(value) && typedArrayTagDesc?.get?.call(value) === 'Uint8Array'
-}
-
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    !ArrayBuffer.isView(value) &&
-    !isArrayBuffer(value)
-  )
-}
-
-/** Returns a fresh `ArrayBuffer`-backed copy of a `Uint8Array`, or `undefined` for any other value. */
-export function copyBytes(value: unknown): Bytes | undefined {
-  if (!isUint8Array(value)) return undefined
-  try {
-    return new Uint8Array(value)
-  } catch {
-    // Rejects detached and out-of-bounds resizable ArrayBuffer views.
-    return undefined
-  }
-}
-
 // Characters that `JSON.stringify` escapes: `"`, `\`, control chars U+0000–U+001F, and surrogates U+D800–U+DFFF.
 // oxlint-disable-next-line no-control-regex
 const NEEDS_ESCAPE = /["\\\x00-\x1f\ud800-\udfff]/
@@ -62,16 +5,16 @@ const NEEDS_ESCAPE = /["\\\x00-\x1f\ud800-\udfff]/
 const isRawJSON = (JSON as { isRawJSON?: (value: unknown) => value is { rawJSON: string } }).isRawJSON
 
 /** Single-pass lossless JSON serializer that reads each property at most once. */
-export function losslessJsonStringify(data: unknown): string {
+export function stringifyLossless(value: unknown): string {
   try {
-    return serializeValue(data)
+    return serializeValue(value)
   } catch {
     throw new Error('Data is not JSON serializable')
   }
 }
 
 /** Parses JSON without leaking decrypted payload fragments in the error message. */
-export function jsonParse(text: string): unknown {
+export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text)
   } catch {
@@ -108,6 +51,7 @@ function serializeObject(value: object, ancestors?: object[]): string {
   }
   if (ancestors?.includes(value)) throw new TypeError()
 
+  // Unlike v3, v2 accepts Array subclasses and arrays with extra properties as long as they have no `toJSON`.
   if (Array.isArray(value)) {
     if ('toJSON' in value) throw new TypeError()
     return serializeArray(value, ancestors)
@@ -181,6 +125,7 @@ function serializePlainObject(value: Record<string, unknown>, ancestors?: object
 function isPlainObjectProto(proto: object | null): boolean {
   if (proto === Object.prototype) return true
   if (proto === null || Object.getPrototypeOf(proto) !== null) return false
+  // Accept cross-realm `Object.prototype` while rejecting forged null-prototype classes (`class A extends null {}`).
   const ctor = Object.getOwnPropertyDescriptor(proto, 'constructor')?.value
   return typeof ctor === 'function' && ctor.prototype === proto && ctor instanceof ctor
 }
